@@ -1,0 +1,16 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+**/node_modules/
+**/.git/
+**/__pycache__/
+**/*.py[cod]
+**/var/
+**/.svelte-kit/
+**/build/
+**/dist/
+**/coverage/
+**/.pytest_cache/

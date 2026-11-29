@@ -1,0 +1,24 @@
+from .assignment import Assignment, AssignmentSubmission
+from .chat import Chat
+from .config import AppConfig
+from .feedback import Feedback
+from .file import FileRecord
+from .knowledge import KnowledgeBase, KnowledgeFile
+from .model import ModelConfig
+from .support import Support, SupportFile
+from .user import User
+
+__all__ = [
+    "Assignment",
+    "AssignmentSubmission",
+    "User",
+    "Support",
+    "SupportFile",
+    "Feedback",
+    "FileRecord",
+    "Chat",
+    "ModelConfig",
+    "AppConfig",
+    "KnowledgeBase",
+    "KnowledgeFile",
+]

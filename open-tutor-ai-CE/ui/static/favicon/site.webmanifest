@@ -1,0 +1,15 @@
+{
+  "name": "Elimora",
+  "short_name": "Elimora",
+  "icons": [
+    {
+      "src": "/brand/elimora-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "theme_color": "#102b2b",
+  "background_color": "#fffefa",
+  "display": "standalone"
+}
