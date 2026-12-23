@@ -1,5 +1,6 @@
 """Authentication router — /auths/* routes matching UI calls."""
 
+import os
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 
@@ -7,7 +8,12 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from jwt import encode
 from pydantic import BaseModel, EmailStr
 
+from sqlalchemy.orm import Session
+
 from accounts.users.service import AccountService
+from common.exceptions import ValidationError as DomainValidationError
+from data.database import get_db
+from learning.classrooms.service import ClassroomService
 from config import settings
 from data.models import User
 from gateway.http.dependencies import get_account_service, get_current_user
@@ -25,7 +31,8 @@ class SignUpRequest(BaseModel):
     name: str
     password: str
     profile_image_url: Optional[str] = None
-    role: Optional[str] = None
+    role: Optional[str] = None  # ignored: a client never chooses its own role
+    invite: Optional[str] = None  # Elimora: the sign-up link's token
 
 
 class AddUserRequest(BaseModel):
@@ -106,12 +113,53 @@ async def login(
     return await sign_in(request, svc)
 
 
+def _signup_mode() -> str:
+    """ELIMORA_SIGNUP_MODE: "invite" (default) or "open" (upstream behaviour)."""
+    return os.getenv("ELIMORA_SIGNUP_MODE", "invite").strip().lower()
+
+
 @router.post("/signup")
 async def signup(
     request: SignUpRequest,
     svc: AccountService = Depends(get_account_service),
+    db: Session = Depends(get_db),
 ):
-    """Sign up — first user becomes admin."""
+    """Sign up.
+
+    Invite mode (Elimora default): a valid, unused invite is required, and it
+    decides the user's school, role and class. Nobody becomes admin by signing
+    up; create the platform admin with scripts/elimora/create_platform_admin.py.
+
+    Open mode keeps the upstream behaviour (first user becomes admin) for
+    single-user installs, but never lets the client pick its own role.
+    """
+    classes = ClassroomService(db)
+    if len(request.password) < 8:
+        raise HTTPException(status_code=400, detail="Use a password of at least 8 characters")
+    if _signup_mode() != "open" or request.invite:
+        if not request.invite:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Sign-up is by invitation. Ask your school or teacher for a link.",
+            )
+        try:
+            inv = classes.check_invite(request.invite, request.email)
+        except DomainValidationError as exc:
+            raise HTTPException(status_code=400, detail=exc.message)
+        try:
+            user = svc.create_user(
+                email=request.email,
+                name=request.name,
+                password_plain=request.password,
+                profile_image_url=request.profile_image_url,
+                is_admin=False,
+                role=inv.role,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        classes.redeem_invite(inv, user)
+        return _user_payload(_create_token(user.id), user)
+
     is_admin = svc.count_users() == 0
     try:
         user = svc.create_user(
@@ -120,7 +168,7 @@ async def signup(
             password_plain=request.password,
             profile_image_url=request.profile_image_url,
             is_admin=is_admin,
-            role=request.role or "user",
+            role="user",
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

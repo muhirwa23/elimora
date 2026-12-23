@@ -71,6 +71,8 @@ from .routers import (
 from .routers import (
     tools as tools_router,
 )
+from .routers import learn as elimora_learn_router
+from .routers import schools as elimora_schools_router
 
 FRONTEND_BUILD_DIR = os.getenv("FRONTEND_BUILD_DIR", "./ui/build")
 
@@ -89,10 +91,30 @@ class SPAStaticFiles(StaticFiles):
             raise ex
 
 
+def _retry_unfinished_materials() -> None:
+    """Re-process materials a crash left in 'processing' (Elimora)."""
+    from content.materials.service import MaterialsService
+    from data.database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        n = MaterialsService(db).retry_unfinished()
+        if n:
+            print(f"Re-processed {n} unfinished material(s)")
+    except Exception as e:  # never block startup on this
+        print(f"Material retry skipped: {e}")
+    finally:
+        db.close()
+
+
+ELIMORA_WEB_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "elimora_web")
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     try:
         init_database()
+        _retry_unfinished_materials()
         print(f"{settings.APP_NAME} v{settings.APP_VERSION} started successfully")
         if settings.BUILD_HASH != "dev-build":
             print(f"Build: {settings.BUILD_HASH}")
@@ -164,6 +186,16 @@ def create_app() -> FastAPI:
     app.include_router(groups_router.router, prefix="/api/v1")
     app.include_router(folders_router.router, prefix="/api/v1")
     app.include_router(tasks_router.router, prefix="/api/v1")
+
+    # Elimora: schools, classes, materials, tutor, practice
+    app.include_router(elimora_schools_router.router, prefix="/api/v1")
+    app.include_router(elimora_learn_router.router, prefix="/api/v1")
+    if os.path.isdir(ELIMORA_WEB_DIR):
+        app.mount(
+            "/elimora",
+            StaticFiles(directory=os.path.abspath(ELIMORA_WEB_DIR), html=True),
+            name="elimora-web",
+        )
 
     # Socket.IO — mounted at /realtime; client uses path='/realtime/socket.io'
     app.mount("/realtime", socket_app)

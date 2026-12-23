@@ -5,6 +5,11 @@ import os
 
 os.environ.setdefault("SECRET_KEY", "test-secret-key-for-pytest")
 os.environ.setdefault("DEBUG", "true")
+# Upstream tests were written for open sign-up (first user becomes admin).
+# Elimora defaults to invite-only; tests/test_elimora_*.py switch it back on.
+os.environ.setdefault("ELIMORA_SIGNUP_MODE", "open")
+os.environ.setdefault("UPLOAD_DIR", "/tmp/elimora-test-uploads")
+os.environ.pop("ELIMORA_LLM_BASE_URL", None)
 
 import pytest
 from fastapi.testclient import TestClient

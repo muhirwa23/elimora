@@ -23,6 +23,9 @@ class User(Base):
     settings = Column(JSON, nullable=True)
     info = Column(JSON, nullable=True)
     role = Column(String(50), nullable=True, default="user")
+    # Elimora: the school this user belongs to (None for the platform admin)
+    school_id = Column(String(36), nullable=True, index=True)
+    needs_consent = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
@@ -48,6 +51,7 @@ class User(Base):
             "is_admin": self.is_admin,
             "profile_image_url": self.profile_image_url or "/user.png",
             "role": self.role or "user",
+            "school_id": self.school_id,
             "settings": self.settings,
             "info": self.info,
             "created_at": created_ts,
