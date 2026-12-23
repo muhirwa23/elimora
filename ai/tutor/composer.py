@@ -63,7 +63,13 @@ def sentences(text: str) -> list[str]:
             # keep a heading-like first line apart from the paragraph body
             if not joined:
                 joined = ln
-            elif joined and not joined.endswith((".", "!", "?", ":")) and len(joined.split()) <= 10 and ln[:1].isupper() and joined == lines[0]:
+            elif (
+                joined
+                and not joined.endswith((".", "!", "?", ":"))
+                and len(joined.split()) <= 10
+                and ln[:1].isupper()
+                and joined == lines[0]
+            ):
                 joined = joined + ". " + ln
             else:
                 joined = joined + " " + ln
@@ -123,11 +129,18 @@ def not_covered(question: str, nearest: Optional[PassageRef] = None) -> LessonTu
         "I couldn't find this in your class materials, so I won't guess. "
         "You can ask your teacher, or ask me about a topic from your notes."
     )
-    board = [TitleOp(text="Not in your class materials"), WriteOp(text=question, style="note")]
+    board = [
+        TitleOp(text="Not in your class materials"),
+        WriteOp(text=question, style="note"),
+    ]
     follow = None
     if nearest and nearest.heading:
         follow = f"Do you want to look at “{nearest.heading}” instead?"
-        board.append(WriteOp(text=f"Closest topic in your notes: {nearest.heading}", style="note"))
+        board.append(
+            WriteOp(
+                text=f"Closest topic in your notes: {nearest.heading}", style="note"
+            )
+        )
     return LessonTurn(
         kind="not_covered",
         title="Not in your class materials",
@@ -165,7 +178,9 @@ def extractive_answer(question: str, hits: list[Hit]) -> LessonTurn:
     g = _graph_tool(" ".join(p.text for p in top))
     if g:
         op, tool = g
-        steps.append(LessonStep(say="Here is that function drawn as a graph.", board=[op]))
+        steps.append(
+            LessonStep(say="Here is that function drawn as a graph.", board=[op])
+        )
     return LessonTurn(
         kind="answer",
         title=title,
@@ -187,7 +202,9 @@ def worked_example(key: AnswerKeyRef) -> LessonTurn:
         )
     ]
     for i, s in enumerate(key.steps, start=1):
-        steps.append(LessonStep(say=f"Step {i}. {speakable(s)}", board=[StepOp(n=i, text=s)]))
+        steps.append(
+            LessonStep(say=f"Step {i}. {speakable(s)}", board=[StepOp(n=i, text=s)])
+        )
     steps.append(
         LessonStep(
             say=f"So the answer is {speakable(key.final_answer)}.",

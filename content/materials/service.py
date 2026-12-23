@@ -55,14 +55,18 @@ class MaterialsService:
         cls, _ = self.classes.access(actor, class_id, need="teacher")
         ext = _safe_ext(filename)
         if ext not in SUPPORTED_EXTENSIONS:
-            raise ValidationError("Upload a PDF, Word (.docx), PowerPoint (.pptx) or text file", "file")
+            raise ValidationError(
+                "Upload a PDF, Word (.docx), PowerPoint (.pptx) or text file", "file"
+            )
         if not contents:
             raise ValidationError("The file is empty", "file")
         mid = str(uuid.uuid4())
         path = os.path.join(_storage_dir(cls.school_id), f"{mid}{ext}")
         with open(path, "wb") as fh:
             fh.write(contents)
-        default_title = re.sub(r"\.[A-Za-z0-9]+$", "", os.path.basename(filename)) or "Material"
+        default_title = (
+            re.sub(r"\.[A-Za-z0-9]+$", "", os.path.basename(filename)) or "Material"
+        )
         mat = Material(
             id=mid,
             school_id=cls.school_id,
@@ -114,7 +118,10 @@ class MaterialsService:
         return mat
 
     def retry_unfinished(self) -> int:
-        ids = [m.id for m in self.db.query(Material.id).filter(Material.status == "processing")]
+        ids = [
+            m.id
+            for m in self.db.query(Material.id).filter(Material.status == "processing")
+        ]
         for mid in ids:
             self.process(mid)
         return len(ids)
@@ -156,7 +163,9 @@ class MaterialsService:
             "title": mat.title,
             "page": page,
             "pages": mat.pages,
-            "passages": [{"id": r.id, "heading": r.heading, "text": r.text} for r in rows],
+            "passages": [
+                {"id": r.id, "heading": r.heading, "text": r.text} for r in rows
+            ],
         }
 
     def delete(self, actor: User, material_id: str) -> None:

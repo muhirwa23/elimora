@@ -59,7 +59,9 @@ class ClassroomService:
 
     # ── Classes ────────────────────────────────────────────────────────────
 
-    def create_class(self, actor: User, name: str, subject: str, level: str) -> Classroom:
+    def create_class(
+        self, actor: User, name: str, subject: str, level: str
+    ) -> Classroom:
         if role_of(actor) not in ("school_admin", "teacher") or not actor.school_id:
             raise AuthorizationError("Only school admins and teachers create classes")
         cls = Classroom(
@@ -109,7 +111,9 @@ class ClassroomService:
         )
         return [(c, r) for c, r in rows]
 
-    def access(self, actor: User, class_id: str, need: str = "member") -> tuple[Classroom, str]:
+    def access(
+        self, actor: User, class_id: str, need: str = "member"
+    ) -> tuple[Classroom, str]:
         """Return (class, role in class) or raise. ``need``: member|teacher."""
         cls = (
             self.db.query(Classroom)
@@ -172,10 +176,14 @@ class ClassroomService:
     ) -> Invite:
         actor_role = role_of(actor)
         if role not in ("school_admin", "teacher", "student"):
-            raise ValidationError("role must be school_admin, teacher or student", "role")
+            raise ValidationError(
+                "role must be school_admin, teacher or student", "role"
+            )
         if actor_role == "teacher":
             if role != "student" or not class_id:
-                raise AuthorizationError("Teachers invite students to a class they teach")
+                raise AuthorizationError(
+                    "Teachers invite students to a class they teach"
+                )
             self.access(actor, class_id, need="teacher")
         elif actor_role == "school_admin":
             if class_id:
@@ -183,7 +191,9 @@ class ClassroomService:
         else:
             raise AuthorizationError("Only school admins and teachers send invites")
         if role == "school_admin" and class_id:
-            raise ValidationError("A school admin invite is not tied to a class", "class_id")
+            raise ValidationError(
+                "A school admin invite is not tied to a class", "class_id"
+            )
         inv = Invite(
             id=secrets.token_urlsafe(24),
             school_id=actor.school_id,
@@ -198,7 +208,9 @@ class ClassroomService:
         self.db.commit()
         return inv
 
-    def create_school_admin_invite(self, actor: User, school_id: str, email: str) -> Invite:
+    def create_school_admin_invite(
+        self, actor: User, school_id: str, email: str
+    ) -> Invite:
         """The platform admin's way in for a new school's first admin."""
         if role_of(actor) != "platform_admin":
             raise AuthorizationError("Only the platform admin does this")
@@ -219,7 +231,9 @@ class ClassroomService:
     def check_invite(self, token: str, email: str) -> Invite:
         inv = self.db.get(Invite, token or "")
         if inv is None or inv.used_by or inv.expires_at < datetime.utcnow():
-            raise ValidationError("This invite link is not valid or was already used", "invite")
+            raise ValidationError(
+                "This invite link is not valid or was already used", "invite"
+            )
         if inv.email and inv.email != email.strip().lower():
             raise ValidationError("This invite is for another email address", "invite")
         return inv
@@ -250,7 +264,11 @@ class ClassroomService:
             .first()
         )
         if not exists:
-            role = "teacher" if inv.role == "teacher" and role_of(actor) == "teacher" else "student"
+            role = (
+                "teacher"
+                if inv.role == "teacher" and role_of(actor) == "teacher"
+                else "student"
+            )
             self.db.add(self._member(cls, actor.id, role))
         inv.used_by = actor.id
         inv.used_at = datetime.utcnow()
@@ -276,7 +294,9 @@ class ClassroomService:
         if role_of(actor) == "teacher":
             shared = (
                 self.db.query(ClassMember)
-                .filter(ClassMember.user_id == student_id, ClassMember.role == "student")
+                .filter(
+                    ClassMember.user_id == student_id, ClassMember.role == "student"
+                )
                 .join(
                     Classroom,
                     Classroom.id == ClassMember.class_id,

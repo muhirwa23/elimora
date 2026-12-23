@@ -1,8 +1,18 @@
 """Elimora materials, tutor, practice and dashboard — /api/v1/classes/{id}/..."""
 
+import os
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    UploadFile,
+    status,
+)
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -18,6 +28,14 @@ from gateway.http.routers._elimora_errors import domain_errors
 from learning.practice.service import PracticeService
 
 router = APIRouter(tags=["elimora-learning"])
+
+_MEDIA = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".txt": "text/plain; charset=utf-8",
+    ".md": "text/plain; charset=utf-8",
+}
 
 
 def _materials(db: Session = Depends(get_db)) -> MaterialsService:
@@ -52,32 +70,70 @@ async def upload_material(
     if len(contents) > max_bytes:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "File too large")
     with domain_errors():
-        mat = svc.upload(user, class_id, file.filename or "", file.content_type, contents, title)
+        mat = svc.upload(
+            user, class_id, file.filename or "", file.content_type, contents, title
+        )
     mat = await run_in_threadpool(svc.process, mat.id)
+    if (
+        mat.status == "ready"
+    ):  # build the class search index now, not on the first question
+        await run_in_threadpool(
+            TutorService(svc.db).class_index, mat.class_id, mat.school_id
+        )
     return mat.to_dict()
 
 
 @router.get("/classes/{class_id}/materials")
-def list_materials(class_id: str, user: User = Depends(get_current_user), svc: MaterialsService = Depends(_materials)):
+def list_materials(
+    class_id: str,
+    user: User = Depends(get_current_user),
+    svc: MaterialsService = Depends(_materials),
+):
     with domain_errors():
         return [m.to_dict() for m in svc.list(user, class_id)]
 
 
 @router.get("/materials/{material_id}/pages/{page}")
-def material_page(material_id: str, page: int, user: User = Depends(get_current_user), svc: MaterialsService = Depends(_materials)):
+def material_page(
+    material_id: str,
+    page: int,
+    user: User = Depends(get_current_user),
+    svc: MaterialsService = Depends(_materials),
+):
     with domain_errors():
         return svc.page_text(user, material_id, page)
 
 
 @router.get("/materials/{material_id}/file")
-def material_file(material_id: str, user: User = Depends(get_current_user), svc: MaterialsService = Depends(_materials)):
+def material_file(
+    material_id: str,
+    user: User = Depends(get_current_user),
+    svc: MaterialsService = Depends(_materials),
+):
     with domain_errors():
         mat = svc.get(user, material_id)
-    return FileResponse(mat.path, filename=mat.filename, media_type=mat.content_type or None)
+    # Never trust the uploader's content type: a file served as text/html from
+    # our origin could run scripts. Map by extension, and only PDFs open inline.
+    ext = os.path.splitext(mat.path)[1].lower()
+    media = _MEDIA.get(ext, "application/octet-stream")
+    return FileResponse(
+        mat.path,
+        filename=mat.filename,
+        media_type=media,
+        content_disposition_type="inline" if ext == ".pdf" else "attachment",
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox",
+        },
+    )
 
 
 @router.delete("/materials/{material_id}")
-def delete_material(material_id: str, user: User = Depends(get_current_user), svc: MaterialsService = Depends(_materials)):
+def delete_material(
+    material_id: str,
+    user: User = Depends(get_current_user),
+    svc: MaterialsService = Depends(_materials),
+):
     with domain_errors():
         svc.delete(user, material_id)
     return {"deleted": True}
@@ -95,21 +151,36 @@ class FlagIn(BaseModel):
 
 
 @router.post("/classes/{class_id}/tutor/ask")
-async def ask(class_id: str, body: AskIn, user: User = Depends(get_current_user), svc: TutorService = Depends(_tutor)):
+async def ask(
+    class_id: str,
+    body: AskIn,
+    user: User = Depends(get_current_user),
+    svc: TutorService = Depends(_tutor),
+):
     with domain_errors():
         turn, event_id = await svc.ask(user, class_id, body.question)
     return {"event_id": event_id, "turn": turn.model_dump()}
 
 
 @router.post("/classes/{class_id}/tutor/examples/{key_id}")
-def teach_example(class_id: str, key_id: str, user: User = Depends(get_current_user), svc: TutorService = Depends(_tutor)):
+def teach_example(
+    class_id: str,
+    key_id: str,
+    user: User = Depends(get_current_user),
+    svc: TutorService = Depends(_tutor),
+):
     with domain_errors():
         turn, event_id = svc.teach_example(user, class_id, key_id)
     return {"event_id": event_id, "turn": turn.model_dump()}
 
 
 @router.post("/tutor/events/{event_id}/flag")
-def flag(event_id: str, body: FlagIn, user: User = Depends(get_current_user), svc: TutorService = Depends(_tutor)):
+def flag(
+    event_id: str,
+    body: FlagIn,
+    user: User = Depends(get_current_user),
+    svc: TutorService = Depends(_tutor),
+):
     with domain_errors():
         svc.flag(user, event_id, body.note)
     return {"flagged": True}
@@ -147,13 +218,24 @@ class AnswerIn(BaseModel):
 
 
 @router.post("/classes/{class_id}/answer-keys")
-def add_answer_key(class_id: str, body: AnswerKeyIn, user: User = Depends(get_current_user), svc: PracticeService = Depends(_practice)):
+def add_answer_key(
+    class_id: str,
+    body: AnswerKeyIn,
+    user: User = Depends(get_current_user),
+    svc: PracticeService = Depends(_practice),
+):
     with domain_errors():
-        return svc.add_answer_key(user, class_id, body.topic, body.problem, body.steps, body.final_answer).to_dict()
+        return svc.add_answer_key(
+            user, class_id, body.topic, body.problem, body.steps, body.final_answer
+        ).to_dict()
 
 
 @router.get("/classes/{class_id}/answer-keys")
-def list_answer_keys(class_id: str, user: User = Depends(get_current_user), svc: PracticeService = Depends(_practice)):
+def list_answer_keys(
+    class_id: str,
+    user: User = Depends(get_current_user),
+    svc: PracticeService = Depends(_practice),
+):
     with domain_errors():
         return [k.to_dict() for k in svc.list_answer_keys(user, class_id)]
 
@@ -167,50 +249,95 @@ def generate_questions(
 ):
     with domain_errors():
         cls, _ = svc.classes.access(user, class_id, need="teacher")
-        made = svc.generate_drafts(user, class_id, tutor.passage_refs(cls.id, cls.school_id))
+        made = svc.generate_drafts(
+            user, class_id, tutor.passage_refs(cls.id, cls.school_id)
+        )
     return {"created": len(made), "questions": [q.to_dict() for q in made]}
 
 
 @router.post("/classes/{class_id}/questions")
-def add_question(class_id: str, body: QuestionIn, user: User = Depends(get_current_user), svc: PracticeService = Depends(_practice)):
+def add_question(
+    class_id: str,
+    body: QuestionIn,
+    user: User = Depends(get_current_user),
+    svc: PracticeService = Depends(_practice),
+):
     with domain_errors():
-        return svc.add_question(user, class_id, body.topic, body.prompt, body.choices, body.answer_index, body.explanation).to_dict()
+        return svc.add_question(
+            user,
+            class_id,
+            body.topic,
+            body.prompt,
+            body.choices,
+            body.answer_index,
+            body.explanation,
+        ).to_dict()
 
 
 @router.get("/classes/{class_id}/questions")
-def list_questions(class_id: str, status: Optional[str] = None, user: User = Depends(get_current_user), svc: PracticeService = Depends(_practice)):
+def list_questions(
+    class_id: str,
+    status: Optional[str] = None,
+    user: User = Depends(get_current_user),
+    svc: PracticeService = Depends(_practice),
+):
     with domain_errors():
         return [q.to_dict() for q in svc.list_questions(user, class_id, status)]
 
 
 @router.patch("/questions/{question_id}")
-def review_question(question_id: str, body: ReviewIn, user: User = Depends(get_current_user), svc: PracticeService = Depends(_practice)):
+def review_question(
+    question_id: str,
+    body: ReviewIn,
+    user: User = Depends(get_current_user),
+    svc: PracticeService = Depends(_practice),
+):
     with domain_errors():
-        return svc.review_question(user, question_id, body.status, body.model_dump(exclude={"status"})).to_dict()
+        return svc.review_question(
+            user, question_id, body.status, body.model_dump(exclude={"status"})
+        ).to_dict()
 
 
 # ── Student practice, mastery, dashboard ─────────────────────────────────────
 
 
 @router.get("/classes/{class_id}/practice/today")
-def today(class_id: str, user: User = Depends(get_current_user), svc: PracticeService = Depends(_practice)):
+def today(
+    class_id: str,
+    user: User = Depends(get_current_user),
+    svc: PracticeService = Depends(_practice),
+):
     with domain_errors():
         return [q.to_dict(with_answer=False) for q in svc.daily_review(user, class_id)]
 
 
 @router.post("/questions/{question_id}/answer")
-def answer(question_id: str, body: AnswerIn, user: User = Depends(get_current_user), svc: PracticeService = Depends(_practice)):
+def answer(
+    question_id: str,
+    body: AnswerIn,
+    user: User = Depends(get_current_user),
+    svc: PracticeService = Depends(_practice),
+):
     with domain_errors():
         return svc.answer(user, question_id, body.chosen_index)
 
 
 @router.get("/classes/{class_id}/mastery")
-def mastery(class_id: str, student_id: Optional[str] = None, user: User = Depends(get_current_user), svc: PracticeService = Depends(_practice)):
+def mastery(
+    class_id: str,
+    student_id: Optional[str] = None,
+    user: User = Depends(get_current_user),
+    svc: PracticeService = Depends(_practice),
+):
     with domain_errors():
         return svc.mastery(user, class_id, student_id)
 
 
 @router.get("/classes/{class_id}/dashboard")
-def dashboard(class_id: str, user: User = Depends(get_current_user), svc: PracticeService = Depends(_practice)):
+def dashboard(
+    class_id: str,
+    user: User = Depends(get_current_user),
+    svc: PracticeService = Depends(_practice),
+):
     with domain_errors():
         return svc.dashboard(user, class_id)

@@ -50,6 +50,7 @@ from .routers import (
 from .routers import (
     knowledge as knowledge_router,
 )
+from .routers import learn as elimora_learn_router
 from .routers import (
     memories as memories_router,
 )
@@ -65,14 +66,13 @@ from .routers import (
 from .routers import (
     retrieval as retrieval_router,
 )
+from .routers import schools as elimora_schools_router
 from .routers import (
     tasks as tasks_router,
 )
 from .routers import (
     tools as tools_router,
 )
-from .routers import learn as elimora_learn_router
-from .routers import schools as elimora_schools_router
 
 FRONTEND_BUILD_DIR = os.getenv("FRONTEND_BUILD_DIR", "./ui/build")
 

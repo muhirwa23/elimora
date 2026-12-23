@@ -7,16 +7,15 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from jwt import encode
 from pydantic import BaseModel, EmailStr
-
 from sqlalchemy.orm import Session
 
 from accounts.users.service import AccountService
 from common.exceptions import ValidationError as DomainValidationError
-from data.database import get_db
-from learning.classrooms.service import ClassroomService
 from config import settings
+from data.database import get_db
 from data.models import User
 from gateway.http.dependencies import get_account_service, get_current_user
+from learning.classrooms.service import ClassroomService
 
 router = APIRouter(prefix="/auths", tags=["auth"])
 
@@ -135,7 +134,9 @@ async def signup(
     """
     classes = ClassroomService(db)
     if len(request.password) < 8:
-        raise HTTPException(status_code=400, detail="Use a password of at least 8 characters")
+        raise HTTPException(
+            status_code=400, detail="Use a password of at least 8 characters"
+        )
     if _signup_mode() != "open" or request.invite:
         if not request.invite:
             raise HTTPException(

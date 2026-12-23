@@ -638,3 +638,13 @@ Founded by [Mohamed El Hajji](https://github.com/pr-elhajji) · Built by the com
 **[⭐ Star this repo](https://github.com/Open-TutorAi/open-tutor-ai-CE) · [🐛 Report an issue](https://github.com/Open-TutorAi/open-tutor-ai-CE/issues) · [💬 Join Discord](https://discord.gg/BTQtE2deEm)**
 
 </div>
+
+---
+
+## Elimora
+
+This branch adds Elimora's release 1 on top of Open TutorAI CE: schools and
+classes with invite-only sign-up, teacher course materials with page-cited
+answers, a lesson board with a speaking avatar, practice with spaced
+repetition, and a teacher dashboard. See `docs/elimora/release1.md`.
+Open TutorAI CE is BSD-3-Clause, copyright R2D-dev; its licence is kept in `LICENSE`.

@@ -12,14 +12,18 @@ class Material(Base):
 
     id = Column(String(36), primary_key=True)
     school_id = Column(String(36), ForeignKey("schools.id"), nullable=False, index=True)
-    class_id = Column(String(36), ForeignKey("classrooms.id"), nullable=False, index=True)
+    class_id = Column(
+        String(36), ForeignKey("classrooms.id"), nullable=False, index=True
+    )
     uploader_id = Column(String(36), nullable=False)
     title = Column(String(255), nullable=False)
     filename = Column(Text, nullable=False)
     content_type = Column(String(255), nullable=True)
     size = Column(Integer, nullable=False, default=0)
     path = Column(Text, nullable=False)
-    status = Column(String(20), nullable=False, default="processing")  # processing|ready|failed
+    status = Column(
+        String(20), nullable=False, default="processing"
+    )  # processing|ready|failed
     error = Column(Text, nullable=True)
     pages = Column(Integer, nullable=True)
     passages_count = Column(Integer, nullable=True)
@@ -45,8 +49,12 @@ class Passage(Base):
 
     id = Column(String(36), primary_key=True)
     school_id = Column(String(36), ForeignKey("schools.id"), nullable=False, index=True)
-    class_id = Column(String(36), ForeignKey("classrooms.id"), nullable=False, index=True)
-    material_id = Column(String(36), ForeignKey("materials.id"), nullable=False, index=True)
+    class_id = Column(
+        String(36), ForeignKey("classrooms.id"), nullable=False, index=True
+    )
+    material_id = Column(
+        String(36), ForeignKey("materials.id"), nullable=False, index=True
+    )
     page = Column(Integer, nullable=False)
     ordinal = Column(Integer, nullable=False)
     heading = Column(String(255), nullable=False, default="")

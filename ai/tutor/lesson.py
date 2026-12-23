@@ -67,7 +67,9 @@ class ClearOp(BaseModel):
 
 
 BoardOp = Annotated[
-    Union[TitleOp, WriteOp, StepOp, BoxOp, ArrowOp, UnderlineOp, GraphOp, CiteOp, ClearOp],
+    Union[
+        TitleOp, WriteOp, StepOp, BoxOp, ArrowOp, UnderlineOp, GraphOp, CiteOp, ClearOp
+    ],
     Field(discriminator="op"),
 ]
 

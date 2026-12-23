@@ -68,7 +68,11 @@ async def chat_json(system: str, user: str, timeout: float = 45.0) -> LLMResult:
     }
     try:
         data = await asyncio.to_thread(
-            _post, f"{base}/chat/completions", os.getenv("ELIMORA_LLM_API_KEY", ""), body, timeout
+            _post,
+            f"{base}/chat/completions",
+            os.getenv("ELIMORA_LLM_API_KEY", ""),
+            body,
+            timeout,
         )
         usage = data.get("usage") or {}
         return LLMResult(

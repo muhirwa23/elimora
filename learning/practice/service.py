@@ -43,12 +43,25 @@ class PracticeService:
     # ── Answer keys (teacher) ───────────────────────────────────────────────
 
     def add_answer_key(
-        self, actor: User, class_id: str, topic: str, problem: str, steps: list[str], final_answer: str
+        self,
+        actor: User,
+        class_id: str,
+        topic: str,
+        problem: str,
+        steps: list[str],
+        final_answer: str,
     ) -> AnswerKey:
         cls, _ = self.classes.access(actor, class_id, need="teacher")
         steps = [s.strip() for s in steps if s and s.strip()]
-        if not topic.strip() or not problem.strip() or not steps or not final_answer.strip():
-            raise ValidationError("An answer key needs a topic, a problem, steps and an answer", "steps")
+        if (
+            not topic.strip()
+            or not problem.strip()
+            or not steps
+            or not final_answer.strip()
+        ):
+            raise ValidationError(
+                "An answer key needs a topic, a problem, steps and an answer", "steps"
+            )
         if len(steps) > 18:
             raise ValidationError("Keep a worked example to 18 steps or fewer", "steps")
         key = AnswerKey(
@@ -76,7 +89,9 @@ class PracticeService:
 
     # ── Questions (teacher) ────────────────────────────────────────────────
 
-    def generate_drafts(self, actor: User, class_id: str, passages: list) -> list[Question]:
+    def generate_drafts(
+        self, actor: User, class_id: str, passages: list
+    ) -> list[Question]:
         cls, _ = self.classes.access(actor, class_id, need="teacher")
         existing = {
             q.passage_id + "|" + str(q.choices[q.answer_index]).lower()
@@ -109,35 +124,61 @@ class PracticeService:
         return made
 
     def add_question(
-        self, actor: User, class_id: str, topic: str, prompt: str, choices: list[str],
-        answer_index: int, explanation: Optional[str] = None,
+        self,
+        actor: User,
+        class_id: str,
+        topic: str,
+        prompt: str,
+        choices: list[str],
+        answer_index: int,
+        explanation: Optional[str] = None,
     ) -> Question:
         cls, _ = self.classes.access(actor, class_id, need="teacher")
         choices = [c.strip() for c in choices if c and c.strip()]
-        if not prompt.strip() or not 2 <= len(choices) <= 6 or not 0 <= answer_index < len(choices):
-            raise ValidationError("A question needs a prompt, 2 to 6 choices and a valid answer", "choices")
+        if (
+            not prompt.strip()
+            or not 2 <= len(choices) <= 6
+            or not 0 <= answer_index < len(choices)
+        ):
+            raise ValidationError(
+                "A question needs a prompt, 2 to 6 choices and a valid answer",
+                "choices",
+            )
         row = Question(
-            id=str(uuid.uuid4()), school_id=cls.school_id, class_id=cls.id,
-            topic=(topic or "General").strip()[:255], prompt=prompt.strip(), choices=choices,
-            answer_index=answer_index, explanation=explanation, status="approved",
-            origin="teacher", created_by=actor.id,
+            id=str(uuid.uuid4()),
+            school_id=cls.school_id,
+            class_id=cls.id,
+            topic=(topic or "General").strip()[:255],
+            prompt=prompt.strip(),
+            choices=choices,
+            answer_index=answer_index,
+            explanation=explanation,
+            status="approved",
+            origin="teacher",
+            created_by=actor.id,
         )
         self.db.add(row)
         self.db.commit()
         return row
 
-    def list_questions(self, actor: User, class_id: str, status: Optional[str] = None) -> list[Question]:
+    def list_questions(
+        self, actor: User, class_id: str, status: Optional[str] = None
+    ) -> list[Question]:
         cls, _ = self.classes.access(actor, class_id, need="teacher")
         q = self.db.query(Question).filter(Question.class_id == cls.id)
         if status:
             q = q.filter(Question.status == status)
         return q.order_by(Question.topic, Question.created_at).all()
 
-    def review_question(self, actor: User, question_id: str, status: str, edits: dict) -> Question:
+    def review_question(
+        self, actor: User, question_id: str, status: str, edits: dict
+    ) -> Question:
         q = self._question(actor, question_id)
         self.classes.access(actor, q.class_id, need="teacher")
         if status not in ("approved", "rejected", "draft"):
-            raise ValidationError("status must be approved, rejected or draft", "status")
+            raise ValidationError(
+                "status must be approved, rejected or draft", "status"
+            )
         for f in ("prompt", "topic", "explanation"):
             if edits.get(f) is not None:
                 setattr(q, f, str(edits[f]).strip())
@@ -165,7 +206,9 @@ class PracticeService:
 
     # ── Student practice ───────────────────────────────────────────────────
 
-    def daily_review(self, actor: User, class_id: str, limit: int = 10) -> list[Question]:
+    def daily_review(
+        self, actor: User, class_id: str, limit: int = 10
+    ) -> list[Question]:
         """Due reviews first, then approved questions the student hasn't seen."""
         cls, role = self.classes.access(actor, class_id)
         self.classes.require_consent(actor, role)
@@ -213,8 +256,13 @@ class PracticeService:
         correct = chosen_index == q.answer_index
         self.db.add(
             Attempt(
-                id=str(uuid.uuid4()), school_id=cls.school_id, class_id=cls.id,
-                student_id=actor.id, question_id=q.id, chosen_index=chosen_index, correct=correct,
+                id=str(uuid.uuid4()),
+                school_id=cls.school_id,
+                class_id=cls.id,
+                student_id=actor.id,
+                question_id=q.id,
+                chosen_index=chosen_index,
+                correct=correct,
             )
         )
         rc = (
@@ -223,11 +271,18 @@ class PracticeService:
             .first()
         )
         card = Card.from_dict(rc.card) if rc else Card()
-        card, _ = _scheduler.review_card(card, Rating.Good if correct else Rating.Again, _now())
+        card, _ = _scheduler.review_card(
+            card, Rating.Good if correct else Rating.Again, _now()
+        )
         if rc is None:
             rc = ReviewCard(
-                id=str(uuid.uuid4()), school_id=cls.school_id, class_id=cls.id,
-                student_id=actor.id, question_id=q.id, card={}, due=_naive(card.due),
+                id=str(uuid.uuid4()),
+                school_id=cls.school_id,
+                class_id=cls.id,
+                student_id=actor.id,
+                question_id=q.id,
+                card={},
+                due=_naive(card.due),
             )
             self.db.add(rc)
         rc.card, rc.due = card.to_dict(), _naive(card.due)
@@ -240,7 +295,9 @@ class PracticeService:
             "next_review": card.due.isoformat(),
         }
 
-    def mastery(self, actor: User, class_id: str, student_id: Optional[str] = None) -> list[dict]:
+    def mastery(
+        self, actor: User, class_id: str, student_id: Optional[str] = None
+    ) -> list[dict]:
         cls, role = self.classes.access(actor, class_id)
         sid = actor.id
         if student_id and student_id != actor.id:
@@ -274,8 +331,13 @@ class PracticeService:
             else:
                 state = "needs work"
             out.append(
-                {"topic": topic, "questions": len(qs), "answered": len(done),
-                 "level": round(level, 2), "state": state}
+                {
+                    "topic": topic,
+                    "questions": len(qs),
+                    "answered": len(done),
+                    "level": round(level, 2),
+                    "state": state,
+                }
             )
         return out
 
@@ -305,13 +367,20 @@ class PracticeService:
         active &= sset
         asks = (
             self.db.query(LessonEvent)
-            .filter(LessonEvent.class_id == cls.id, LessonEvent.kind == "ask",
-                    LessonEvent.student_id.in_(students) if students else False)
+            .filter(
+                LessonEvent.class_id == cls.id,
+                LessonEvent.kind == "ask",
+                LessonEvent.student_id.in_(students) if students else False,
+            )
             .order_by(LessonEvent.created_at.desc())
             .all()
         )
         asks_week = [e for e in asks if e.created_at >= since]
-        names = {u.id: u.name for u in self.db.query(User).filter(User.id.in_(students))} if students else {}
+        names = (
+            {u.id: u.name for u in self.db.query(User).filter(User.id.in_(students))}
+            if students
+            else {}
+        )
 
         # weak topics: class average of per-student mastery levels
         per_topic: dict[str, list[float]] = defaultdict(list)
@@ -320,8 +389,11 @@ class PracticeService:
                 if row["answered"]:
                     per_topic[row["topic"]].append(row["level"])
         weak = sorted(
-            ({"topic": t, "average": round(sum(v) / len(v), 2), "students": len(v)}
-             for t, v in per_topic.items()),
+            (
+                {"topic": t, "average": round(sum(v) / len(v), 2), "students": len(v)}
+                for t, v in per_topic.items()
+                if sum(v) / len(v) < 0.8
+            ),
             key=lambda r: r["average"],
         )
         attempts_week = (
@@ -331,7 +403,10 @@ class PracticeService:
         )
         tokens = (
             self.db.query(
-                func.coalesce(func.sum(LessonEvent.prompt_tokens + LessonEvent.completion_tokens), 0)
+                func.coalesce(
+                    func.sum(LessonEvent.prompt_tokens + LessonEvent.completion_tokens),
+                    0,
+                )
             )
             .filter(LessonEvent.class_id == cls.id, LessonEvent.created_at >= since)
             .scalar()
@@ -346,13 +421,23 @@ class PracticeService:
             "model_tokens_7d": int(tokens or 0),
             "weak_topics": weak[:5],
             "flagged": [
-                {"id": e.id, "student": names.get(e.student_id, ""), "question": e.question,
-                 "note": e.flag_note, "at": e.created_at.isoformat()}
-                for e in asks if e.flagged
+                {
+                    "id": e.id,
+                    "student": names.get(e.student_id, ""),
+                    "question": e.question,
+                    "note": e.flag_note,
+                    "at": e.created_at.isoformat(),
+                }
+                for e in asks
+                if e.flagged
             ][:20],
             "recent_questions": [
-                {"student": names.get(e.student_id, ""), "question": e.question,
-                 "grounded": e.grounded, "at": e.created_at.isoformat()}
+                {
+                    "student": names.get(e.student_id, ""),
+                    "question": e.question,
+                    "grounded": e.grounded,
+                    "at": e.created_at.isoformat(),
+                }
                 for e in asks[:20]
             ],
             "drafts_waiting": self.db.query(func.count(Question.id))

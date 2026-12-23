@@ -25,7 +25,9 @@ class School(Base):
 
     id = Column(String(36), primary_key=True)
     name = Column(String(255), nullable=False)
-    kind = Column(String(20), nullable=False, default="secondary")  # university|secondary
+    kind = Column(
+        String(20), nullable=False, default="secondary"
+    )  # university|secondary
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     def to_dict(self) -> dict:
@@ -58,7 +60,9 @@ class ClassMember(Base):
 
     id = Column(String(36), primary_key=True)
     school_id = Column(String(36), ForeignKey("schools.id"), nullable=False, index=True)
-    class_id = Column(String(36), ForeignKey("classrooms.id"), nullable=False, index=True)
+    class_id = Column(
+        String(36), ForeignKey("classrooms.id"), nullable=False, index=True
+    )
     user_id = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
     role = Column(String(20), nullable=False)  # teacher|student
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

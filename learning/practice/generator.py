@@ -22,15 +22,67 @@ _CALLED = re.compile(
     r"^(?P<def>.{20,}?)\s(?:is|are)\s(?:often\s)?called\s(?:the\s|a\s|an\s)?(?P<term>[A-Za-z][A-Za-z\- ]{2,40}?)(?:[,.]|$)"
 )
 _BAD_FIRST = {
-    "if", "when", "where", "while", "because", "although", "since", "so", "then",
-    "for", "in", "on", "at", "by", "to", "from", "with", "as", "and", "but", "or",
-    "special", "useful", "best", "first", "next", "finally", "example", "here",
-    "these", "its", "their", "his", "her", "our", "my", "this", "that", "such", "x", "y",
+    "if",
+    "when",
+    "where",
+    "while",
+    "because",
+    "although",
+    "since",
+    "so",
+    "then",
+    "for",
+    "in",
+    "on",
+    "at",
+    "by",
+    "to",
+    "from",
+    "with",
+    "as",
+    "and",
+    "but",
+    "or",
+    "special",
+    "useful",
+    "best",
+    "first",
+    "next",
+    "finally",
+    "example",
+    "here",
+    "these",
+    "its",
+    "their",
+    "his",
+    "her",
+    "our",
+    "my",
+    "this",
+    "that",
+    "such",
+    "x",
+    "y",
 }
 _BAD_LAST = {"of", "and", "the", "a", "an", "to", "in", "for", "with", "by", "on"}
 _BAD_SUBJECT = {
-    "it", "this", "that", "there", "these", "those", "which", "he", "she", "they",
-    "here", "what", "the graph", "the formula", "the answer", "the result", "one",
+    "it",
+    "this",
+    "that",
+    "there",
+    "these",
+    "those",
+    "which",
+    "he",
+    "she",
+    "they",
+    "here",
+    "what",
+    "the graph",
+    "the formula",
+    "the answer",
+    "the result",
+    "one",
 }
 
 
@@ -75,9 +127,18 @@ def find_definitions(passages: list[PassageRef]) -> list[Draft]:
             if any(ch.isdigit() for ch in t):
                 continue
             letters = sum(c.isalpha() for c in definition)
-            if not definition[:1].isalpha() or letters < 0.75 * len(definition.replace(" ", "")):
+            if not definition[:1].isalpha() or letters < 0.75 * len(
+                definition.replace(" ", "")
+            ):
                 continue
-            if definition.split()[-1].lower() in {"it", "this", "they", "them", "is", "the"}:
+            if definition.split()[-1].lower() in {
+                "it",
+                "this",
+                "they",
+                "them",
+                "is",
+                "the",
+            }:
                 continue
             # Hide the term if the definition repeats it
             masked = re.sub(re.escape(t), "___", definition, flags=re.I)
@@ -86,7 +147,9 @@ def find_definitions(passages: list[PassageRef]) -> list[Draft]:
     return out
 
 
-def build_questions(passages: list[PassageRef], seed: int = 7, limit: int = 30) -> list[dict]:
+def build_questions(
+    passages: list[PassageRef], seed: int = 7, limit: int = 30
+) -> list[dict]:
     """Return question dicts: prompt, choices, answer_index, explanation, topic, passage."""
     rng = random.Random(seed)
     drafts = find_definitions(passages)
@@ -94,7 +157,11 @@ def build_questions(passages: list[PassageRef], seed: int = 7, limit: int = 30) 
     questions = []
     for d in drafts[:limit]:
         # Prefer wrong choices from the same material, so they are plausible
-        same = [x.term for x in drafts if x.term != d.term and x.passage.material_id == d.passage.material_id]
+        same = [
+            x.term
+            for x in drafts
+            if x.term != d.term and x.passage.material_id == d.passage.material_id
+        ]
         others = same if len(same) >= 3 else [t for t in terms if t != d.term]
         if len(others) < 3:
             continue

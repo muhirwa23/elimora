@@ -23,7 +23,9 @@ RELS = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </Relationships>"""
 
 
-def para(text: str, size: int = 24, bold: bool = False, page_break: bool = False) -> str:
+def para(
+    text: str, size: int = 24, bold: bool = False, page_break: bool = False
+) -> str:
     br = '<w:r><w:br w:type="page"/></w:r>' if page_break else ""
     b = "<w:b/>" if bold else ""
     return (
@@ -64,7 +66,15 @@ if __name__ == "__main__":
     for name in ("quadratics", "business"):
         docx = build(HERE / f"{name}.md")
         subprocess.run(
-            ["soffice", "--headless", "--convert-to", "pdf", "--outdir", str(HERE), str(docx)],
+            [
+                "soffice",
+                "--headless",
+                "--convert-to",
+                "pdf",
+                "--outdir",
+                str(HERE),
+                str(docx),
+            ],
             check=True,
             capture_output=True,
         )

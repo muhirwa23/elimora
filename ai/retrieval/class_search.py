@@ -13,6 +13,7 @@ module never decides access.
 
 from __future__ import annotations
 
+import functools
 import math
 import re
 import unicodedata
@@ -38,13 +39,29 @@ _TOKEN = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
 
 
 def _fold(text: str) -> str:
-    text = unicodedata.normalize("NFKD", text.lower())
+    text = text.lower()
+    if text.isascii():
+        return text
+    text = unicodedata.normalize("NFKD", text)
     return "".join(c for c in text if not unicodedata.combining(c))
 
 
+@functools.lru_cache(maxsize=50000)
 def _stem(tok: str) -> str:
     # Light English suffix stripping; enough to match plural/verb forms.
-    for suf in ("wards", "ward", "ations", "ation", "ings", "ing", "ies", "ied", "es", "ed", "s"):
+    for suf in (
+        "wards",
+        "ward",
+        "ations",
+        "ation",
+        "ings",
+        "ing",
+        "ies",
+        "ied",
+        "es",
+        "ed",
+        "s",
+    ):
         if suf.startswith("ward") and tok.endswith(suf) and len(tok) > len(suf) + 1:
             return tok[: -len(suf)]
         if len(tok) > len(suf) + 3 and tok.endswith(suf):
@@ -55,10 +72,11 @@ def _stem(tok: str) -> str:
 
 
 def tokenize(text: str) -> list[str]:
+    stop = _STOP
     return [
         _stem(t)
         for t in _TOKEN.findall(_fold(text))
-        if t not in _STOP and (len(t) > 1 or t.isdigit())
+        if (len(t) > 1 or t.isdigit()) and t not in stop
     ]
 
 
@@ -73,62 +91,82 @@ class Hit:
     passage: SearchablePassage
     score: float
     coverage: float  # share of the question's (in-class) terms found in this passage
-    known: float = 1.0  # share of the question's terms that appear anywhere in the class
+    known: float = (
+        1.0  # share of the question's terms that appear anywhere in the class
+    )
     matched_terms: list[str] = field(default_factory=list)
 
 
-def search(
-    question: str,
-    passages: Iterable[SearchablePassage],
-    k: int = 4,
-    k1: float = 1.4,
-    b: float = 0.75,
-) -> list[Hit]:
-    """Rank passages for a question with BM25. Heading words count once extra."""
-    docs = list(passages)
-    if not docs:
-        return []
-    q_terms = list(dict.fromkeys(tokenize(question)))
-    if not q_terms:
-        return []
-    tokenized = [tokenize(f"{d.heading}\n{d.text}") for d in docs]
-    n = len(docs)
-    avgdl = sum(len(t) for t in tokenized) / n or 1.0
-    df = Counter()
-    for toks in tokenized:
-        df.update(set(toks))
-    idf = {t: math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5)) for t in q_terms}
-    # Coverage is measured over words the class materials use at all, so one
-    # unusual word ("calculate") doesn't hide a good match; ``known`` keeps
-    # questions that are mostly about other things ("first president of
-    # Rwanda") from passing on one shared word.
-    in_vocab = [t for t in q_terms if df[t] > 0]
-    known = len(in_vocab) / len(q_terms)
-    total_idf = sum(idf[t] for t in in_vocab) or 1.0
+class ClassIndex:
+    """Tokenized passages of one class, built once and reused for every question."""
 
-    hits: list[Hit] = []
-    for doc, toks in zip(docs, tokenized):
-        tf = Counter(toks)
-        dl = len(toks) or 1
-        score = 0.0
-        matched = []
-        for t in q_terms:
-            f = tf.get(t, 0)
-            if not f:
-                continue
-            matched.append(t)
-            score += idf[t] * f * (k1 + 1) / (f + k1 * (1 - b + b * dl / avgdl))
-        if score > 0:
+    def __init__(self, passages: Iterable[SearchablePassage]):
+        self.docs = list(passages)
+        self.tf = [Counter(tokenize(f"{d.heading}\n{d.text}")) for d in self.docs]
+        self.lengths = [sum(c.values()) or 1 for c in self.tf]
+        self.n = len(self.docs)
+        self.avgdl = (sum(self.lengths) / self.n) if self.n else 1.0
+        self.df: Counter = Counter()
+        for c in self.tf:
+            self.df.update(c.keys())
+        # term -> doc indexes, so a question only scores passages sharing a word
+        self.postings: dict[str, list[int]] = {}
+        for i, c in enumerate(self.tf):
+            for t in c:
+                self.postings.setdefault(t, []).append(i)
+
+    def search(
+        self, question: str, k: int = 4, k1: float = 1.4, b: float = 0.75
+    ) -> list[Hit]:
+        if not self.docs:
+            return []
+        q_terms = list(dict.fromkeys(tokenize(question)))
+        if not q_terms:
+            return []
+        n, df = self.n, self.df
+        idf = {t: math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5)) for t in q_terms}
+        # Coverage is measured over words the class materials use at all, so one
+        # unusual word ("calculate") doesn't hide a good match; ``known`` keeps
+        # questions that are mostly about other things ("first president of
+        # Rwanda") from passing on one shared word.
+        in_vocab = [t for t in q_terms if df[t] > 0]
+        known = len(in_vocab) / len(q_terms)
+        total_idf = sum(idf[t] for t in in_vocab) or 1.0
+        candidates = sorted({i for t in in_vocab for i in self.postings.get(t, ())})
+        hits: list[Hit] = []
+        for i in candidates:
+            tf, dl = self.tf[i], self.lengths[i]
+            score = 0.0
+            matched = []
+            for t in q_terms:
+                f = tf.get(t, 0)
+                if not f:
+                    continue
+                matched.append(t)
+                score += (
+                    idf[t] * f * (k1 + 1) / (f + k1 * (1 - b + b * dl / self.avgdl))
+                )
             # coverage weighted by idf so rare words matter more than common ones
             cov = sum(idf[t] for t in matched) / total_idf
-            hits.append(Hit(doc, score, cov, known, matched))
-    hits.sort(key=lambda h: h.score, reverse=True)
-    return hits[:k]
+            hits.append(Hit(self.docs[i], score, cov, known, matched))
+        hits.sort(key=lambda h: h.score, reverse=True)
+        return hits[:k]
 
 
-def is_grounded(hits: list[Hit], min_coverage: float = 0.5, min_known: float = 0.6) -> bool:
+def search(
+    question: str, passages: Iterable[SearchablePassage], k: int = 4
+) -> list[Hit]:
+    """One-off search (builds a throwaway index). Services should reuse a ClassIndex."""
+    return ClassIndex(passages).search(question, k=k)
+
+
+def is_grounded(
+    hits: list[Hit], min_coverage: float = 0.5, min_known: float = 0.6
+) -> bool:
     """Whether the best passage covers enough of the question to answer from.
 
     Calibrated on scripts/eval_citations.py; see docs/elimora/ for the score.
     """
-    return bool(hits) and hits[0].coverage >= min_coverage and hits[0].known >= min_known
+    return (
+        bool(hits) and hits[0].coverage >= min_coverage and hits[0].known >= min_known
+    )

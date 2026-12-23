@@ -31,8 +31,12 @@ def main(eval_path: str, files: list[str]) -> int:
     refs = []
     for f in files:
         title = pathlib.Path(f).stem
-        for i, p in enumerate(chunk_pages(extract_pages(f, pathlib.Path(f).read_bytes()))):
-            refs.append(PassageRef(f"{title}-{i}", title, title, p.page, p.heading, p.text))
+        for i, p in enumerate(
+            chunk_pages(extract_pages(f, pathlib.Path(f).read_bytes()))
+        ):
+            refs.append(
+                PassageRef(f"{title}-{i}", title, title, p.page, p.heading, p.text)
+            )
     data = json.loads(pathlib.Path(eval_path).read_text())["questions"]
     covered = [q for q in data if q.get("covered", True)]
     uncovered = [q for q in data if not q.get("covered", True)]
@@ -43,18 +47,39 @@ def main(eval_path: str, files: list[str]) -> int:
         hits = search(q["q"], refs)
         if not is_grounded(hits):
             missed += 1
-            rows.append(("MISS", q["q"], f"expected {q['material']} p{q['page']}", "not covered"))
+            rows.append(
+                (
+                    "MISS",
+                    q["q"],
+                    f"expected {q['material']} p{q['page']}",
+                    "not covered",
+                )
+            )
             continue
         c = extractive_answer(q["q"], hits).citations[0]
         ok = c.material_title == q["material"] and c.page == q["page"]
         correct += ok
-        rows.append(("ok" if ok else "WRONG", q["q"], f"expected {q['material']} p{q['page']}", f"got {c.material_title} p{c.page}"))
+        rows.append(
+            (
+                "ok" if ok else "WRONG",
+                q["q"],
+                f"expected {q['material']} p{q['page']}",
+                f"got {c.material_title} p{c.page}",
+            )
+        )
     for q in uncovered:
         hits = search(q["q"], refs)
         if is_grounded(hits):
             invented += 1
             c = extractive_answer(q["q"], hits).citations[0]
-            rows.append(("INVENTED", q["q"], "expected not covered", f"got {c.material_title} p{c.page}"))
+            rows.append(
+                (
+                    "INVENTED",
+                    q["q"],
+                    "expected not covered",
+                    f"got {c.material_title} p{c.page}",
+                )
+            )
         else:
             rows.append(("ok", q["q"], "expected not covered", "not covered"))
     ms = (time.perf_counter() - t0) * 1000 / max(1, len(data))

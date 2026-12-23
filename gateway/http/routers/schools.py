@@ -81,62 +81,105 @@ def me(user: User = Depends(get_current_user), svc: ClassroomService = Depends(_
 
 
 @router.post("/schools")
-def create_school(body: SchoolIn, user: User = Depends(get_current_user), svc: ClassroomService = Depends(_svc)):
+def create_school(
+    body: SchoolIn,
+    user: User = Depends(get_current_user),
+    svc: ClassroomService = Depends(_svc),
+):
     with domain_errors():
         return svc.create_school(user, body.name, body.kind).to_dict()
 
 
 @router.post("/schools/{school_id}/admin-invites")
 def school_admin_invite(
-    school_id: str, body: AdminInviteIn,
-    user: User = Depends(get_current_user), svc: ClassroomService = Depends(_svc),
+    school_id: str,
+    body: AdminInviteIn,
+    user: User = Depends(get_current_user),
+    svc: ClassroomService = Depends(_svc),
 ):
     with domain_errors():
         return _invite_out(svc.create_school_admin_invite(user, school_id, body.email))
 
 
 @router.get("/classes")
-def list_classes(user: User = Depends(get_current_user), svc: ClassroomService = Depends(_svc)):
+def list_classes(
+    user: User = Depends(get_current_user), svc: ClassroomService = Depends(_svc)
+):
     return [{**c.to_dict(), "my_role": r} for c, r in svc.list_classes(user)]
 
 
 @router.post("/classes")
-def create_class(body: ClassIn, user: User = Depends(get_current_user), svc: ClassroomService = Depends(_svc)):
+def create_class(
+    body: ClassIn,
+    user: User = Depends(get_current_user),
+    svc: ClassroomService = Depends(_svc),
+):
     with domain_errors():
         return svc.create_class(user, body.name, body.subject, body.level).to_dict()
 
 
 @router.get("/classes/{class_id}")
-def get_class(class_id: str, user: User = Depends(get_current_user), svc: ClassroomService = Depends(_svc)):
+def get_class(
+    class_id: str,
+    user: User = Depends(get_current_user),
+    svc: ClassroomService = Depends(_svc),
+):
     with domain_errors():
         cls, role = svc.access(user, class_id)
         return {**cls.to_dict(), "my_role": role}
 
 
 @router.get("/classes/{class_id}/roster")
-def roster(class_id: str, user: User = Depends(get_current_user), svc: ClassroomService = Depends(_svc)):
+def roster(
+    class_id: str,
+    user: User = Depends(get_current_user),
+    svc: ClassroomService = Depends(_svc),
+):
     with domain_errors():
         return svc.roster(user, class_id)
 
 
 @router.post("/invites")
-def create_invite(body: InviteIn, user: User = Depends(get_current_user), svc: ClassroomService = Depends(_svc)):
+def create_invite(
+    body: InviteIn,
+    user: User = Depends(get_current_user),
+    svc: ClassroomService = Depends(_svc),
+):
     with domain_errors():
         return _invite_out(
-            svc.create_invite(user, body.role, body.class_id, body.email, body.needs_consent)
+            svc.create_invite(
+                user, body.role, body.class_id, body.email, body.needs_consent
+            )
         )
 
 
 @router.post("/invites/join")
-def join(body: JoinIn, user: User = Depends(get_current_user), svc: ClassroomService = Depends(_svc)):
+def join(
+    body: JoinIn,
+    user: User = Depends(get_current_user),
+    svc: ClassroomService = Depends(_svc),
+):
     with domain_errors():
         return svc.join_class(user, body.invite).to_dict()
 
 
 @router.post("/consents")
-def record_consent(body: ConsentIn, user: User = Depends(get_current_user), svc: ClassroomService = Depends(_svc)):
+def record_consent(
+    body: ConsentIn,
+    user: User = Depends(get_current_user),
+    svc: ClassroomService = Depends(_svc),
+):
     with domain_errors():
         rec = svc.record_consent(
-            user, body.student_id, body.parent_name, body.parent_contact, body.method, body.note
+            user,
+            body.student_id,
+            body.parent_name,
+            body.parent_contact,
+            body.method,
+            body.note,
         )
-        return {"id": rec.id, "student_id": rec.student_id, "given_at": rec.given_at.isoformat()}
+        return {
+            "id": rec.id,
+            "student_id": rec.student_id,
+            "given_at": rec.given_at.isoformat(),
+        }

@@ -24,7 +24,9 @@ class AnswerKey(Base):
 
     id = Column(String(36), primary_key=True)
     school_id = Column(String(36), ForeignKey("schools.id"), nullable=False, index=True)
-    class_id = Column(String(36), ForeignKey("classrooms.id"), nullable=False, index=True)
+    class_id = Column(
+        String(36), ForeignKey("classrooms.id"), nullable=False, index=True
+    )
     topic = Column(String(255), nullable=False)
     problem = Column(Text, nullable=False)
     steps = Column(JSON, nullable=False)
@@ -47,7 +49,9 @@ class Question(Base):
 
     id = Column(String(36), primary_key=True)
     school_id = Column(String(36), ForeignKey("schools.id"), nullable=False, index=True)
-    class_id = Column(String(36), ForeignKey("classrooms.id"), nullable=False, index=True)
+    class_id = Column(
+        String(36), ForeignKey("classrooms.id"), nullable=False, index=True
+    )
     material_id = Column(String(36), nullable=True)
     passage_id = Column(String(36), nullable=True)
     topic = Column(String(255), nullable=False, default="")
@@ -55,8 +59,12 @@ class Question(Base):
     choices = Column(JSON, nullable=False)
     answer_index = Column(Integer, nullable=False)
     explanation = Column(Text, nullable=True)
-    status = Column(String(20), nullable=False, default="draft")  # draft|approved|rejected
-    origin = Column(String(20), nullable=False, default="generated")  # generated|teacher
+    status = Column(
+        String(20), nullable=False, default="draft"
+    )  # draft|approved|rejected
+    origin = Column(
+        String(20), nullable=False, default="generated"
+    )  # generated|teacher
     created_by = Column(String(36), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
@@ -79,13 +87,17 @@ class ReviewCard(Base):
     """FSRS scheduling state for one student and one question."""
 
     __tablename__ = "review_cards"
-    __table_args__ = (UniqueConstraint("student_id", "question_id", name="uq_review_card"),)
+    __table_args__ = (
+        UniqueConstraint("student_id", "question_id", name="uq_review_card"),
+    )
 
     id = Column(String(36), primary_key=True)
     school_id = Column(String(36), ForeignKey("schools.id"), nullable=False, index=True)
     class_id = Column(String(36), nullable=False, index=True)
     student_id = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
-    question_id = Column(String(36), ForeignKey("practice_questions.id"), nullable=False)
+    question_id = Column(
+        String(36), ForeignKey("practice_questions.id"), nullable=False
+    )
     card = Column(JSON, nullable=False)
     due = Column(DateTime, nullable=False, index=True)
 
@@ -97,7 +109,9 @@ class Attempt(Base):
     school_id = Column(String(36), ForeignKey("schools.id"), nullable=False, index=True)
     class_id = Column(String(36), nullable=False, index=True)
     student_id = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
-    question_id = Column(String(36), ForeignKey("practice_questions.id"), nullable=False)
+    question_id = Column(
+        String(36), ForeignKey("practice_questions.id"), nullable=False
+    )
     chosen_index = Column(Integer, nullable=False)
     correct = Column(Boolean, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
