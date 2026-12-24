@@ -1,0 +1,492 @@
+"use client";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useState } from "react";
+import { AlertCircle, ArrowLeft, Check, Copy, FileText, MessageCircleQuestion, ShieldCheck, Sparkles, Users } from "lucide-react";
+import { KIND_LABEL, type StudyKind } from "@/lib/study/schemas";
+import { api, useApi } from "@/lib/client/api";
+import { Badge, Button, Card, cn, EmptyState, ErrorNote, Input, Label, Modal, Segmented, Spinner } from "@/components/ui";
+import { masteryTone, timeAgo } from "@/components/study/QuestionCard";
+
+type Num = number | string | null;
+
+interface Student {
+  id: string;
+  name: string;
+  email: string;
+  needsGuardianConsent: boolean;
+  guardianConsentAt: string | null;
+  lastActive: string | null;
+  activeDays7: number;
+  mastery: Num;
+  questions: number;
+  avgScore: Num;
+}
+
+interface Dashboard {
+  space: { id: string; name: string; joinCode: string | null };
+  students: Student[];
+  concepts: { concept: string; score: Num; students: number; evidence: number }[];
+  questions: { content: string; createdAt: string; documentTitle: string | null }[];
+  pending: { id: string; kind: StudyKind; title: string; createdAt: string; documentTitle: string; documentId: string }[];
+  behind: string[];
+  usage: { promptTokens: Num; completionTokens: Num; calls: number } | null;
+}
+
+const toNum = (v: Num | undefined) => (v === null || v === undefined || v === "" ? null : Number(v));
+const percentOf = (v: Num) => {
+  const n = toNum(v);
+  return n === null || !Number.isFinite(n) ? null : Math.round(n * 100);
+};
+
+function compact(n: number) {
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e4) return `${Math.round(n / 1e3)}k`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
+  return String(n);
+}
+
+const toneText = { coral: "text-coral", amber: "text-[#8a5322]", lime: "text-moss" } as const;
+const toneBar = { coral: "bg-coral", amber: "bg-amber", lime: "bg-moss" } as const;
+
+export default function TeachPage() {
+  const { id } = useParams<{ id: string }>();
+  const { data, error, mutate } = useApi<Dashboard>(`/api/spaces/${id}/dashboard`);
+  const [now] = useState(() => Date.now());
+  const [filter, setFilter] = useState<"all" | "attention">("all");
+  const [consentFor, setConsentFor] = useState<Student | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [approving, setApproving] = useState<string | null>(null);
+  const [actionError, setActionError] = useState("");
+
+  if (error) {
+    const forbidden = "status" in error && (error as { status: number }).status === 403;
+    return (
+      <div className="mx-auto max-w-xl">
+        <EmptyState
+          icon={<AlertCircle className="size-5" />}
+          title={forbidden ? "This page is for the class's lecturers" : "We couldn't load the class dashboard"}
+          action={
+            <Link href={`/app/spaces/${id}`} className="font-semibold text-moss underline">
+              Back to the class
+            </Link>
+          }
+        >
+          {forbidden ? "Ask the lecturer who runs this class to add you as a co-teacher." : error.message}
+        </EmptyState>
+      </div>
+    );
+  }
+  if (!data) {
+    return (
+      <div className="grid min-h-[40vh] place-items-center">
+        <Spinner />
+      </div>
+    );
+  }
+
+  const { space, students, concepts, questions, pending } = data;
+  const behind = new Set(data.behind);
+  const active7 = students.filter((s) => s.activeDays7 > 0).length;
+  const masteries = students.map((s) => toNum(s.mastery)).filter((n): n is number => n !== null && Number.isFinite(n));
+  const avgMastery = masteries.length ? masteries.reduce((a, b) => a + b, 0) / masteries.length : null;
+  const totalQuestions = students.reduce((n, s) => n + (Number(s.questions) || 0), 0);
+  const tokens = (toNum(data.usage?.promptTokens) ?? 0) + (toNum(data.usage?.completionTokens) ?? 0);
+  const shown = filter === "attention" ? students.filter((s) => behind.has(s.id)) : students;
+  const needsConsent = (s: Student) => s.needsGuardianConsent && !s.guardianConsentAt;
+  const waitingConsent = students.filter(needsConsent).length;
+
+  async function copyCode() {
+    if (!space.joinCode) return;
+    try {
+      await navigator.clipboard.writeText(space.joinCode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setActionError("Couldn't copy. Select the code and copy it by hand.");
+    }
+  }
+
+  async function approve(setId: string) {
+    setApproving(setId);
+    setActionError("");
+    try {
+      await api(`/api/study-sets/${setId}`, { method: "PATCH", body: { approved: true } });
+      await mutate();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Couldn't approve it.");
+    } finally {
+      setApproving(null);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <Link href={`/app/spaces/${space.id}`} className="inline-flex items-center gap-1.5 self-start rounded-lg py-1 text-[13px] font-semibold text-muted hover:text-ink">
+        <ArrowLeft className="size-4" /> Back to the class
+      </Link>
+
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-muted">Class dashboard</p>
+          <h1 className="mt-1 truncate text-[26px] font-extrabold leading-tight sm:text-[30px]">{space.name}</h1>
+        </div>
+        {space.joinCode && (
+          <div className="flex items-center gap-2 self-start rounded-2xl border border-line bg-paper py-1.5 pl-4 pr-1.5 sm:self-auto">
+            <div>
+              <div className="text-[11px] font-semibold text-muted">Join code</div>
+              <div className="select-all font-display text-[18px] font-extrabold tracking-[0.18em]">{space.joinCode}</div>
+            </div>
+            <Button variant="soft" size="sm" onClick={copyCode} icon={copied ? <Check className="size-4" /> : <Copy className="size-4" />} aria-label="Copy join code">
+              {copied ? "Copied" : "Copy"}
+            </Button>
+          </div>
+        )}
+      </header>
+
+      <ErrorNote>{actionError}</ErrorNote>
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        <StatCard label="Students" value={String(students.length)} note={waitingConsent ? `${waitingConsent} waiting for consent` : undefined} />
+        <StatCard label="Active in the last 7 days" value={String(active7)} note={students.length ? `${Math.round((active7 / students.length) * 100)}% of the class` : undefined} />
+        <StatCard
+          label="Average mastery"
+          value={avgMastery === null ? "—" : `${Math.round(avgMastery * 100)}%`}
+          tone={avgMastery === null ? undefined : masteryTone(avgMastery)}
+        />
+        <StatCard label="Questions asked" value={compact(totalQuestions)} />
+        <StatCard
+          label="AI use, last 30 days"
+          value={compact(tokens)}
+          note={`tokens · ${data.usage?.calls ?? 0} ${data.usage?.calls === 1 ? "request" : "requests"}`}
+          className="col-span-2 md:col-span-1"
+        />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <Card className="p-5">
+          <h2 className="text-[16px] font-bold">Concepts the class finds hard</h2>
+          <p className="mb-4 text-[13px] text-muted">Average mastery across students, weakest first.</p>
+          {concepts.length ? (
+            <ul className="grid gap-3">
+              {concepts.slice(0, 10).map((c) => {
+                const v = Math.max(0, Math.min(1, toNum(c.score) ?? 0));
+                const tone = masteryTone(v);
+                return (
+                  <li key={c.concept} className="grid gap-1">
+                    <div className="flex items-baseline gap-2 text-[14px]">
+                      <span className="min-w-0 flex-1 truncate font-semibold" title={c.concept}>
+                        {c.concept}
+                      </span>
+                      <span className="text-[12px] text-muted">
+                        {c.students} {c.students === 1 ? "student" : "students"}
+                      </span>
+                      <span className={cn("w-10 text-right font-bold tabular-nums", toneText[tone])}>{Math.round(v * 100)}%</span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-sage">
+                      <div className={cn("h-full rounded-full", toneBar[tone])} style={{ width: `${Math.max(3, Math.round(v * 100))}%` }} />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="rounded-xl bg-cream px-3 py-4 text-sm text-muted">Topics show up here once students take quizzes or exams.</p>
+          )}
+        </Card>
+
+        <Card className="p-5">
+          <h2 className="text-[16px] font-bold">Study sets waiting for your check</h2>
+          <p className="mb-4 text-[13px] text-muted">Students see “checked by your lecturer” once you approve.</p>
+          {pending.length ? (
+            <ul className="grid gap-2">
+              {pending.map((p) => (
+                <li key={p.id} className="flex items-center gap-3 rounded-xl border border-line px-3 py-2.5">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-sage text-moss" aria-hidden>
+                    <Sparkles className="size-4" />
+                  </span>
+                  <Link href={`/app/docs/${p.documentId}`} className="min-w-0 flex-1 hover:underline">
+                    <span className="block truncate text-[14px] font-semibold">{p.title || KIND_LABEL[p.kind] || p.kind}</span>
+                    <span className="block truncate text-[12px] text-muted">
+                      {KIND_LABEL[p.kind] ?? p.kind} · {p.documentTitle}
+                    </span>
+                  </Link>
+                  <Button size="sm" variant="lime" onClick={() => approve(p.id)} loading={approving === p.id} disabled={!!approving && approving !== p.id}>
+                    Approve
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="flex items-center gap-2 rounded-xl bg-cream px-3 py-4 text-sm text-muted">
+              <Check className="size-4 text-moss" aria-hidden /> All study sets are checked.
+            </p>
+          )}
+        </Card>
+      </div>
+
+      <section aria-labelledby="students-heading" className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="students-heading" className="text-[18px] font-bold">
+            Students
+          </h2>
+          {students.length > 0 && (
+            <Segmented
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: "all", label: `All (${students.length})` },
+                { value: "attention", label: `Needs attention (${behind.size})` },
+              ]}
+            />
+          )}
+        </div>
+
+        {!students.length ? (
+          <EmptyState icon={<Users className="size-5" />} title="No students yet">
+            {space.joinCode ? `Share the join code ${space.joinCode} with your class so they can join.` : "Invite students to this class to see their progress here."}
+          </EmptyState>
+        ) : !shown.length ? (
+          <p className="rounded-xl bg-cream px-4 py-4 text-sm text-muted">Nobody needs attention right now.</p>
+        ) : (
+          <>
+            {/* Desktop table */}
+            <Card className="hidden overflow-x-auto md:block">
+              <table className="w-full text-left text-[14px]">
+                <thead>
+                  <tr className="border-b border-line text-[12px] font-semibold text-muted">
+                    <th scope="col" className="px-4 py-3">
+                      Student
+                    </th>
+                    <th scope="col" className="px-3 py-3">
+                      Last active
+                    </th>
+                    <th scope="col" className="px-3 py-3 text-right">
+                      Days active (7 d)
+                    </th>
+                    <th scope="col" className="px-3 py-3 text-right">
+                      Mastery
+                    </th>
+                    <th scope="col" className="px-3 py-3 text-right">
+                      Avg score
+                    </th>
+                    <th scope="col" className="px-3 py-3 text-right">
+                      Questions
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {shown.map((s) => (
+                    <tr key={s.id} className={cn(behind.has(s.id) && "bg-coral/[0.04]")}>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold">{s.name}</span>
+                          {behind.has(s.id) && <Badge tone="coral">Needs attention</Badge>}
+                        </div>
+                        <div className="text-[12px] text-muted">{s.email}</div>
+                      </td>
+                      <td className="px-3 py-3 text-ink-3">{timeAgo(s.lastActive, now, true)}</td>
+                      <td className="px-3 py-3 text-right tabular-nums">{s.activeDays7}</td>
+                      <td className="px-3 py-3 text-right">
+                        <PercentCell value={percentOf(s.mastery)} />
+                      </td>
+                      <td className="px-3 py-3 text-right">
+                        <PercentCell value={percentOf(s.avgScore)} />
+                      </td>
+                      <td className="px-3 py-3 text-right tabular-nums">{s.questions}</td>
+                      <td className="px-4 py-3 text-right">
+                        <ConsentAction s={s} onRecord={() => setConsentFor(s)} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+
+            {/* Phone cards */}
+            <ul className="grid gap-2 md:hidden">
+              {shown.map((s) => (
+                <li key={s.id}>
+                  <Card className={cn("p-4", behind.has(s.id) && "border-coral/40")}>
+                    <div className="flex items-start gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-semibold">{s.name}</div>
+                        <div className="truncate text-[12px] text-muted">{s.email}</div>
+                      </div>
+                      {behind.has(s.id) && <Badge tone="coral">Needs attention</Badge>}
+                    </div>
+                    <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
+                      <MiniStat label="Mastery" value={<PercentCell value={percentOf(s.mastery)} />} />
+                      <MiniStat label="Avg score" value={<PercentCell value={percentOf(s.avgScore)} />} />
+                      <MiniStat label="Questions" value={s.questions} />
+                    </dl>
+                    <div className="mt-3 flex items-center justify-between gap-2 text-[12px] text-muted">
+                      <span>
+                        Active {timeAgo(s.lastActive, now, true).toLowerCase()} · {s.activeDays7} {s.activeDays7 === 1 ? "day" : "days"} this week
+                      </span>
+                      <ConsentAction s={s} onRecord={() => setConsentFor(s)} />
+                    </div>
+                  </Card>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+
+      <section aria-labelledby="questions-heading">
+        <h2 id="questions-heading" className="mb-3 text-[18px] font-bold">
+          Recent student questions
+        </h2>
+        {questions.length ? (
+          <Card className="divide-y divide-line overflow-hidden">
+            {questions.slice(0, 20).map((q, i) => (
+              <div key={i} className="flex gap-3 px-4 py-3">
+                <MessageCircleQuestion className="mt-0.5 size-4 shrink-0 text-moss" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-3 whitespace-pre-line text-[14px]">{q.content}</p>
+                  <p className="mt-1 flex items-center gap-1 text-[12px] text-muted">
+                    {q.documentTitle && (
+                      <>
+                        <FileText className="size-3" aria-hidden /> <span className="truncate">{q.documentTitle}</span> ·
+                      </>
+                    )}{" "}
+                    {timeAgo(q.createdAt, now)}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </Card>
+        ) : (
+          <EmptyState icon={<MessageCircleQuestion className="size-5" />} title="No questions yet">
+            When students ask the tutor about your material, their questions appear here. Names are not shown.
+          </EmptyState>
+        )}
+      </section>
+
+      <ConsentModal
+        student={consentFor}
+        onClose={() => setConsentFor(null)}
+        onSaved={() => {
+          setConsentFor(null);
+          void mutate();
+        }}
+      />
+    </div>
+  );
+}
+
+function StatCard({ label, value, note, tone, className }: { label: string; value: string; note?: string; tone?: "coral" | "amber" | "lime"; className?: string }) {
+  return (
+    <Card className={cn("p-4", className)}>
+      <div className="text-[12px] font-semibold text-muted">{label}</div>
+      <div className={cn("mt-1 font-display text-[26px] font-extrabold leading-none", tone && toneText[tone])}>{value}</div>
+      {note && <div className="mt-1.5 text-[12px] text-muted">{note}</div>}
+    </Card>
+  );
+}
+
+function MiniStat({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="rounded-xl bg-cream px-2 py-2">
+      <dt className="text-[11px] text-muted">{label}</dt>
+      <dd className="mt-0.5 font-bold tabular-nums">{value}</dd>
+    </div>
+  );
+}
+
+function PercentCell({ value }: { value: number | null }) {
+  if (value === null) return <span className="text-muted">—</span>;
+  return <span className={cn("font-semibold tabular-nums", toneText[masteryTone(value / 100)])}>{value}%</span>;
+}
+
+function ConsentAction({ s, onRecord }: { s: Student; onRecord: () => void }) {
+  if (s.needsGuardianConsent && !s.guardianConsentAt) {
+    return (
+      <Button size="sm" variant="outline" onClick={onRecord} icon={<ShieldCheck className="size-3.5" />}>
+        Record consent
+      </Button>
+    );
+  }
+  if (s.needsGuardianConsent && s.guardianConsentAt) {
+    return (
+      <Badge tone="mint">
+        <ShieldCheck className="size-3" /> Consent on file
+      </Badge>
+    );
+  }
+  return null;
+}
+
+const METHODS = ["Signed paper form", "Phone call with the guardian", "Email from the guardian", "In person at school"];
+
+function ConsentModal({ student, onClose, onSaved }: { student: Student | null; onClose: () => void; onSaved: () => void }) {
+  return (
+    <Modal open={!!student} onClose={onClose} title="Record guardian consent">
+      {student && <ConsentForm key={student.id} student={student} onClose={onClose} onSaved={onSaved} />}
+    </Modal>
+  );
+}
+
+function ConsentForm({ student, onClose, onSaved }: { student: Student; onClose: () => void; onSaved: () => void }) {
+  const [guardianName, setGuardianName] = useState("");
+  const [guardianContact, setGuardianContact] = useState("");
+  const [method, setMethod] = useState(METHODS[0]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const valid = guardianName.trim().length >= 2 && guardianContact.trim().length >= 4 && method.trim().length >= 3;
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!valid) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/admin/consent", {
+        body: { userId: student.id, guardianName: guardianName.trim(), guardianContact: guardianContact.trim(), method: method.trim() },
+      });
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save the consent.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={save} className="grid gap-4">
+      <p className="text-sm text-ink-3">
+        <strong>{student.name}</strong> is under 16, so a parent or guardian must agree before they can use the AI tutor. Record it here once you have their consent.
+      </p>
+      <label className="block">
+        <Label>Parent or guardian&apos;s name</Label>
+        <Input value={guardianName} onChange={(e) => setGuardianName(e.target.value)} autoComplete="off" maxLength={120} required />
+      </label>
+      <label className="block">
+        <Label>Their phone or email</Label>
+        <Input value={guardianContact} onChange={(e) => setGuardianContact(e.target.value)} autoComplete="off" maxLength={160} required />
+      </label>
+      <label className="block">
+        <Label>How they gave consent</Label>
+        <Input value={method} onChange={(e) => setMethod(e.target.value)} list="consent-methods" maxLength={120} required />
+        <datalist id="consent-methods">
+          {METHODS.map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
+      </label>
+      <p className="text-[12px] text-muted">This is kept with the student&apos;s record and can be shown if anyone asks.</p>
+      <ErrorNote>{error}</ErrorNote>
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <Button type="button" variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" loading={busy} disabled={!valid}>
+          Save consent
+        </Button>
+      </div>
+    </form>
+  );
+}

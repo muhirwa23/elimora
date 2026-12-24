@@ -1,0 +1,288 @@
+"use client";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useState } from "react";
+import { ArrowLeft, ChevronRight, Clock, Eye, EyeOff, ListChecks, Play, ScrollText, Trash2 } from "lucide-react";
+import type { Question, QuestionType } from "@/lib/study/schemas";
+import { api, useApi, useMe } from "@/lib/client/api";
+import { Badge, Button, Card, cn, EmptyState, ErrorNote, Modal, Spinner } from "@/components/ui";
+import { pct, QuestionCard, TYPE_LABEL, type ShownQuestion } from "@/components/study/QuestionCard";
+
+interface ExamData {
+  exam: {
+    id: string;
+    spaceId: string;
+    title: string;
+    settings: { count?: number; types?: QuestionType[]; timeLimitMinutes?: number | null; difficulty?: string; mode?: "material" | "past_paper" };
+    status: "queued" | "running" | "ready" | "failed";
+    error: string | null;
+    questions: (Question | ShownQuestion)[] | null;
+    published: boolean;
+    createdBy: string | null;
+    createdAt: string;
+    sourceDocumentIds: string[];
+    referenceDocumentIds: string[];
+  };
+  access: "manage" | "learn";
+  attempts: { id: string; startedAt: string; submittedAt: string | null; score: number | null; maxScore: number | null }[];
+}
+
+const preparing = (d?: ExamData) => d?.exam.status === "queued" || d?.exam.status === "running";
+
+export default function ExamPage() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const { data: me } = useMe();
+  const { data, error, mutate } = useApi<ExamData>(`/api/exams/${id}`, { refreshInterval: (d) => (preparing(d) ? 3000 : 0) });
+  const [starting, setStarting] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+
+  if (error) {
+    return (
+      <div className="mx-auto max-w-2xl">
+        <EmptyState title="We couldn't open this exam" action={<Button variant="outline" onClick={() => router.push("/app")}>Go home</Button>}>
+          {error.message}
+        </EmptyState>
+      </div>
+    );
+  }
+  if (!data) {
+    return (
+      <div className="grid min-h-[40vh] place-items-center">
+        <Spinner />
+      </div>
+    );
+  }
+
+  const { exam, access, attempts } = data;
+  const manage = access === "manage";
+  const canDelete = manage || (!!me && exam.createdBy === me.user.id);
+  const open = attempts.find((a) => !a.submittedAt);
+  const done = attempts.filter((a) => a.submittedAt);
+  const questions = exam.questions ?? [];
+  const types = [...new Set(questions.map((q) => q.type))];
+  const totalMarks = questions.reduce((n, q) => n + (q.type === "free" ? (q.marks ?? 4) : 1), 0);
+  const minutes = exam.settings.timeLimitMinutes ?? null;
+
+  async function start() {
+    setStarting(true);
+    setActionError("");
+    try {
+      const { attemptId } = await api<{ attemptId: string }>(`/api/exams/${id}/start`, { method: "POST" });
+      router.push(`/app/attempts/${attemptId}`);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Couldn't start the exam.");
+      setStarting(false);
+    }
+  }
+
+  async function togglePublish() {
+    setBusy(true);
+    setActionError("");
+    try {
+      await api(`/api/exams/${id}`, { method: "PATCH", body: { published: !exam.published } });
+      await mutate();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Couldn't change who can see this exam.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    setBusy(true);
+    try {
+      await api(`/api/exams/${id}`, { method: "DELETE" });
+      router.push(`/app/spaces/${exam.spaceId}`);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Couldn't delete the exam.");
+      setBusy(false);
+      setConfirmDelete(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto flex max-w-3xl flex-col gap-6">
+      <Link href={`/app/spaces/${exam.spaceId}`} className="inline-flex items-center gap-1.5 self-start rounded-lg py-1 text-[13px] font-semibold text-muted hover:text-ink">
+        <ArrowLeft className="size-4" /> Back to the space
+      </Link>
+
+      <header className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {exam.settings.mode === "past_paper" ? <Badge tone="mint">Past paper</Badge> : <Badge>From class material</Badge>}
+          {manage && exam.status === "ready" && (exam.published ? <Badge tone="lime">Shared with the class</Badge> : <Badge tone="amber">Only you can see it</Badge>)}
+        </div>
+        <h1 className="text-[26px] font-extrabold leading-tight sm:text-[30px]">{exam.title}</h1>
+      </header>
+
+      {preparing(data) && <Preparing status={exam.status} count={exam.settings.count} />}
+
+      {exam.status === "failed" && (
+        <Card className="p-5">
+          <h2 className="text-[17px] font-bold">We couldn&apos;t make this exam</h2>
+          <div className="mt-2">
+            <ErrorNote>{exam.error || "Something went wrong while writing the questions."}</ErrorNote>
+          </div>
+          <p className="mt-3 text-sm text-muted">
+            This can happen when the material has very little text (for example scanned pages) or the AI service is busy. Delete this exam and try again, or pick other material.
+          </p>
+        </Card>
+      )}
+
+      {exam.status === "ready" && (
+        <Card className="overflow-hidden">
+          <div className="grid grid-cols-3 divide-x divide-line border-b border-line bg-cream/60 text-center">
+            <Stat icon={<ListChecks className="size-4" />} value={String(questions.length)} label={questions.length === 1 ? "question" : "questions"} />
+            <Stat icon={<ScrollText className="size-4" />} value={String(Math.round(totalMarks))} label="marks" />
+            <Stat icon={<Clock className="size-4" />} value={minutes ? `${minutes}` : "—"} label={minutes ? "minutes" : "no time limit"} />
+          </div>
+          <div className="flex flex-col gap-4 p-5">
+            <div className="flex flex-wrap gap-1.5">
+              {types.map((t) => (
+                <Badge key={t}>{TYPE_LABEL[t]}</Badge>
+              ))}
+            </div>
+            <p className="text-sm text-muted">
+              {minutes
+                ? `The timer starts when you begin and the exam is handed in by itself when time is up. Your answers are saved as you go.`
+                : "Take your time. Your answers are saved as you go, so you can come back later."}
+            </p>
+            <ErrorNote>{actionError}</ErrorNote>
+            <Button size="lg" variant="lime" className="w-full sm:w-auto sm:self-start" icon={<Play className="size-4" />} onClick={start} loading={starting}>
+              {open ? "Continue the exam" : done.length ? "Take it again" : "Start exam"}
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {done.length > 0 && (
+        <section aria-labelledby="attempts-heading">
+          <h2 id="attempts-heading" className="mb-2 text-[15px] font-bold">
+            Your attempts
+          </h2>
+          <Card className="divide-y divide-line overflow-hidden">
+            {done.map((a) => {
+              const p = pct(a.score, a.maxScore);
+              return (
+                <Link key={a.id} href={`/app/attempts/${a.id}`} className="flex items-center gap-3 px-4 py-3 transition hover:bg-cream">
+                  <span
+                    className={cn(
+                      "grid size-11 shrink-0 place-items-center rounded-xl font-display text-[14px] font-extrabold",
+                      p === null ? "bg-sage text-muted" : p < 40 ? "bg-coral/15 text-coral" : p < 70 ? "bg-amber/25 text-[#8a5322]" : "bg-lime text-ink",
+                    )}
+                  >
+                    {p === null ? "…" : `${p}%`}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[14px] font-semibold">{new Date(a.submittedAt!).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</span>
+                    <span className="block text-[12px] text-muted">
+                      {a.score === null ? "Still marking" : `${round1(Number(a.score))} of ${round1(Number(a.maxScore))} marks`}
+                    </span>
+                  </span>
+                  <ChevronRight className="size-4 text-muted" />
+                </Link>
+              );
+            })}
+          </Card>
+        </section>
+      )}
+
+      {(manage || canDelete) && (
+        <section aria-labelledby="manage-heading" className="flex flex-col gap-3">
+          <h2 id="manage-heading" className="text-[15px] font-bold">
+            {manage ? "For lecturers" : "Manage"}
+          </h2>
+          <div className="flex flex-wrap gap-2">
+            {manage && exam.status === "ready" && (
+              <Button variant={exam.published ? "outline" : "primary"} onClick={togglePublish} loading={busy} icon={exam.published ? <EyeOff className="size-4" /> : <Eye className="size-4" />}>
+                {exam.published ? "Hide from students" : "Share with the class"}
+              </Button>
+            )}
+            {manage && questions.length > 0 && (
+              <Button variant="soft" onClick={() => setShowPreview((v) => !v)} aria-expanded={showPreview}>
+                {showPreview ? "Hide questions" : "See questions and answers"}
+              </Button>
+            )}
+            {canDelete && (
+              <Button variant="ghost" className="text-coral hover:bg-coral/10" icon={<Trash2 className="size-4" />} onClick={() => setConfirmDelete(true)}>
+                Delete
+              </Button>
+            )}
+          </div>
+          {manage && exam.status === "ready" && !exam.published && (
+            <p className="text-[13px] text-muted">Check the questions first. Students can see the exam once you share it.</p>
+          )}
+          {showPreview && (
+            <div className="flex flex-col gap-3">
+              {questions.map((q, i) => (
+                <QuestionCard key={i} question={q} index={i} total={questions.length} value={undefined} reveal />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      <Modal open={confirmDelete} onClose={() => setConfirmDelete(false)} title="Delete this exam?">
+        <p className="text-sm text-ink-3">The exam and everyone&apos;s attempts and scores on it will be removed. This can&apos;t be undone.</p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
+            Keep it
+          </Button>
+          <Button variant="danger" onClick={remove} loading={busy}>
+            Delete exam
+          </Button>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+function Stat({ icon, value, label }: { icon: React.ReactNode; value: string; label: string }) {
+  return (
+    <div className="flex flex-col items-center gap-0.5 px-2 py-4">
+      <span className="text-moss" aria-hidden>
+        {icon}
+      </span>
+      <span className="font-display text-[22px] font-extrabold leading-none">{value}</span>
+      <span className="text-[12px] text-muted">{label}</span>
+    </div>
+  );
+}
+
+const STEPS = ["Reading your class material", "Writing the questions", "Checking answers and marks"];
+
+function Preparing({ status, count }: { status: string; count?: number }) {
+  const step = status === "queued" ? 0 : 1;
+  return (
+    <Card className="p-5" aria-live="polite">
+      <div className="flex items-center gap-3">
+        <Spinner />
+        <div>
+          <h2 className="text-[17px] font-bold">Preparing your exam</h2>
+          <p className="text-sm text-muted">
+            {count ? `Writing about ${count} questions. ` : ""}This usually takes a minute or two. You can leave this page; we&apos;ll keep going.
+          </p>
+        </div>
+      </div>
+      <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-sage">
+        <div className="h-full w-1/3 rounded-full bg-moss motion-safe:animate-[slide_1.6s_ease-in-out_infinite]" />
+      </div>
+      <ol className="mt-4 grid gap-2">
+        {STEPS.map((s, i) => (
+          <li key={s} className={cn("flex items-center gap-2 text-[14px]", i <= step ? "font-semibold text-ink" : "text-muted")}>
+            <span className={cn("size-2 rounded-full", i < step ? "bg-moss" : i === step ? "bg-lime ring-2 ring-moss/40" : "bg-line")} aria-hidden />
+            {s}
+          </li>
+        ))}
+      </ol>
+      <style>{`@keyframes slide { 0% { transform: translateX(-100%) } 100% { transform: translateX(300%) } }`}</style>
+    </Card>
+  );
+}
+
+function round1(n: number) {
+  return Math.round(n * 10) / 10;
+}

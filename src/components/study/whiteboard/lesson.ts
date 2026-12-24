@@ -1,0 +1,576 @@
+/**
+ * Whiteboard lesson engine: turns the lesson content into a list of "beats" (steps), plays them with
+ * narration, keeps time for the writing animations and handles questions asked mid-lesson.
+ * It has no React in it so it can be tested in node; the view subscribes with useSyncExternalStore.
+ */
+import type { BoardElement, WhiteboardStep } from "@/lib/study/schemas";
+
+export interface WhiteboardContent {
+  title: string;
+  sections: { title: string; steps: WhiteboardStep[] }[];
+  offline?: boolean;
+}
+
+export type BoardEl = BoardElement & { key: string };
+
+export interface Beat {
+  key: string;
+  section: number;
+  kind: "lesson" | "question" | "answer";
+  say: string;
+  board: BoardEl[];
+  mark: { target: string; style: "underline" | "circle" } | null;
+  pages: number[];
+}
+
+export type Status = "intro" | "playing" | "paused" | "asking" | "done";
+
+export interface ElementTiming {
+  key: string;
+  delay: number;
+  duration: number;
+}
+
+export interface BeatPlan {
+  elements: ElementTiming[];
+  mark: { delay: number; duration: number } | null;
+  /** When all writing on the board is finished (ms from the start of the beat). */
+  total: number;
+}
+
+export interface LessonState {
+  beats: Beat[];
+  idx: number;
+  status: Status;
+  /** Beat whose elements are being written right now (-1 = show everything at once). */
+  animIdx: number;
+  /** Writing plan for animIdx. */
+  plan: BeatPlan | null;
+  /** Increases each time a beat (re)starts being written, so the view can restart animations. */
+  animRun: number;
+  /** Character of the current beat's `say` being spoken. */
+  charIndex: number;
+  speaking: boolean;
+  rate: number;
+  sound: boolean;
+  reducedMotion: boolean;
+}
+
+/* ------------------------------------------------------------------ */
+/* Pure helpers                                                        */
+/* ------------------------------------------------------------------ */
+
+function keyElements(beatKey: string, board: BoardElement[]): BoardEl[] {
+  const seen = new Set<string>();
+  return board.map((el, i) => {
+    let k = `${beatKey}/${el.id || `x${i}`}`;
+    if (seen.has(k)) k += `~${i}`;
+    seen.add(k);
+    return { ...el, key: k };
+  });
+}
+
+/** Flattens sections into beats with stable, unique element keys. */
+export function buildBeats(content: WhiteboardContent): Beat[] {
+  const beats: Beat[] = [];
+  content.sections.forEach((sec, s) => {
+    sec.steps.forEach((st, i) => {
+      const key = `s${s}-${i}`;
+      beats.push({
+        key,
+        section: s,
+        kind: "lesson",
+        say: st.say ?? "",
+        board: keyElements(key, st.board ?? []),
+        mark: st.mark ? { target: String(st.mark.target), style: st.mark.style === "circle" ? "circle" : "underline" } : null,
+        pages: st.pages ?? [],
+      });
+    });
+  });
+  return beats;
+}
+
+/** Key of the newest element with this id at or before beat `idx`, or null. */
+export function resolveMarkTarget(beats: Beat[], idx: number, target: string): string | null {
+  for (let b = Math.min(idx, beats.length - 1); b >= 0; b--) {
+    const hit = [...beats[b].board].reverse().find((e) => e.id === target);
+    if (hit) return hit.key;
+  }
+  return null;
+}
+
+/** How much "ink" an element needs, roughly in characters. */
+export function inkWeight(el: BoardElement): number {
+  switch (el.type) {
+    case "heading":
+      return (el.text?.length ?? 8) * 1.1 + 6;
+    case "math":
+      return (el.latex?.length ?? 10) * 0.7 + 18;
+    case "list":
+      return (el.items ?? []).reduce((a, t) => a + t.length + 8, 0);
+    case "table":
+      return (el.rows ?? []).reduce((a, r) => a + r.join("").length * 0.55 + 10, 0);
+    case "diagram":
+      return (el.nodes?.length ?? 0) * 26 + (el.edges?.length ?? 0) * 16 + 10;
+    default:
+      return (el.text?.length ?? 10) + 4;
+  }
+}
+
+const MS_PER_INK = 42;
+const GAP = 220;
+
+/**
+ * Times the writing of a beat's elements so it fits the narration: elements are written one after
+ * another, a little faster than the teacher speaks; long narration doesn't stretch writing too much.
+ */
+export function planBeat(beat: Pick<Beat, "board" | "mark">, narrationMs: number, rate = 1, reducedMotion = false, lead = 0): BeatPlan {
+  if (reducedMotion) {
+    return { elements: beat.board.map((e) => ({ key: e.key, delay: 0, duration: 0 })), mark: beat.mark ? { delay: 0, duration: 0 } : null, total: 0 };
+  }
+  const r = Math.max(0.5, rate);
+  const natural = beat.board.map((e) => (inkWeight(e) * MS_PER_INK) / r);
+  const sum = natural.reduce((a, b) => a + b, 0);
+  const gaps = Math.max(0, beat.board.length - 1) * GAP;
+  const budget = narrationMs > 0 ? Math.max(900, narrationMs * 0.82 - gaps) : sum;
+  const k = sum > 0 ? Math.min(1.25, budget / sum) : 1;
+  let t = 150 + lead;
+  const elements = beat.board.map((e, i) => {
+    const min = e.type === "diagram" || e.type === "table" ? 1200 : 450;
+    const duration = Math.round(Math.min(9000, Math.max(min, natural[i] * k)));
+    const out = { key: e.key, delay: Math.round(t), duration };
+    t += duration + GAP;
+    return out;
+  });
+  const writingEnd = beat.board.length ? t - GAP : 0;
+  const mark = beat.mark ? { delay: Math.round(beat.board.length ? writingEnd + 150 : lead + Math.min(900, narrationMs * 0.3)), duration: 750 } : null;
+  const total = Math.round(mark ? mark.delay + mark.duration : writingEnd);
+  return { elements, mark, total };
+}
+
+/** Time for the "Part N" title before a section's first step, when the step doesn't write its own heading. */
+export const SECTION_TITLE_MS = 450;
+
+/** True when beat `i` starts its section on the board (the view writes the section title before it). */
+export function startsSection(beats: Beat[], i: number): boolean {
+  const b = beats[i];
+  return !!b && b.kind === "lesson" && !beats.slice(0, i).some((x) => x.kind === "lesson" && x.section === b.section);
+}
+
+/** Section start indices for the outline/progress bar. */
+export function sectionStarts(beats: Beat[], sectionCount: number): number[] {
+  const out: number[] = [];
+  for (let s = 0; s < sectionCount; s++) {
+    const i = beats.findIndex((b) => b.section === s);
+    out.push(i < 0 ? (out[s - 1] ?? 0) : i);
+  }
+  return out;
+}
+
+/** Plain text of the last few board elements (for the "ask" request). */
+export function recentBoardText(beats: Beat[], idx: number, count = 6, max = 2800): string {
+  const els: BoardEl[] = [];
+  for (let b = Math.min(idx, beats.length - 1); b >= 0 && els.length < count; b--) {
+    for (const e of [...beats[b].board].reverse()) {
+      if (els.length >= count) break;
+      els.unshift(e);
+    }
+  }
+  const text = els
+    .map((e) => {
+      switch (e.type) {
+        case "math":
+          return e.latex ?? "";
+        case "list":
+          return (e.items ?? []).map((t) => `- ${t}`).join("\n");
+        case "table":
+          return (e.rows ?? []).map((r) => r.join(" | ")).join("\n");
+        case "diagram":
+          return [
+            (e.nodes ?? []).map((n) => n.label).join(", "),
+            (e.edges ?? []).map((x) => `${x.from} -> ${x.to}${x.label ? ` (${x.label})` : ""}`).join("; "),
+          ].join("\n");
+        default:
+          return e.text ?? "";
+      }
+    })
+    .filter(Boolean)
+    .join("\n");
+  return text.length > max ? text.slice(text.length - max) : text;
+}
+
+/** Index of the word in `text` that contains `charIndex` (word = run of non-spaces). */
+export function wordAt(words: { start: number; end: number }[], charIndex: number): number {
+  let lo = 0;
+  let hi = words.length - 1;
+  let ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (words[mid].start <= charIndex) {
+      ans = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  return ans;
+}
+
+export function splitWords(text: string): { text: string; start: number; end: number }[] {
+  const out: { text: string; start: number; end: number }[] = [];
+  const re = /\S+/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) out.push({ text: m[0], start: m.index, end: m.index + m[0].length });
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Engine                                                              */
+/* ------------------------------------------------------------------ */
+
+export interface Narrator {
+  speak(
+    text: string,
+    opts: { rate: number; muted: boolean; onBoundary: (c: number) => void; onStart: () => void; onEnd: () => void },
+  ): { cancel(): void };
+  estimate(text: string, rate: number): number;
+}
+
+export interface AskResult {
+  steps: WhiteboardStep[];
+}
+
+export interface EngineDeps {
+  narrator: Narrator;
+  ask?: (input: { question: string; sectionTitle: string; recent: string }, signal: AbortSignal) => Promise<AskResult>;
+  now?: () => number;
+  setTimer?: (f: () => void, ms: number) => unknown;
+  clearTimer?: (t: unknown) => void;
+}
+
+/** Pause after the teacher stops talking, before the next step. */
+export const STEP_GAP_MS = 650;
+
+export class LessonEngine {
+  private state: LessonState;
+  private listeners = new Set<() => void>();
+  private handle: { cancel(): void } | null = null;
+  private timer: unknown = null;
+  private resumeChar = 0;
+  /** Narration for the current beat has finished; only the gap timer is left. */
+  private narrated = false;
+  /** Writing clock for the beat being written (pause-aware). */
+  private writeStartedAt = 0;
+  private writeElapsed = 0;
+  private askAbort: AbortController | null = null;
+  private askSeq = 0;
+  private readonly now: () => number;
+  private readonly setTimer: (f: () => void, ms: number) => unknown;
+  private readonly clearTimer: (t: unknown) => void;
+
+  constructor(
+    private content: WhiteboardContent,
+    private deps: EngineDeps,
+  ) {
+    this.now = deps.now ?? (() => Date.now());
+    this.setTimer = deps.setTimer ?? ((f, ms) => setTimeout(f, ms));
+    this.clearTimer = deps.clearTimer ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>));
+    this.state = {
+      beats: buildBeats(content),
+      idx: 0,
+      status: "intro",
+      animIdx: -1,
+      plan: null,
+      animRun: 0,
+      charIndex: 0,
+      speaking: false,
+      rate: 1,
+      sound: true,
+      reducedMotion: false,
+    };
+  }
+
+  /* store */
+  subscribe = (f: () => void) => {
+    this.listeners.add(f);
+    return () => this.listeners.delete(f);
+  };
+  getState = () => this.state;
+  private set(patch: Partial<LessonState>) {
+    this.state = { ...this.state, ...patch };
+    this.listeners.forEach((f) => f());
+  }
+
+  get sectionTitles() {
+    return this.content.sections.map((s) => s.title);
+  }
+
+  /* internals */
+  private stopNarration() {
+    if (this.handle) this.handle.cancel();
+    this.handle = null;
+    if (this.timer != null) this.clearTimer(this.timer);
+    this.timer = null;
+  }
+
+  private pauseWriteClock() {
+    if (this.writeStartedAt) this.writeElapsed += this.now() - this.writeStartedAt;
+    this.writeStartedAt = 0;
+  }
+
+  private writeRemaining() {
+    const plan = this.state.animIdx === this.state.idx ? this.state.plan : null;
+    if (!plan) return 0;
+    const elapsed = this.writeElapsed + (this.writeStartedAt ? this.now() - this.writeStartedAt : 0);
+    return Math.max(0, plan.total - elapsed);
+  }
+
+  private narrate() {
+    this.stopNarration();
+    const beat = this.state.beats[this.state.idx];
+    if (!beat) return;
+    this.narrated = false;
+    this.pauseWriteClock();
+    this.writeStartedAt = this.now();
+    const from = this.resumeChar;
+    const text = beat.say.slice(from);
+    if (!text.trim()) {
+      this.narrated = true;
+      this.scheduleAdvance(Math.max(400, this.writeRemaining() + 300));
+      return;
+    }
+    this.handle = this.deps.narrator.speak(text, {
+      rate: this.state.rate,
+      muted: !this.state.sound,
+      onBoundary: (c) => {
+        this.resumeChar = from + c;
+        this.set({ charIndex: from + c });
+      },
+      onStart: () => this.set({ speaking: true }),
+      onEnd: () => {
+        this.handle = null;
+        this.narrated = true;
+        this.resumeChar = beat.say.length;
+        this.set({ speaking: false, charIndex: beat.say.length });
+        this.scheduleAdvance(Math.max(STEP_GAP_MS, this.writeRemaining() + 250));
+      },
+    });
+  }
+
+  private scheduleAdvance(ms: number) {
+    if (this.timer != null) this.clearTimer(this.timer);
+    this.timer = this.setTimer(() => {
+      this.timer = null;
+      if (this.state.status !== "playing") return;
+      if (this.state.idx < this.state.beats.length - 1) this.go(this.state.idx + 1, true);
+      else this.finish();
+    }, ms);
+  }
+
+  private finish() {
+    this.stopNarration();
+    this.pauseWriteClock();
+    this.set({ status: "done", speaking: false });
+  }
+
+  /** Moves to beat i; when `animate`, its elements are written as it plays. */
+  private go(i: number, animate: boolean) {
+    const beats = this.state.beats;
+    const idx = Math.max(0, Math.min(beats.length - 1, i));
+    this.stopNarration();
+    this.resumeChar = 0;
+    this.narrated = false;
+    this.writeElapsed = 0;
+    this.writeStartedAt = 0;
+    const beat = beats[idx];
+    const lead = startsSection(beats, idx) && beat.board[0]?.type !== "heading" ? SECTION_TITLE_MS : 0;
+    const plan = animate ? planBeat(beat, this.deps.narrator.estimate(beat.say, this.state.rate), this.state.rate, this.state.reducedMotion, this.state.reducedMotion ? 0 : lead) : null;
+    this.set({
+      idx,
+      animIdx: animate ? idx : -1,
+      plan,
+      animRun: this.state.animRun + 1,
+      charIndex: 0,
+      speaking: false,
+    });
+    if (this.state.status === "playing") this.narrate();
+  }
+
+  /* public controls */
+  start() {
+    this.set({ status: "playing" });
+    this.go(0, true);
+  }
+
+  play() {
+    const st = this.state.status;
+    if (st === "intro" || st === "done") return this.start();
+    if (st !== "paused") return;
+    this.set({ status: "playing" });
+    if (this.narrated) {
+      this.writeStartedAt = this.now();
+      this.scheduleAdvance(Math.max(STEP_GAP_MS, this.writeRemaining() + 250));
+    } else this.narrate();
+  }
+
+  pause() {
+    if (this.state.status !== "playing") return;
+    this.stopNarration();
+    this.pauseWriteClock();
+    this.set({ status: "paused", speaking: false });
+  }
+
+  toggle() {
+    if (this.state.status === "playing") this.pause();
+    else this.play();
+  }
+
+  next() {
+    if (this.state.status === "asking") return;
+    if (this.state.idx >= this.state.beats.length - 1) {
+      if (this.state.status !== "intro") this.finish();
+      return;
+    }
+    if (this.state.status === "done" || this.state.status === "intro") this.set({ status: "paused" });
+    this.go(this.state.idx + 1, this.state.status === "playing");
+  }
+
+  prev() {
+    if (this.state.status === "asking") return;
+    if (this.state.status === "done" || this.state.status === "intro") this.set({ status: "paused" });
+    // Like a music player: first go back to the start of this step, then to the one before.
+    const back = this.state.charIndex > 12 && this.state.status === "playing" ? this.state.idx : this.state.idx - 1;
+    this.go(back, this.state.status === "playing");
+  }
+
+  goTo(i: number) {
+    if (this.state.status === "asking") return;
+    if (this.state.status === "done" || this.state.status === "intro") this.set({ status: "playing" });
+    this.go(i, this.state.status === "playing");
+  }
+
+  jumpSection(s: number) {
+    const i = this.state.beats.findIndex((b) => b.section === s);
+    if (i >= 0) this.goTo(i);
+  }
+
+  restart() {
+    this.cancelAsk();
+    this.start();
+  }
+
+  setRate(rate: number) {
+    this.set({ rate });
+    if (this.state.status === "playing" && !this.narrated) this.narrate();
+  }
+
+  setSound(sound: boolean) {
+    this.set({ sound });
+    if (this.state.status === "playing" && !this.narrated) this.narrate();
+  }
+
+  setReducedMotion(reducedMotion: boolean) {
+    if (reducedMotion !== this.state.reducedMotion) this.set({ reducedMotion });
+  }
+
+  /**
+   * Pauses the lesson, writes the student's question on the board, asks the tutor and plays the
+   * answer right after it. Resolves true when the answer is playing, false when the question was
+   * cancelled; throws (after undoing the question note) if the request fails.
+   */
+  async ask(question: string): Promise<boolean> {
+    const q = question.trim();
+    if (!q || !this.deps.ask || this.state.status === "asking") return false;
+    const wasIntro = this.state.status === "intro" || this.state.status === "done";
+    this.stopNarration();
+    this.pauseWriteClock();
+    const seq = ++this.askSeq;
+    const at = wasIntro ? Math.max(0, this.state.idx) : this.state.idx;
+    const cur = this.state.beats[at];
+    const qBeat: Beat = {
+      key: `q${seq}`,
+      section: cur?.section ?? 0,
+      kind: "question",
+      say: "",
+      board: [{ key: `q${seq}/note`, id: `q${seq}`, type: "note", text: q }],
+      mark: null,
+      pages: [],
+    };
+    const recent = recentBoardText(this.state.beats, at);
+    const sectionTitle = this.content.sections[cur?.section ?? 0]?.title ?? "";
+    const beats = [...this.state.beats];
+    const insertAt = wasIntro && this.state.status === "intro" ? 0 : at + 1;
+    beats.splice(insertAt, 0, qBeat);
+    const savedIdx = this.state.idx;
+    const savedStatus = this.state.status;
+    this.resumeChar = 0;
+    this.set({
+      beats,
+      idx: insertAt,
+      status: "asking",
+      animIdx: insertAt,
+      plan: planBeat(qBeat, 0, 1, this.state.reducedMotion),
+      animRun: this.state.animRun + 1,
+      charIndex: 0,
+      speaking: false,
+    });
+    const ctrl = new AbortController();
+    this.askAbort = ctrl;
+    try {
+      const res = await this.deps.ask({ question: q, sectionTitle, recent }, ctrl.signal);
+      if (ctrl.signal.aborted || seq !== this.askSeq) return false;
+      const steps = (res.steps ?? []).filter((s) => s && (s.say || s.board?.length));
+      if (!steps.length) throw new Error("The tutor didn't send an answer.");
+      const answers: Beat[] = steps.map((st, k) => {
+        const key = `a${seq}-${k}`;
+        return {
+          key,
+          section: qBeat.section,
+          kind: "answer",
+          say: st.say ?? "",
+          board: keyElements(key, st.board ?? []),
+          mark: st.mark ? { target: String(st.mark.target), style: st.mark.style === "circle" ? "circle" : "underline" } : null,
+          pages: st.pages ?? [],
+        };
+      });
+      const b2 = [...this.state.beats];
+      const qi = b2.findIndex((b) => b.key === qBeat.key);
+      b2.splice(qi + 1, 0, ...answers);
+      this.askAbort = null;
+      this.set({ beats: b2, status: "playing" });
+      this.go(qi + 1, true);
+      return true;
+    } catch (e) {
+      if (ctrl.signal.aborted || seq !== this.askSeq) return false;
+      this.askAbort = null;
+      this.removeBeat(qBeat.key, savedIdx, savedStatus === "intro" ? "intro" : "paused");
+      throw e;
+    }
+  }
+
+  /** Stops waiting for an answer and takes the question note off the board. */
+  cancelAsk() {
+    if (this.state.status !== "asking") return;
+    this.askAbort?.abort();
+    this.askAbort = null;
+    this.askSeq++;
+    const q = this.state.beats[this.state.idx];
+    this.removeBeat(q?.key ?? "", Math.max(0, this.state.idx - 1), "paused");
+  }
+
+  private removeBeat(key: string, idx: number, status: Status) {
+    const beats = this.state.beats.filter((b) => b.key !== key);
+    this.resumeChar = 0;
+    this.narrated = false;
+    this.set({ beats, idx: Math.max(0, Math.min(beats.length - 1, idx)), status, animIdx: -1, plan: null, animRun: this.state.animRun + 1, charIndex: 0, speaking: false });
+  }
+
+  /** Stops sound and timers (on unmount). Safe to call more than once; the engine can be used again. */
+  dispose() {
+    this.askAbort?.abort();
+    this.stopNarration();
+    if (this.state.status === "asking") this.cancelAsk();
+    if (this.state.status === "playing") {
+      this.pauseWriteClock();
+      this.set({ status: "paused", speaking: false });
+    }
+  }
+}
