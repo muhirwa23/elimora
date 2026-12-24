@@ -22,6 +22,6 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/at
   const sql = db();
   await sql`insert into attempts (user_id, space_id, set_id, submitted_at, answers, results, score, max_score)
     values (${user.id}, ${set.spaceId}, ${id}, now(), ${sql.json(answers as never)}, ${sql.json(graded.results as never)}, ${graded.score}, ${graded.maxScore})`;
-  await recordActivity(user.id);
+  await recordActivity(user.id, set.spaceId);
   return Response.json(graded);
 });

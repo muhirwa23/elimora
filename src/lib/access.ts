@@ -49,10 +49,17 @@ export async function documentAccess(user: Viewer, documentId: string) {
   return { ...res, documentId: doc.id };
 }
 
-export async function recordActivity(userId: string): Promise<void> {
+/** Counts a learning action for the streak, and for the institution that owns the space (for its monitoring). */
+export async function recordActivity(userId: string, spaceId?: string | null): Promise<void> {
   await db()`
     insert into activity_days (user_id, day) values (${userId}, (now() at time zone 'Africa/Kigali')::date)
     on conflict (user_id, day) do update set events = activity_days.events + 1`;
+  if (!spaceId) return;
+  await db()`
+    insert into institution_activity (institution_id, user_id, day)
+    select s.institution_id, ${userId}, (now() at time zone 'Africa/Kigali')::date from spaces s
+    where s.id = ${spaceId} and s.institution_id is not null
+    on conflict (institution_id, user_id, day) do update set events = institution_activity.events + 1`;
 }
 
 export async function audit(actor: { id: string } | null, action: string, detail: Record<string, unknown> = {}, institutionId: string | null = null) {

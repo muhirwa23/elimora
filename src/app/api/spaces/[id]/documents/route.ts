@@ -82,7 +82,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/docume
   }
   await enqueue("ingest", { documentId });
   kickJobs();
-  await recordActivity(user.id);
+  await recordActivity(user.id, spaceId);
   await audit(user, "document.add", { documentId, spaceId });
   return Response.json({ id: documentId });
 });

@@ -37,12 +37,16 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - Open: payment for self-funded learners not built (needs a provider decision)
 
 ## Step 4 — Institution portal
-- [ ] Separate login and layout
-- [ ] Dashboard with real metrics
-- [ ] Student management (search, filter, sort, profile, progress, suspend/activate/deactivate, invite, bulk invite, export)
-- [ ] Staff management with roles
-- [ ] Enrollment codes (create, expire, limit, revoke, who joined)
-- [ ] Institution settings, AI provider, audit log
+- [x] Separate login (`/institution/login`), set-up page and portal layout (dark admin sidebar, institution switcher, phone menu); learners are turned away with a clear message
+- [x] Dashboard: enrolled/suspended/closed, active this week/month, inactive 14+ days, licence places, 8-week chart (active learners, new students), results (scores, attempts, mastery, code joins), courses table, students needing attention, recently joined, recent activity, alerts (seats low, licence ending, consent pending)
+- [x] Teachers see the same dashboard limited to their own courses' students
+- [x] Students: search, status filters (incl. inactive and consent needed), sort, suspend/close/re-activate, bulk invite (200), record guardian consent, CSV export (formula-injection safe), profile page (courses, mastery, scores, weekly activity)
+- [x] Staff: invite with role, change role (owner-only for admins), suspend/close; owner and self locked
+- [x] Enrollment codes: create (course, use limit, expiry; sponsored for programmes), copy, switch off, who joined
+- [x] Invitations list and cancel; activity log with paging; settings (institution name, AI model)
+- [x] Learning activity now counted per institution (`institution_activity`, migration 0004 with backfill)
+- [x] Fixed: names with web addresses refused (they appear inside invitation emails); autosave after an exam was submitted elsewhere no longer errors in a loop
+- [x] Tests: 45 API tests (6 new portal tests), browser walk-through of every portal page on desktop and phone: no problems
 
 ## Step 5 — Teaching and learning
 - [ ] Courses (code, department, programme, archive), teacher assignment

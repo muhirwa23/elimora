@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { BarChart3, BookOpen, Flame, Home, Layers, LogOut, Menu, Plus, Settings, X, GraduationCap } from "lucide-react";
+import { BarChart3, BookOpen, Flame, Home, Layers, LogOut, Menu, Plus, Settings, X, GraduationCap, Building2 } from "lucide-react";
 import { api, useApi, useMe } from "@/lib/client/api";
 import { cn, Logo, Spinner } from "./ui";
 
@@ -47,7 +47,6 @@ export function Shell({ children }: { children: ReactNode }) {
       </div>
     );
   }
-  const manager = me.user.role !== "student";
   const nav = (
     <nav className="flex h-full flex-col gap-1 p-3">
       <div className="flex items-center justify-between px-2 pb-4 pt-2">
@@ -99,16 +98,14 @@ export function Shell({ children }: { children: ReactNode }) {
         <p className="mt-1.5 text-[11px] text-muted">Study {me.streak.goal} days a week to keep it going.</p>
       </div>
       <div className="mt-2 border-t border-line pt-2">
-        {manager && (
-          <NavLink href="/app/settings" icon={<Settings className="size-[18px]" />} active={path.startsWith("/app/settings")} onClick={close}>
-            {me.user.role === "admin" ? "Settings" : "Account"}
+        {me.hasStaffRole && (
+          <NavLink href="/institution" icon={<Building2 className="size-[18px]" />} active={false} onClick={close}>
+            Institution portal
           </NavLink>
         )}
-        {!manager && (
-          <NavLink href="/app/settings" icon={<Settings className="size-[18px]" />} active={path.startsWith("/app/settings")} onClick={close}>
-            Account
-          </NavLink>
-        )}
+        <NavLink href="/app/settings" icon={<Settings className="size-[18px]" />} active={path.startsWith("/app/settings")} onClick={close}>
+          Account
+        </NavLink>
         <button
           onClick={async () => {
             await api("/api/auth/sign-out", { body: {} }).catch(() => {});
@@ -120,7 +117,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </button>
         <div className="px-3 pt-2 text-[11px] leading-tight text-muted">
           <div className="truncate font-semibold text-ink-3">{me.user.name}</div>
-          <div className="truncate">{me.institution.name}</div>
+          <div className="truncate">{me.memberships.filter((m) => m.status === "active").map((m) => m.institutionName).join(", ") || "Personal account"}</div>
         </div>
       </div>
     </nav>

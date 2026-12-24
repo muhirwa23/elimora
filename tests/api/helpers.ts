@@ -50,7 +50,7 @@ export async function lastMail(to: string, kind: string): Promise<string> {
 }
 
 export const linkIn = (text: string) => {
-  const m = text.match(/https?:\/\/\S+/);
+  const m = text.match(new RegExp(`${BASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/\\S+`));
   if (!m) throw new Error("no link in mail");
   return m[0];
 };

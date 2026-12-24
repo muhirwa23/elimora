@@ -22,6 +22,6 @@ export const POST = route(async (req, ctx: RouteContext<"/api/attempts/[id]/subm
   if (!claimed.length) throw badRequest("Already submitted.");
   const graded = await gradeAttempt(a.questions, answers as never, { institutionId: a.institutionId, userId: user.id, spaceId: a.spaceId });
   await sql`update attempts set results = ${sql.json(graded as never)}, score = ${graded.score}, max_score = ${graded.maxScore} where id = ${id}`;
-  await recordActivity(user.id);
+  await recordActivity(user.id, a.spaceId);
   return Response.json({ ok: true });
 });

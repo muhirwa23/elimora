@@ -26,7 +26,7 @@ export const GET = route(async (req) => {
   const rows = await sql`
     select mb.id, mb.user_id, u.name, u.email, mb.role, mb.status, mb.access_source, mb.created_at as joined_at,
            c.code as joined_with_code, c.label as code_label, u.birth_year, u.needs_guardian_consent, u.guardian_consent_at,
-           (select max(day) from activity_days a where a.user_id = mb.user_id) as last_active
+           (select max(day) from institution_activity a where a.institution_id = mb.institution_id and a.user_id = mb.user_id) as last_active
     from memberships mb join users u on u.id = mb.user_id
     left join enrollment_codes c on c.id = mb.code_id
     where mb.institution_id = ${m.institutionId}

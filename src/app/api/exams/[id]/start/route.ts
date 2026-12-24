@@ -14,6 +14,6 @@ export const POST = route(async (_req, ctx: RouteContext<"/api/exams/[id]/start"
   const [open] = await db()`select id from attempts where exam_id = ${id} and user_id = ${user.id} and submitted_at is null order by started_at desc limit 1`;
   if (open) return Response.json({ attemptId: open.id });
   const [a] = await db()`insert into attempts (user_id, space_id, exam_id) values (${user.id}, ${exam.spaceId}, ${id}) returning id`;
-  await recordActivity(user.id);
+  await recordActivity(user.id, exam.spaceId);
   return Response.json({ attemptId: a.id });
 });

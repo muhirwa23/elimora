@@ -86,6 +86,17 @@ describe("individual learner journey", () => {
     expect((await signIn(new Client(), e, "changed pass 9")).status).toBe(200);
   });
 
+  it("refuses names that carry web addresses, which would end up inside emails to other people", async () => {
+    const r = await new Client().post("/api/register", { mode: "personal", name: "Click https://evil.example now", email: email("x"), password: "long enough 1" });
+    expect(r.status).toBe(400);
+    const r2 = await new Client().post("/api/register", { mode: "institution", kind: "school", institutionName: "Visit www.evil.example", name: "Ok Name", email: email("x"), password: "long enough 1" });
+    expect(r2.status).toBe(400);
+    const c = new Client();
+    await registerVerified(c, { mode: "personal" });
+    expect((await c.post("/api/auth/update-user", { name: "see evil.com" })).status).toBe(400);
+    expect((await c.post("/api/auth/update-user", { name: "Jean-Baptiste O'Neil Uwase" })).status).toBe(200);
+  });
+
   it("keeps a personal space private to its owner", async () => {
     const a = new Client();
     await registerVerified(a, { mode: "personal" });

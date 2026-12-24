@@ -120,7 +120,12 @@ function TakeExam({ attempt, onSubmitted }: { attempt: Attempt; onSubmitted: () 
     dirty.current = false;
     setSave("saving");
     try {
-      await api(`/api/attempts/${attempt.id}`, { method: "PATCH", body: { answers: answersRef.current } });
+      const r = await api<{ ok: boolean; submitted?: boolean }>(`/api/attempts/${attempt.id}`, { method: "PATCH", body: { answers: answersRef.current } });
+      if (r.submitted) {
+        submittingRef.current = true;
+        location.reload();
+        return;
+      }
       setSave(dirty.current ? "unsaved" : "saved");
     } catch {
       dirty.current = true;

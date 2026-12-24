@@ -28,7 +28,9 @@ const problems = [];
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 function watch(page, label) {
-  page.on("console", (m) => m.type() === "error" && !(label === "forms" && /status of (401|400)/.test(m.text())) && problems.push(`[${label}] console: ${m.text().slice(0, 300)}`));
+  // Expected refusals: wrong passwords and bad codes on the forms, and a learner opening the institution portal.
+  const expected = (m) => (label === "forms" && /status of (401|400)/.test(m.text())) || (/status of 403/.test(m.text()) && /\/api\/institution\/overview/.test(m.location()?.url ?? ""));
+  page.on("console", (m) => m.type() === "error" && !expected(m) && problems.push(`[${label}] console: ${m.text().slice(0, 300)}`));
   page.on("pageerror", (e) => problems.push(`[${label}] pageerror: ${e.message.slice(0, 300)}`));
   page.on("response", (r) => r.status() >= 500 && problems.push(`[${label}] ${r.status()} ${r.url()}`));
 }
@@ -280,6 +282,65 @@ await step("sign up with an enrollment code on a phone", async () => {
   await cp.goto(mailLink(e));
   await cp.getByText(/you've joined/i).waitFor();
   await shot(cp, "48-phone-welcome-joined", 800);
+});
+
+// Institution portal: the owner signs in through the institution login page.
+const admin = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+admin.setDefaultTimeout(10000);
+const ap = await admin.newPage();
+watch(ap, "portal");
+await step("institution portal", async () => {
+  await ap.goto(BASE + "/institution");
+  await ap.waitForURL(/institution\/login/);
+  await shot(ap, "50-portal-login", 400);
+  await ap.getByLabel("Work email").fill(`qa-l-${stamp}@example.com`);
+  await ap.getByLabel("Password").fill(`QaPass-${stamp}`);
+  await ap.getByRole("button", { name: /sign in to the portal/i }).click();
+  await ap.waitForURL(/\/institution$/);
+  await ap.getByText(/enrolled students/i).waitFor();
+  await shot(ap, "51-portal-dashboard", 1500);
+  await ap.getByRole("link", { name: "Students" }).first().click();
+  await ap.getByRole("columnheader", { name: "Student", exact: true }).waitFor();
+  await shot(ap, "52-portal-students", 800);
+  await ap.getByRole("button", { name: "Keza Student" }).click();
+  await ap.waitForURL(/students\/[0-9a-f-]{36}/);
+  await ap.getByText(/learning actions per week/i).first().waitFor();
+  await shot(ap, "53-portal-student-profile", 1000);
+  await ap.goto(BASE + "/institution/codes");
+  await ap.getByRole("button", { name: /^new code$/i }).click();
+  await ap.getByLabel("Name").fill("Open day 2027");
+  await ap.getByLabel(/use limit/i).fill("30");
+  await ap.getByRole("button", { name: /create code/i }).click();
+  await ap.getByText(/share this code/i).waitFor();
+  await shot(ap, "54-portal-code-created", 300);
+  await ap.getByRole("button", { name: "Done" }).click();
+  await shot(ap, "55-portal-codes", 800);
+  await ap.goto(BASE + "/institution/staff");
+  await ap.getByRole("button", { name: /invite staff/i }).click();
+  await ap.getByLabel(/email addresses/i).fill(`qa-t-${stamp}@example.com`);
+  await ap.getByRole("button", { name: /send invitation/i }).click();
+  await ap.getByText(/1 of 1 invitations sent/i).waitFor();
+  await shot(ap, "56-portal-invite-sent", 300);
+  await ap.getByRole("button", { name: "Done" }).click();
+  await ap.goto(BASE + "/institution/invitations");
+  await shot(ap, "57-portal-invitations", 1000);
+  await ap.goto(BASE + "/institution/activity");
+  await shot(ap, "58-portal-activity", 1000);
+  await ap.goto(BASE + "/institution/settings");
+  await shot(ap, "59-portal-settings", 1200);
+});
+await step("institution portal on a phone, and a learner is turned away", async () => {
+  const pc = await browser.newContext({ ...devices["Pixel 7"], storageState: await admin.storageState() });
+  const pp = await pc.newPage();
+  watch(pp, "portal-phone");
+  await pp.goto(BASE + "/institution");
+  await pp.getByText(/enrolled students/i).waitFor();
+  await shot(pp, "60-portal-phone", 1200);
+  await pp.getByRole("button", { name: /open menu/i }).click();
+  await shot(pp, "61-portal-phone-menu", 500);
+  await sp.goto(BASE + "/institution");
+  await sp.getByText(/no staff access/i).waitFor();
+  await shot(sp, "62-learner-no-portal", 300);
 });
 
 fs.writeFileSync(path.join(OUT, "problems.txt"), problems.join("\n") + "\n");

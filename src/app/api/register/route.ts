@@ -6,9 +6,10 @@ import { badRequest, HttpError, readJson, route } from "@/lib/http";
 import { clientIp, rateLimit } from "@/lib/ratelimit";
 import { checkCode, createInstitution, normaliseCode } from "@/lib/tenancy";
 import { audit } from "@/lib/access";
+import { nameProblem } from "@/lib/names";
 
 const common = {
-  name: z.string().trim().min(2).max(80),
+  name: z.string().trim().min(2).max(80).refine((n) => !nameProblem(n), "Names can't contain web addresses or special characters."),
   email: z.string().trim().toLowerCase().email().max(160),
   password: z.string().min(8, "Use at least 8 characters").max(200),
   /** Same-site page to open after the email is confirmed (e.g. an invitation). */
@@ -20,7 +21,7 @@ const body = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("personal"), ...common }),
   z.object({
     mode: z.literal("institution"),
-    institutionName: z.string().trim().min(2).max(120),
+    institutionName: z.string().trim().min(2).max(120).refine((n) => !nameProblem(n, 2, 120), "Names can't contain web addresses or special characters."),
     kind: z.enum(["university", "school", "organisation", "programme"]),
     ...common,
   }),

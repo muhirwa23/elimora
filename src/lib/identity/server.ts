@@ -7,6 +7,7 @@ import pg from "pg";
 import { sslFor } from "../dbssl";
 import { hashPassword, verifyPassword } from "../crypto";
 import { appUrl, sendMail } from "../mail";
+import { nameProblem } from "../names";
 import { ac, roles } from "./permissions";
 
 // Better Auth reads bigint counters (rate limits) as numbers.
@@ -64,7 +65,8 @@ function build() {
           before: async (data) => {
             if (typeof data.name === "string") {
               const name = data.name.trim();
-              if (name.length < 2 || name.length > 80) throw new APIError("BAD_REQUEST", { message: "Names are 2 to 80 characters." });
+              const problem = nameProblem(name);
+              if (problem) throw new APIError("BAD_REQUEST", { message: problem });
               return { data: { ...data, name } };
             }
             return { data };

@@ -12,7 +12,7 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/documents/[id]">) 
   const sets = await sql`
     select id, kind, title, status, error, approved_at, created_at, updated_at, options, (content->>'offline')::boolean as offline
     from study_sets where document_id = ${id} order by created_at desc`;
-  await recordActivity(user.id);
+  await recordActivity(user.id, space.id);
   return Response.json({ document: doc, space: { id: space.id, name: space.name, kind: space.kind }, access, studySets: sets });
 });
 

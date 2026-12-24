@@ -54,6 +54,6 @@ export const POST = route(async (req, ctx: RouteContext<"/api/documents/[id]/stu
     returning id`;
   await enqueue("study_set", { setId: set.id });
   kickJobs();
-  await recordActivity(user.id);
+  await recordActivity(user.id, space.id);
   return Response.json({ id: set.id, existing: false });
 });

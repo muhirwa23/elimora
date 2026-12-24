@@ -18,6 +18,6 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/re
   const card = set.content?.cards?.[input.cardNo];
   if (set.kind !== "flashcards" || !card) throw badRequest("Card not found.");
   const out = await reviewCard({ userId: user.id, spaceId: set.spaceId, setId: id, cardNo: input.cardNo, grade: input.grade, concept: card.concept });
-  await recordActivity(user.id);
+  await recordActivity(user.id, set.spaceId);
   return Response.json(out);
 });

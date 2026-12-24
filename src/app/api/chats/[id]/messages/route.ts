@@ -42,7 +42,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/chats/[id]/message
   await sql`insert into messages (chat_id, role, content) values (${id}, 'user', ${input.content})`;
   if (chat.title === "New chat") await sql`update chats set title = ${chatTitle(input.content)} where id = ${id}`;
   await sql`update chats set updated_at = now() where id = ${id}`;
-  await recordActivity(user.id);
+  await recordActivity(user.id, chat.spaceId);
 
   const provider = await providerFor(space.institutionId);
   const docIds = input.scope === "document" && chat.documentId ? [chat.documentId] : undefined;

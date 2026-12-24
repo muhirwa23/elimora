@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { badRequest, notFound, readJson, route } from "@/lib/http";
+import { notFound, readJson, route } from "@/lib/http";
 import { redactQuestion } from "@/lib/study/grading";
 import type { Question } from "@/lib/study/schemas";
 
@@ -31,7 +31,8 @@ export const PATCH = route(async (req, ctx: RouteContext<"/api/attempts/[id]">) 
   const user = await requireUser();
   const { id } = await ctx.params;
   const a = await load(user.id, id);
-  if (a.submittedAt) throw badRequest("This attempt is already submitted.");
+  // Submitted on another tab or device: not an error for an autosave; the page reloads to show the result.
+  if (a.submittedAt) return Response.json({ ok: false, submitted: true });
   const { answers } = z.object({ answers: z.record(z.string(), z.unknown()) }).parse(await readJson(req));
   await db()`update attempts set answers = ${db().json(answers as never)} where id = ${id}`;
   return Response.json({ ok: true });
