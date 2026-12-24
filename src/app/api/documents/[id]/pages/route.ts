@@ -11,5 +11,7 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/documents/[id]/pag
   const sql = db();
   const pages = await sql`select page_no, width, height from pages where document_id = ${id} order by page_no`;
   const chunks = await sql`select id, page_no, para_no, heading, text, rects from chunks where document_id = ${id} order by page_no, para_no`;
-  return Response.json({ pages, chunks });
+  // Defensive: older rows may hold rects as JSON text.
+  const fixed = chunks.map((c) => ({ ...c, rects: typeof c.rects === "string" ? JSON.parse(c.rects) : Array.isArray(c.rects) ? c.rects : [] }));
+  return Response.json({ pages, chunks: fixed });
 });

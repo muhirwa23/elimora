@@ -138,10 +138,12 @@ export async function parsePdf(bytes: Uint8Array): Promise<ParsedDocument> {
   try {
     const meta = await doc.getMetadata();
     const t = (meta.info as { Title?: string } | undefined)?.Title;
-    if (t && t.trim().length > 2 && !/untitled|microsoft word/i.test(t)) title = t.trim();
+    if (t && t.trim().length > 2 && !/untitled|anonymous|microsoft word|^document\s*\d*$|\.(pdf|docx?)$/i.test(t.trim())) title = t.trim();
   } catch {
     /* no metadata */
   }
   await task.destroy();
+  // No usable metadata title: use the first heading on the first pages.
+  if (!title) title = pages.slice(0, 2).flatMap((p) => p.paragraphs).find((p) => p.heading && p.text.length > 3)?.text.slice(0, 160);
   return { title, pages };
 }
