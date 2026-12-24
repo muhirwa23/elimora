@@ -1,1 +1,0 @@
-"""Teacher domain boundary."""

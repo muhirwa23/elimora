@@ -1,1 +1,0 @@
-"""Learning resource content boundary."""
