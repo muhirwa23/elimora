@@ -133,8 +133,13 @@ export default function InstitutionConsole() {
 }
 
 function IssueLicence({ id, preset, current, onClose, onDone }: { id: string; preset: { requestId?: string; seats?: number }; current: Licence | null; onClose: () => void; onDone: () => void }) {
-  const start = current ? plusDays(current.endsOn, 1) : today();
-  const [f, setF] = useState({ plan: "pilot", seats: String(preset.seats ?? current?.seats ?? 50), startsOn: start, endsOn: plusDays(start, 120), notes: "" });
+  // Answering a request for N places in total: add what is missing, from today, at least until the current licence ends.
+  // Without a request: a renewal that starts the day after the current licence ends.
+  const answering = preset.seats != null;
+  const start = answering || !current ? today() : plusDays(current.endsOn, 1);
+  const seats = answering ? Math.max(1, preset.seats! - (current?.seats ?? 0)) : current?.seats ?? 50;
+  const end = answering && current && current.endsOn > plusDays(start, 120) ? current.endsOn : plusDays(start, 120);
+  const [f, setF] = useState({ plan: "pilot", seats: String(seats), startsOn: start, endsOn: end, notes: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   return (
@@ -155,7 +160,7 @@ function IssueLicence({ id, preset, current, onClose, onDone }: { id: string; pr
         <label className="block"><Label>Starts</Label><Input type="date" required value={f.startsOn} onChange={(e) => setF({ ...f, startsOn: e.target.value })} /></label>
         <label className="block"><Label>Ends</Label><Input type="date" required min={f.startsOn} value={f.endsOn} onChange={(e) => setF({ ...f, endsOn: e.target.value })} /></label>
         <label className="block sm:col-span-2"><Label hint="Optional, only the team sees it">Notes</Label><Textarea rows={2} maxLength={500} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="Invoice number, agreement, contact" /></label>
-        {current && <p className="text-[12px] text-muted sm:col-span-2">Places add up while licences overlap. The current one ({current.seats} places) ends {fmtDate(current.endsOn)}.</p>}
+        {current && <p className="text-[12px] text-muted sm:col-span-2">Places add up while licences overlap: with the current {current.seats} places (until {fmtDate(current.endsOn)}), the total would be {current.seats + (Number(f.seats) || 0)} while both run.{answering ? ` They asked for ${preset.seats} in total.` : ""}</p>}
         {err && <div className="sm:col-span-2"><ErrorNote>{err}</ErrorNote></div>}
         <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" loading={busy}>Issue licence</Button></div>
       </form>

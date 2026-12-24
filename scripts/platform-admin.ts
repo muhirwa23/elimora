@@ -11,10 +11,14 @@ if (!["grant", "revoke"].includes(action) || !email) {
   console.error("Usage: npx tsx scripts/platform-admin.ts grant|revoke <email>");
   process.exit(1);
 }
-const sql = postgres(process.env.DATABASE_URL!, { max: 1 });
-const role = action === "grant" ? "platform_admin" : "user";
-const rows = await sql`update users set platform_role = ${role} where lower(email) = ${email.toLowerCase()} returning id, email_verified`;
-if (!rows.length) console.error(`No account with the email ${email}. Sign up first, then run this again.`);
-else console.log(`${email} is now ${role === "platform_admin" ? "a platform admin" : "an ordinary user"}.${rows[0].email_verified ? "" : " (Email not verified yet: they can't sign in until they verify.)"}`);
-await sql.end();
-process.exit(rows.length ? 0 : 1);
+async function main(): Promise<number> {
+  const sql = postgres(process.env.DATABASE_URL!, { max: 1 });
+  const role = action === "grant" ? "platform_admin" : "user";
+  const rows = await sql`update users set platform_role = ${role} where lower(email) = ${email.toLowerCase()} returning id, email_verified`;
+  if (!rows.length) console.error(`No account with the email ${email}. Sign up first, then run this again.`);
+  else console.log(`${email} is now ${role === "platform_admin" ? "a platform admin" : "an ordinary user"}.${rows[0].email_verified ? "" : " (Email not verified yet: they can't sign in until they verify.)"}`);
+  await sql.end();
+  return rows.length ? 0 : 1;
+}
+
+main().then((code) => process.exit(code), (err) => { console.error(err.message); process.exit(1); });

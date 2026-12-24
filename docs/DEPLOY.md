@@ -65,3 +65,13 @@ gunzip -c backups/elimora-YYYY-MM-DD-0130.sql.gz | docker compose exec -T db psq
 ## Sizing and limits
 - Uploads up to 50 MB (`MAX_UPLOAD_MB`). Scanned PDFs without a text layer are not read yet (text recognition is planned).
 - One worker handles jobs one at a time; add more with `docker compose up -d --scale worker=2` if study sets queue up.
+
+## Elimora team access (licences and institutions)
+The team console is at `/platform`. Access is granted only on the server, never through the website:
+
+```
+docker compose run --rm migrate node_modules/.bin/tsx scripts/platform-admin.ts grant you@elimora.rw
+docker compose run --rm migrate node_modules/.bin/tsx scripts/platform-admin.ts revoke someone@elimora.rw
+```
+
+The person must have signed up and confirmed their email first. They then sign in at `/platform/login`.
