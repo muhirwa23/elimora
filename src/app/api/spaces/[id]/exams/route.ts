@@ -1,0 +1,43 @@
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { aiAllowed, requireUser } from "@/lib/auth";
+import { spaceAccess } from "@/lib/access";
+import { badRequest, forbidden, readJson, route } from "@/lib/http";
+import { enqueue } from "@/lib/jobs";
+import { kickJobs } from "@/lib/background";
+
+const body = z.object({
+  title: z.string().trim().min(2).max(160),
+  sourceDocumentIds: z.array(z.string().uuid()).min(1).max(20),
+  referenceDocumentIds: z.array(z.string().uuid()).max(3).default([]),
+  settings: z.object({
+    count: z.number().int().min(3).max(60).default(20),
+    types: z.array(z.enum(["mcq", "multi", "tf", "fill", "free"])).min(1).default(["mcq"]),
+    timeLimitMinutes: z.number().int().min(5).max(300).nullable().default(null),
+    difficulty: z.enum(["easy", "medium", "hard", "mixed"]).default("mixed"),
+    mode: z.enum(["material", "past_paper"]).default("material"),
+    focus: z.string().max(200).optional(),
+    language: z.enum(["en", "fr", "rw", "sw"]).optional(),
+  }),
+});
+
+export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/exams">) => {
+  const user = await requireUser();
+  const { id } = await ctx.params;
+  const { space, access } = await spaceAccess(user, id);
+  if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent first.");
+  const input = body.parse(await readJson(req));
+  const sql = db();
+  const all = [...input.sourceDocumentIds, ...input.referenceDocumentIds];
+  const docs = await sql<{ id: string; status: string }[]>`select id, status from documents where space_id = ${id} and id = any(${all}::uuid[])`;
+  if (docs.length !== new Set(all).size) throw badRequest("Pick documents from this space.");
+  if (docs.some((d) => d.status !== "ready")) throw badRequest("Wait until every chosen document has finished processing.");
+  if (input.settings.mode === "past_paper" && !input.referenceDocumentIds.length) throw badRequest("Add the past paper you want to practise.");
+  const published = space.kind === "personal" || access !== "manage" ? true : false;
+  const [exam] = await sql`insert into exams (space_id, title, settings, source_document_ids, reference_document_ids, published, created_by)
+    values (${id}, ${input.title}, ${sql.json(input.settings as never)}, ${sql.json(input.sourceDocumentIds as never)}, ${sql.json(input.referenceDocumentIds as never)}, ${published}, ${user.id})
+    returning id`;
+  await enqueue("exam", { examId: exam.id });
+  kickJobs();
+  return Response.json({ id: exam.id });
+});

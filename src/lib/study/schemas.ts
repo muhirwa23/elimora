@@ -1,0 +1,135 @@
+import { z } from "zod";
+
+const pages = z.array(z.coerce.number().int()).catch([]).default([]);
+const str = z.coerce.string();
+
+export const summarySchema = z.object({
+  overview: str,
+  takeaways: z.array(z.object({ text: str, pages })).min(1),
+});
+
+export const notesSchema = z.object({
+  sections: z.array(z.object({ heading: str, points: z.array(z.object({ text: str, pages })).min(1) })).min(1),
+});
+
+export const chaptersSchema = z.object({
+  chapters: z
+    .array(
+      z.object({
+        title: str,
+        startPage: z.coerce.number().int(),
+        endPage: z.coerce.number().int(),
+        summary: str,
+        concepts: z.array(str).catch([]).default([]),
+      }),
+    )
+    .min(1),
+});
+
+export const flashcardsSchema = z.object({
+  cards: z.array(z.object({ front: str, back: str, concept: str.catch("General"), pages })).min(1),
+});
+
+const base = {
+  prompt: str,
+  explanation: str.catch(""),
+  concept: str.catch("General"),
+  pages,
+  difficulty: z.enum(["easy", "medium", "hard"]).catch("medium"),
+};
+
+export const questionSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("mcq"), options: z.array(str).min(2).max(6), answer: z.coerce.number().int(), ...base }),
+  z.object({ type: z.literal("multi"), options: z.array(str).min(3).max(7), answers: z.array(z.coerce.number().int()).min(1), ...base }),
+  z.object({ type: z.literal("tf"), answer: z.coerce.boolean(), ...base }),
+  z.object({ type: z.literal("fill"), answer: str, accept: z.array(str).catch([]).default([]), ...base }),
+  z.object({
+    type: z.literal("free"),
+    modelAnswer: str,
+    keyPoints: z.array(str).min(1),
+    marks: z.coerce.number().int().min(1).max(20).catch(4),
+    ...base,
+  }),
+]);
+export type Question = z.infer<typeof questionSchema>;
+export type QuestionType = Question["type"];
+export const QUESTION_TYPES: QuestionType[] = ["mcq", "multi", "tf", "fill", "free"];
+
+export const quizSchema = z.object({ questions: z.array(questionSchema).min(1) });
+
+export const lessonPlanSchema = z.object({
+  goal: str,
+  days: z
+    .array(
+      z.object({
+        day: z.coerce.number().int(),
+        title: str,
+        minutes: z.coerce.number().int().catch(30),
+        tasks: z
+          .array(
+            z.object({
+              kind: z.enum(["read", "flashcards", "quiz", "whiteboard", "practice", "review"]).catch("read"),
+              text: str,
+              pages,
+            }),
+          )
+          .min(1),
+      }),
+    )
+    .min(1),
+});
+
+export const podcastSchema = z.object({
+  title: str,
+  lines: z.array(z.object({ speaker: z.enum(["host", "guest"]).catch("host"), text: str })).min(2),
+});
+
+export const boardElementSchema = z.object({
+  id: str,
+  type: z.enum(["heading", "text", "math", "list", "table", "diagram", "note"]).catch("text"),
+  text: str.optional(),
+  latex: str.optional(),
+  items: z.array(str).optional(),
+  rows: z.array(z.array(str)).optional(),
+  nodes: z.array(z.object({ id: str, label: str })).optional(),
+  edges: z.array(z.object({ from: str, to: str, label: str.optional() })).optional(),
+});
+export type BoardElement = z.infer<typeof boardElementSchema>;
+
+export const whiteboardStepSchema = z.object({
+  say: str,
+  board: z.array(boardElementSchema).catch([]).default([]),
+  mark: z.object({ target: str, style: z.enum(["underline", "circle"]).catch("underline") }).nullish(),
+  pages,
+});
+export type WhiteboardStep = z.infer<typeof whiteboardStepSchema>;
+
+export const whiteboardSchema = z.object({
+  title: str,
+  sections: z.array(z.object({ title: str, steps: z.array(whiteboardStepSchema).min(1) })).min(1),
+});
+
+export const STUDY_KINDS = ["summary", "notes", "chapters", "flashcards", "quiz", "lesson_plan", "podcast", "whiteboard"] as const;
+export type StudyKind = (typeof STUDY_KINDS)[number];
+
+export const schemaFor = {
+  summary: summarySchema,
+  notes: notesSchema,
+  chapters: chaptersSchema,
+  flashcards: flashcardsSchema,
+  quiz: quizSchema,
+  lesson_plan: lessonPlanSchema,
+  podcast: podcastSchema,
+  whiteboard: whiteboardSchema,
+} satisfies Record<StudyKind, z.ZodType>;
+
+export const KIND_LABEL: Record<StudyKind, string> = {
+  summary: "Summary",
+  notes: "Notes",
+  chapters: "Chapters",
+  flashcards: "Flashcards",
+  quiz: "Quiz",
+  lesson_plan: "Study plan",
+  podcast: "Audio recap",
+  whiteboard: "Whiteboard lesson",
+};

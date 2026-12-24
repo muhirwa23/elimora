@@ -1,0 +1,27 @@
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { requireUser } from "@/lib/auth";
+import { spaceAccess, recordActivity } from "@/lib/access";
+import { badRequest, notFound, readJson, route } from "@/lib/http";
+import { gradeAttempt } from "@/lib/study/grading";
+import type { Question } from "@/lib/study/schemas";
+
+const body = z.object({ answers: z.record(z.string(), z.unknown()) });
+
+/** Submit a quiz: answers are marked, mastery is updated and the attempt is kept for the dashboard. */
+export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/attempt">) => {
+  const user = await requireUser();
+  const { id } = await ctx.params;
+  const { answers } = body.parse(await readJson(req));
+  const [set] = await db()<{ spaceId: string; kind: string; content: { questions?: Question[] } | null }[]>`
+    select space_id, kind, content from study_sets where id = ${id}`;
+  if (!set) throw notFound();
+  await spaceAccess(user, set.spaceId);
+  if (set.kind !== "quiz" || !set.content?.questions) throw badRequest("This study set isn't a quiz.");
+  const graded = await gradeAttempt(set.content.questions, answers as never, { institutionId: user.institutionId, userId: user.id, spaceId: set.spaceId });
+  const sql = db();
+  await sql`insert into attempts (user_id, space_id, set_id, submitted_at, answers, results, score, max_score)
+    values (${user.id}, ${set.spaceId}, ${id}, now(), ${sql.json(answers as never)}, ${sql.json(graded.results as never)}, ${graded.score}, ${graded.maxScore})`;
+  await recordActivity(user.id);
+  return Response.json(graded);
+});

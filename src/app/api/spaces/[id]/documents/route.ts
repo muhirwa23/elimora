@@ -1,0 +1,88 @@
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { requireUser } from "@/lib/auth";
+import { spaceAccess, recordActivity, audit } from "@/lib/access";
+import { badRequest, forbidden, route } from "@/lib/http";
+import { enqueue } from "@/lib/jobs";
+import { kickJobs } from "@/lib/background";
+import { assertPublicUrl } from "@/lib/ingest/web";
+
+const MAX_MB = Number(process.env.MAX_UPLOAD_MB || 50);
+
+const KIND_BY_EXT: Record<string, "pdf" | "docx" | "pptx" | "text"> = { pdf: "pdf", docx: "docx", pptx: "pptx", txt: "text", md: "text" };
+const MIME: Record<string, string> = {
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  text: "text/plain; charset=utf-8",
+};
+
+const purpose = z.enum(["material", "past_paper", "syllabus"]).default("material");
+const textBody = z.object({ kind: z.literal("text"), title: z.string().trim().min(1).max(160), text: z.string().min(20).max(400000), purpose });
+const webBody = z.object({ kind: z.literal("web"), url: z.string().trim().url(), purpose });
+
+function looksLike(kind: string, bytes: Uint8Array): boolean {
+  if (kind === "pdf") return bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46; // %PDF
+  if (kind === "docx" || kind === "pptx") return bytes[0] === 0x50 && bytes[1] === 0x4b; // zip
+  return true;
+}
+
+export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/documents">) => {
+  const user = await requireUser();
+  const { id: spaceId } = await ctx.params;
+  const { space, access } = await spaceAccess(user, spaceId);
+  if (space.kind === "class" && access !== "manage") throw forbidden("Only the lecturer adds material to a class. Add your own books to My library.");
+  const sql = db();
+  const type = req.headers.get("content-type") || "";
+  let documentId: string;
+
+  if (type.includes("multipart/form-data")) {
+    const form = await req.formData();
+    const file = form.get("file");
+    if (!(file instanceof File)) throw badRequest("Choose a file to upload.");
+    const ext = file.name.split(".").pop()?.toLowerCase() || "";
+    const kind = KIND_BY_EXT[ext];
+    if (!kind) throw badRequest("Upload a PDF, Word (.docx), PowerPoint (.pptx) or text file.");
+    if (file.size > MAX_MB * 1024 * 1024) throw badRequest(`Files can be up to ${MAX_MB} MB.`);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!looksLike(kind, bytes)) throw badRequest("That file doesn't look like a real " + ext.toUpperCase() + " file.");
+    const p = purpose.parse(form.get("purpose") || "material");
+    const title = String(form.get("title") || file.name).slice(0, 160);
+    documentId = await sql.begin(async (tx) => {
+      const [doc] = await tx<{ id: string }[]>`
+        insert into documents (space_id, title, kind, purpose, uploaded_by, byte_size)
+        values (${spaceId}, ${title}, ${kind}, ${p}, ${user.id}, ${file.size}) returning id`;
+      await tx`insert into document_files (document_id, mime, bytes) values (${doc.id}, ${MIME[kind]}, ${Buffer.from(bytes)})`;
+      return doc.id;
+    });
+  } else {
+    const json = await req.json().catch(() => null);
+    if (json?.kind === "web") {
+      const input = webBody.parse(json);
+      try {
+        await assertPublicUrl(input.url);
+      } catch (err) {
+        throw badRequest((err as Error).message);
+      }
+      const [doc] = await sql<{ id: string }[]>`
+        insert into documents (space_id, title, kind, purpose, source_url, uploaded_by)
+        values (${spaceId}, ${new URL(input.url).hostname}, 'web', ${input.purpose}, ${input.url}, ${user.id}) returning id`;
+      documentId = doc.id;
+    } else {
+      const input = textBody.parse(json);
+      const bytes = Buffer.from(input.text, "utf8");
+      documentId = await sql.begin(async (tx) => {
+        const [doc] = await tx<{ id: string }[]>`
+          insert into documents (space_id, title, kind, purpose, uploaded_by, byte_size)
+          values (${spaceId}, ${input.title}, 'text', ${input.purpose}, ${user.id}, ${bytes.length}) returning id`;
+        await tx`insert into document_files (document_id, mime, bytes) values (${doc.id}, ${MIME.text}, ${bytes})`;
+        return doc.id;
+      });
+    }
+  }
+  await enqueue("ingest", { documentId });
+  kickJobs();
+  await recordActivity(user.id);
+  await audit(user, "document.add", { documentId, spaceId });
+  return Response.json({ id: documentId });
+});

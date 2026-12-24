@@ -1,0 +1,84 @@
+import { db } from "./db";
+
+export type JobKind = "ingest" | "study_set" | "exam";
+
+export async function enqueue(kind: JobKind, payload: Record<string, unknown>): Promise<number> {
+  const [row] = await db()<{ id: number }[]>`
+    insert into jobs (kind, payload) values (${kind}, ${db().json(payload as never)}) returning id`;
+  return Number(row.id);
+}
+
+interface JobRow {
+  id: number;
+  kind: JobKind;
+  payload: Record<string, unknown>;
+  attempts: number;
+}
+
+const MAX_ATTEMPTS = 3;
+
+async function claim(): Promise<JobRow | null> {
+  const [job] = await db()<JobRow[]>`
+    update jobs set status = 'running', locked_at = now(), attempts = attempts + 1
+    where id = (
+      select id from jobs
+      where (status = 'queued' and run_after <= now())
+         or (status = 'running' and locked_at < now() - interval '6 minutes')
+      order by id
+      for update skip locked
+      limit 1
+    )
+    returning id, kind, payload, attempts`;
+  return job ?? null;
+}
+
+async function handle(job: JobRow): Promise<void> {
+  switch (job.kind) {
+    case "ingest": {
+      const { runIngest } = await import("./ingest");
+      await runIngest(String(job.payload.documentId));
+      return;
+    }
+    case "study_set": {
+      const { runStudySet } = await import("./study/run");
+      await runStudySet(String(job.payload.setId));
+      return;
+    }
+    case "exam": {
+      const { runExamGeneration } = await import("./study/exam");
+      await runExamGeneration(String(job.payload.examId));
+      return;
+    }
+  }
+}
+
+async function onFailure(job: JobRow, err: unknown) {
+  const msg = err instanceof Error ? err.message : String(err);
+  console.error(`job ${job.id} (${job.kind}) failed:`, err);
+  if (job.attempts >= MAX_ATTEMPTS) {
+    await db()`update jobs set status = 'failed', last_error = ${msg} where id = ${job.id}`;
+    const { markFailed } = await import("./study/failures");
+    await markFailed(job.kind, job.payload, msg);
+  } else {
+    await db()`update jobs set status = 'queued', last_error = ${msg},
+      run_after = now() + (${job.attempts * 20} || ' seconds')::interval where id = ${job.id}`;
+  }
+}
+
+/** Runs queued jobs until none are left or the time budget is used. Safe to call from many places at once. */
+export async function runJobs(budgetMs = 240_000): Promise<number> {
+  const started = Date.now();
+  let count = 0;
+  while (Date.now() - started < budgetMs) {
+    const job = await claim();
+    if (!job) break;
+    try {
+      await handle(job);
+      await db()`update jobs set status = 'done', last_error = null where id = ${job.id}`;
+    } catch (err) {
+      await onFailure(job, err);
+    }
+    count++;
+  }
+  return count;
+}
