@@ -2,6 +2,7 @@
 
 import os
 from typing import Optional
+from urllib.parse import quote
 
 from fastapi import (
     APIRouter,
@@ -14,7 +15,7 @@ from fastapi import (
     status,
 )
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -116,12 +117,18 @@ def material_file(
     # our origin could run scripts. Map by extension, and only PDFs open inline.
     ext = os.path.splitext(mat.path)[1].lower()
     media = _MEDIA.get(ext, "application/octet-stream")
-    return FileResponse(
-        mat.path,
-        filename=mat.filename,
+    try:
+        data = svc.read_bytes(mat)
+    except OSError:
+        raise HTTPException(
+            status_code=404, detail="The original file is no longer available"
+        )
+    disposition = "inline" if ext == ".pdf" else "attachment"
+    return Response(
+        content=data,
         media_type=media,
-        content_disposition_type="inline" if ext == ".pdf" else "attachment",
         headers={
+            "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(mat.filename)}",
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "sandbox",
         },

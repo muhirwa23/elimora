@@ -3,7 +3,7 @@ from .config import AppConfig
 from .feedback import Feedback
 from .file import FileRecord
 from .knowledge import KnowledgeBase, KnowledgeFile
-from .material import Material, Passage
+from .material import Material, MaterialFile, Passage
 from .model import ModelConfig
 from .practice import AnswerKey, Attempt, LessonEvent, Question, ReviewCard
 from .school import ClassMember, Classroom, ConsentRecord, Invite, School
@@ -27,6 +27,7 @@ __all__ = [
     "Invite",
     "ConsentRecord",
     "Material",
+    "MaterialFile",
     "Passage",
     "AnswerKey",
     "Question",

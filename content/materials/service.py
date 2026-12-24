@@ -16,21 +16,14 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from common.exceptions import NotFoundError, ValidationError
-from config import settings
 from content.materials.chunking import chunk_pages
 from content.materials.extraction import (
     SUPPORTED_EXTENSIONS,
     ExtractionError,
     extract_pages,
 )
-from data.models import Material, Passage, User
+from data.models import Material, MaterialFile, Passage, User
 from learning.classrooms.service import ClassroomService
-
-
-def _storage_dir(school_id: str) -> str:
-    path = os.path.join(settings.UPLOAD_DIR, "elimora", school_id)
-    os.makedirs(path, exist_ok=True)
-    return path
 
 
 def _safe_ext(filename: str) -> str:
@@ -61,9 +54,9 @@ class MaterialsService:
         if not contents:
             raise ValidationError("The file is empty", "file")
         mid = str(uuid.uuid4())
-        path = os.path.join(_storage_dir(cls.school_id), f"{mid}{ext}")
-        with open(path, "wb") as fh:
-            fh.write(contents)
+        # The file is kept in the database ("db:" path), so it survives on hosts
+        # without a lasting disk. Older rows may still point at a disk path.
+        path = f"db:{mid}{ext}"
         default_title = (
             re.sub(r"\.[A-Za-z0-9]+$", "", os.path.basename(filename)) or "Material"
         )
@@ -80,8 +73,20 @@ class MaterialsService:
             status="processing",
         )
         self.db.add(mat)
+        self.db.flush()
+        self.db.add(MaterialFile(material_id=mid, data=contents))
         self.db.commit()
         return mat
+
+    def read_bytes(self, mat: Material) -> bytes:
+        """The original upload, from the database or (older rows) from disk."""
+        if mat.path.startswith("db:"):
+            row = self.db.get(MaterialFile, mat.id)
+            if row is None:
+                raise OSError("The uploaded file is missing.")
+            return bytes(row.data)
+        with open(mat.path, "rb") as fh:
+            return fh.read()
 
     def process(self, material_id: str) -> Material:
         """Extract and index a material. Never raises for bad files: marks failed."""
@@ -90,8 +95,7 @@ class MaterialsService:
             raise NotFoundError("Material", material_id)
         self.db.query(Passage).filter(Passage.material_id == mat.id).delete()
         try:
-            with open(mat.path, "rb") as fh:
-                pages = extract_pages(mat.filename, fh.read())
+            pages = extract_pages(mat.filename, self.read_bytes(mat))
             passages = chunk_pages(pages)
             if not passages:
                 raise ExtractionError("No usable text found in the file.")
@@ -172,10 +176,11 @@ class MaterialsService:
         mat = self.get(actor, material_id)
         self.classes.access(actor, mat.class_id, need="teacher")
         self.db.query(Passage).filter(Passage.material_id == mat.id).delete()
+        self.db.query(MaterialFile).filter(MaterialFile.material_id == mat.id).delete()
         path = mat.path
         self.db.delete(mat)
         self.db.commit()
-        if path and os.path.isfile(path):
+        if path and not path.startswith("db:") and os.path.isfile(path):
             os.remove(path)
 
     def class_passages(self, class_id: str, school_id: str) -> list[Passage]:

@@ -1,38 +1,50 @@
-# Elimora demo on Vercel
+# Elimora on Vercel
 
-The demo runs as one Python function on Vercel, from `deploy/vercel/`.
+Live at https://elimora-demo.vercel.app (Vercel project `elimora-demo`, region Cape Town).
 
-- `deploy/vercel/pyproject.toml`: only the packages the Elimora backend needs
-  (about 50 MB), not the heavy optional stack in the root `requirements.txt`.
-- `deploy/vercel/build.py`: Vercel's build step. It copies the backend packages,
-  `main.py`, the web client and two sample PDFs from the repository root into
-  `deploy/vercel/`. The Svelte UI, tests and docs are not deployed.
-- `deploy/vercel/app.py`: the entrypoint. It points the database and uploads at
-  `/tmp/elimora`, builds the demo school on a cold start through the app's own
-  routes, redirects `/` to `/elimora/`, and adds `/api/v1/demo-info`, which the
-  sign-in page uses to show "Sign in as teacher / student" buttons.
+## How it is deployed
 
-Vercel project settings: root directory `deploy/vercel`, framework FastAPI,
-environment variable `SECRET_KEY` (a long random value, set in Vercel only).
+- One Python function from `deploy/vercel/` (Vercel project root directory).
+- `deploy/vercel/pyproject.toml`: only what the Elimora backend needs, plus
+  `psycopg2-binary` for Postgres. Not the heavy optional stack in the root
+  `requirements.txt`.
+- `deploy/vercel/build.py`: Vercel's build step. Copies the backend packages,
+  `main.py`, the web client and two optional sample chapters into the folder.
+- `deploy/vercel/app.py`: entrypoint. Uses `DATABASE_URL` (or `POSTGRES_URL`),
+  turns on school sign-up (`ELIMORA_SELF_SERVE=on`), creates tables on a cold
+  start and redirects `/` to the web client.
+- Deploys are made from the `elimora-r1` branch with Vercel's API; a push alone
+  does not deploy.
 
-## What this demo is and isn't
+## Environment variables (set in Vercel, never in the repo)
 
-- **Demo data only.** Teacher `teacher@example.com`, student `student@example.com`,
-  shared password shown on the sign-in page. Never put real student data here.
-- **Data does not last.** Vercel functions have a temporary disk. Each new
-  instance starts from the seeded demo; uploads and answers last only as long as
-  that instance (usually minutes to hours). If two instances run at once, a sign-in
-  from one still works on the other because the demo is seeded with fixed ids,
-  but what a visitor adds on one instance is not on the other. A pilot needs a real database
-  (Postgres) and file storage (Vercel Blob or S3) instead of `/tmp`.
-- **Upload size:** Vercel limits a request body to 4.5 MB, so larger PDFs fail here.
-- **No AI model** is connected unless `ELIMORA_LLM_*` variables are set in Vercel;
-  the tutor then quotes the notes.
-- **Hobby plan** is for non-commercial use under Vercel's terms; a paid pilot
-  belongs on Pro or another host.
+| Name | What |
+|---|---|
+| `SECRET_KEY` | Long random value that signs sign-in tokens. |
+| `DATABASE_URL` | Postgres connection string. The Neon integration (Storage tab) sets it. |
+| `ELIMORA_LLM_BASE_URL`, `ELIMORA_LLM_MODEL`, `ELIMORA_LLM_API_KEY` | Optional AI model. Without them the tutor quotes the notes. |
 
-Check a live deployment end to end:
+## Storage
+
+Accounts, schools, classes, passages and the uploaded files themselves are all
+stored in Postgres (`material_files` holds the original bytes), so nothing
+depends on the function's disk. Without `DATABASE_URL` the app falls back to
+SQLite in `/tmp`, which Vercel clears; the sign-up page then warns that
+accounts may be cleared.
+
+## Limits
+
+- Vercel caps request bodies at 4.5 MB, so the web client refuses files over 4 MB.
+- Hobby plan is for non-commercial use under Vercel's terms.
+- School sign-up is open to anyone (`ELIMORA_SELF_SERVE=on`); there is no
+  e-mail verification or rate limit yet.
+
+## Checks
 
 ```bash
-python scripts/elimora/check_live_demo.py https://<your-deployment>.vercel.app
+# all tests, also against a throwaway Postgres database
+pytest -q
+TEST_DATABASE_URL=postgresql://... pytest -q tests/test_elimora.py
+# end to end against a running server (creates a "QA check" school each run)
+python scripts/elimora/check_live.py https://elimora-demo.vercel.app
 ```

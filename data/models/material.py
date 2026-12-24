@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, LargeBinary, String, Text
 
 from data.database import Base
 
@@ -59,3 +59,18 @@ class Passage(Base):
     ordinal = Column(Integer, nullable=False)
     heading = Column(String(255), nullable=False, default="")
     text = Column(Text, nullable=False)
+
+
+class MaterialFile(Base):
+    """The uploaded file itself, kept in the database.
+
+    Serverless hosts have no lasting disk, so the original bytes live next to
+    the rest of the class data. Files are small (the host caps uploads at a few
+    MB), and the class index is built from Passage rows, not from this blob.
+    """
+
+    __tablename__ = "material_files"
+
+    material_id = Column(String(36), ForeignKey("materials.id"), primary_key=True)
+    data = Column(LargeBinary, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

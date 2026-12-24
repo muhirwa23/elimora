@@ -122,7 +122,7 @@ export function plot(g, fnSrc, xmin, xmax, box, colors = {}) {
   const lblText = `y = ${fnSrc}`;
   const lblW = lblText.length * 8.6 + 12;
   // Backing plate so the label stays readable where the curve passes under it.
-  el('rect', { x: box.x + box.w - lblW, y: box.y + 2, width: lblW, height: 22, rx: 4, fill: colors.plate || '#1e3a2f', opacity: 0.9 }, g);
+  el('rect', { x: box.x + box.w - lblW, y: box.y + 2, width: lblW, height: 22, rx: 4, fill: colors.plate || '#11243a', opacity: 0.9 }, g);
   const lbl = el('text', { x: box.x + box.w - 6, y: box.y + 18, 'font-size': 16, 'text-anchor': 'end' }, g);
   lbl.textContent = lblText;
   if (colors.text) lbl.setAttribute('style', `fill:${colors.text}`);

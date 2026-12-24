@@ -23,12 +23,22 @@ from gateway.http.app import create_app
 
 @pytest.fixture
 def db():
-    """Create test database."""
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
+    """Create test database.
+
+    In-memory SQLite by default. Set TEST_DATABASE_URL to a throwaway Postgres
+    database to run the same tests there (Postgres enforces foreign keys and
+    column types that SQLite lets slide). Its tables are dropped each test.
+    """
+    url = os.getenv("TEST_DATABASE_URL")
+    if url:
+        engine = create_engine(url)
+        Base.metadata.drop_all(bind=engine)
+    else:
+        engine = create_engine(
+            "sqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
     Base.metadata.create_all(bind=engine)
 
     SessionLocal = sessionmaker(bind=engine)
@@ -37,6 +47,7 @@ def db():
     yield session
 
     session.close()
+    engine.dispose()
 
 
 @pytest.fixture

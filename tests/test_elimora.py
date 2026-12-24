@@ -1,12 +1,11 @@
 """Elimora release 1: tenancy, invites, materials, cited answers, lessons, practice."""
 
-import os
 import pathlib
 
 import pytest
 
 from accounts.users.service import AccountService
-from data.models import Material, Passage
+from data.models import Material, MaterialFile, Passage
 
 SAMPLE = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "elimora" / "sample"
 PW = "correct-horse-1"
@@ -337,10 +336,8 @@ def test_delete_removes_passages_and_file(client, world, db):
     a = world["a"]
     mat = upload(client, a["teacher"], a["class"]["id"]).json()
     path = db.get(Material, mat["id"]).path
-    assert (
-        os.path.exists(path)
-        and db.query(Passage).filter(Passage.material_id == mat["id"]).count() > 0
-    )
+    assert path.startswith("db:") and db.get(MaterialFile, mat["id"]) is not None
+    assert db.query(Passage).filter(Passage.material_id == mat["id"]).count() > 0
     assert (
         client.delete(f"/api/v1/materials/{mat['id']}", headers=H(a["s1"])).status_code
         == 403
@@ -353,7 +350,8 @@ def test_delete_removes_passages_and_file(client, world, db):
     )
     db.expire_all()
     assert db.query(Passage).filter(Passage.material_id == mat["id"]).count() == 0
-    assert db.get(Material, mat["id"]) is None and not os.path.exists(path)
+    assert db.get(Material, mat["id"]) is None
+    assert db.get(MaterialFile, mat["id"]) is None
 
 
 def test_model_answer_with_invented_citation_is_rejected(client, world, monkeypatch):
@@ -616,3 +614,77 @@ def test_material_file_is_never_served_as_html(client, world):
     assert f.headers["content-type"].startswith("text/plain")
     assert f.headers["x-content-type-options"] == "nosniff"
     assert "attachment" in f.headers["content-disposition"]
+
+
+def test_material_file_comes_back_byte_for_byte(client, world):
+    a = world["a"]
+    raw = (SAMPLE / "quadratics.pdf").read_bytes()
+    mat = upload(client, a["teacher"], a["class"]["id"]).json()
+    f = client.get(f"/api/v1/materials/{mat['id']}/file", headers=H(a["s1"]))
+    assert f.status_code == 200 and f.content == raw
+    assert f.headers["content-type"] == "application/pdf"
+    assert f.headers["content-disposition"].startswith("inline")
+
+
+def school_signup(client, email, school="Hillside Academy", kind="secondary"):
+    return client.post(
+        "/auths/signup-school",
+        json={
+            "email": email,
+            "name": "Grace",
+            "password": PW,
+            "school_name": school,
+            "school_kind": kind,
+        },
+    )
+
+
+def test_school_signup_is_off_unless_enabled(client, monkeypatch):
+    monkeypatch.delenv("ELIMORA_SELF_SERVE", raising=False)
+    assert school_signup(client, "grace@example.com").status_code == 403
+    assert client.get("/api/v1/elimora/config").json()["self_serve"] is False
+
+
+def test_school_signup_makes_an_admin_who_teaches(client, monkeypatch):
+    monkeypatch.setenv("ELIMORA_SELF_SERVE", "on")
+    assert client.get("/api/v1/elimora/config").json()["self_serve"] is True
+    r = school_signup(client, "grace@example.com")
+    assert r.status_code == 200, r.text
+    tok = r.json()["token"]
+    me = client.get("/api/v1/me", headers=H(tok)).json()
+    assert me["role"] == "school_admin" and me["school"]["name"] == "Hillside Academy"
+    cls = client.post(
+        "/api/v1/classes",
+        json={"name": "S6 Physics", "subject": "Physics", "level": "S6"},
+        headers=H(tok),
+    ).json()
+    mat = upload(client, tok, cls["id"])
+    assert mat.status_code == 200 and mat.json()["status"] == "ready"
+    ask = client.post(
+        f"/api/v1/classes/{cls['id']}/tutor/ask",
+        json={"question": "What does the discriminant tell us?"},
+        headers=H(tok),
+    )
+    assert ask.status_code == 200 and ask.json()["turn"]["grounded"]
+    inv = client.post(
+        "/api/v1/invites",
+        json={"role": "student", "class_id": cls["id"]},
+        headers=H(tok),
+    )
+    assert inv.status_code == 200
+    # same email cannot sign up twice, and a blank school name is refused
+    assert school_signup(client, "grace@example.com").status_code == 400
+    assert school_signup(client, "other@example.com", school="  ").status_code == 400
+
+
+def test_school_signup_cannot_reach_other_schools(client, world, monkeypatch):
+    monkeypatch.setenv("ELIMORA_SELF_SERVE", "on")
+    tok = school_signup(client, "grace@example.com").json()["token"]
+    a = world["a"]
+    assert client.get(
+        f"/api/v1/classes/{a['class']['id']}", headers=H(tok)
+    ).status_code in (403, 404)
+    assert all(
+        c["id"] != a["class"]["id"]
+        for c in client.get("/api/v1/classes", headers=H(tok)).json()
+    )

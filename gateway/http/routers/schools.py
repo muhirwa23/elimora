@@ -15,6 +15,20 @@ from learning.classrooms.service import ClassroomService, role_of
 router = APIRouter(tags=["elimora-schools"])
 
 
+@router.get("/elimora/config")
+def public_config():
+    """What the sign-in page needs to know, without signing in."""
+    import os
+
+    from data.database import is_persistent_database
+
+    return {
+        "self_serve": os.getenv("ELIMORA_SELF_SERVE", "off").strip().lower()
+        in ("on", "1", "true"),
+        "persistent": is_persistent_database(),
+    }
+
+
 def _svc(db: Session = Depends(get_db)) -> ClassroomService:
     return ClassroomService(db)
 

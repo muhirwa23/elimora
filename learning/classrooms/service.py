@@ -49,6 +49,19 @@ class ClassroomService:
         self.db.commit()
         return school
 
+    def create_school_self_serve(self, name: str, kind: str) -> School:
+        """A school created at sign-up (ELIMORA_SELF_SERVE). The caller makes
+        the signing-up user its admin."""
+        name = (name or "").strip()
+        if not name:
+            raise ValidationError("Enter your school or university name", "school_name")
+        if kind not in ("university", "secondary"):
+            raise ValidationError("kind must be university or secondary", "kind")
+        school = School(id=str(uuid.uuid4()), name=name[:200], kind=kind)
+        self.db.add(school)
+        self.db.commit()
+        return school
+
     def get_school(self, actor: User) -> School:
         if not actor.school_id:
             raise NotFoundError("School", "-")
@@ -73,8 +86,10 @@ class ClassroomService:
             created_by=actor.id,
         )
         self.db.add(cls)
-        if role_of(actor) == "teacher":
-            self.db.add(self._member(cls, actor.id, "teacher"))
+        self.db.flush()  # Postgres checks the member's class_id foreign key
+        # A school admin who creates a class teaches it too (small schools and
+        # self-serve sign-ups often have one person doing both).
+        self.db.add(self._member(cls, actor.id, "teacher"))
         self.db.commit()
         return cls
 

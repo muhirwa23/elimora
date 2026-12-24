@@ -34,6 +34,14 @@ class SignUpRequest(BaseModel):
     invite: Optional[str] = None  # Elimora: the sign-up link's token
 
 
+class SchoolSignUpRequest(BaseModel):
+    email: EmailStr
+    name: str
+    password: str
+    school_name: str
+    school_kind: str = "secondary"  # secondary | university
+
+
 class AddUserRequest(BaseModel):
     name: str
     email: EmailStr
@@ -173,6 +181,59 @@ async def signup(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    return _user_payload(_create_token(user.id), user)
+
+
+def _self_serve_enabled() -> bool:
+    """ELIMORA_SELF_SERVE=on lets anyone create a school workspace and become
+    its admin. Off by default: the platform admin creates schools."""
+    return os.getenv("ELIMORA_SELF_SERVE", "off").strip().lower() in ("on", "1", "true")
+
+
+@router.post("/signup-school")
+async def signup_school(
+    request: SchoolSignUpRequest,
+    svc: AccountService = Depends(get_account_service),
+    db: Session = Depends(get_db),
+):
+    """Create a school workspace and its first admin (who can also teach)."""
+    if not _self_serve_enabled():
+        raise HTTPException(
+            status_code=403,
+            detail="New schools are added by Elimora. Contact us to start a pilot.",
+        )
+    if len(request.password) < 8:
+        raise HTTPException(
+            status_code=400, detail="Use a password of at least 8 characters"
+        )
+    if not request.name.strip():
+        raise HTTPException(status_code=400, detail="Enter your name")
+    if svc.get_user_by_email(request.email.strip().lower()):
+        raise HTTPException(
+            status_code=400,
+            detail="An account with this email already exists. Sign in instead.",
+        )
+    classes = ClassroomService(db)
+    try:
+        school = classes.create_school_self_serve(
+            request.school_name, request.school_kind
+        )
+    except DomainValidationError as exc:
+        raise HTTPException(status_code=400, detail=exc.message)
+    try:
+        user = svc.create_user(
+            email=request.email,
+            name=request.name.strip(),
+            password_plain=request.password,
+            is_admin=False,
+            role="school_admin",
+        )
+    except ValueError as exc:
+        db.delete(school)
+        db.commit()
+        raise HTTPException(status_code=400, detail=str(exc))
+    svc.update_user(user.id, school_id=school.id)
+    user = svc.get_user_by_email(request.email.strip().lower())
     return _user_payload(_create_token(user.id), user)
 
 
