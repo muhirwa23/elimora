@@ -4,7 +4,7 @@ set -euo pipefail
 B=${1:-http://localhost:3100}
 J=/tmp/elimora-smoke; rm -rf $J; mkdir -p $J
 T="$J/t.cookies"; S="$J/s.cookies"
-r() { curl -sS -b "$1" -c "$1" -H 'content-type: application/json' "${@:2}"; }
+r() { curl -sSk -b "$1" -c "$1" -H 'content-type: application/json' "${@:2}"; }
 E="lect$RANDOM@example.com"
 echo "== lecturer signs up a school"
 r $T -X POST $B/api/auth/signup -d "{\"mode\":\"institution\",\"institutionName\":\"Smoke Academy\",\"kind\":\"school\",\"name\":\"Teacher One\",\"email\":\"$E\",\"password\":\"password123\"}"; echo
@@ -13,7 +13,7 @@ SP=$(r $T -X POST $B/api/spaces -d '{"name":"S5 Biology","subject":"Biology","le
 CODE=$(r $T $B/api/spaces/$SP | python3 -c 'import sys,json;print(json.load(sys.stdin)["space"]["joinCode"])')
 echo "space $SP code $CODE"
 echo "== upload PDF"
-DOC=$(curl -sS -b $T -F file=@tests/fixtures/cells.pdf -F purpose=material $B/api/spaces/$SP/documents | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
+DOC=$(curl -sSk -b $T -F file=@tests/fixtures/cells.pdf -F purpose=material $B/api/spaces/$SP/documents | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
 for i in $(seq 1 30); do st=$(r $T $B/api/documents/$DOC | python3 -c 'import sys,json;print(json.load(sys.stdin)["document"]["status"])'); [ "$st" = ready ] && break; [ "$st" = failed ] && { r $T $B/api/documents/$DOC; exit 1; }; sleep 1; done
 echo "doc status $st"
 echo "== student joins with code (age 15 -> needs consent)"
@@ -47,5 +47,5 @@ r $S $B/api/progress | head -c 300; echo
 r $T $B/api/spaces/$SP/dashboard | head -c 400; echo
 echo "== access control: student cannot open dashboard or upload"
 r $S -o /dev/null -w "%{http_code}\n" $B/api/spaces/$SP/dashboard
-curl -sS -b $S -o /dev/null -w "%{http_code}\n" -F file=@tests/fixtures/cells.pdf $B/api/spaces/$SP/documents
+curl -sSk -b $S -o /dev/null -w "%{http_code}\n" -F file=@tests/fixtures/cells.pdf $B/api/spaces/$SP/documents
 echo SMOKE DONE
