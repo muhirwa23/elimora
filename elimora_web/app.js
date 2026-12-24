@@ -30,7 +30,7 @@ async function api(path, { method = 'GET', body, form } = {}) {
   if (token()) headers.Authorization = `Bearer ${token()}`;
   if (body) headers['Content-Type'] = 'application/json';
   const res = await fetch((path.startsWith('/auths') ? '' : API) + path, { method, headers, body: form || (body && JSON.stringify(body)) });
-  if (res.status === 401 && token()) { localStorage.removeItem('elimora_token'); route(); throw new Error('Please sign in again.'); }
+  if (res.status === 401 && token()) { localStorage.removeItem('elimora_token'); if (path !== '/me') route(); throw new Error('Please sign in again.'); }
   if (res.status === 413) throw new Error(`That file is too big. Upload files under ${MAX_UPLOAD_MB} MB.`);
   const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
   if (!res.ok) {
@@ -87,7 +87,7 @@ async function route() {
     if (path === '/signup') return viewSignUp();
     return viewLanding(path === '/how');
   }
-  try { me = await api('/me'); } catch { me = null; setNav(); return viewSignIn(); }
+  try { me = await api('/me'); } catch { me = null; setNav(); return path === '/signin' ? viewSignIn() : viewLanding(false); }
   setNav();
   const m = path.match(/^\/class\/([\w-]+)/);
   if (m) return viewClass(m[1], params.get('tab'));
@@ -96,7 +96,7 @@ async function route() {
 
 // ── public pages ─────────────────────────────────────────────────────────────
 function viewLanding(scrollToHow) {
-  const start = config.self_serve ? h('a', { class: 'btn', href: '#/signup' }, 'Create your school, free') : h('a', { class: 'btn', href: '#/signin' }, 'Sign in');
+  const start = config.self_serve ? h('a', { class: 'btn', href: '#/signup' }, 'Create your school') : h('a', { class: 'btn', href: '#/signin' }, 'Sign in');
   const how = h('section', { class: 'section', id: 'how' },
     h('h2', {}, 'How it works'),
     h('p', { class: 'lead' }, 'Set up a class in minutes. Students learn from the material you already teach with.'),
@@ -542,4 +542,11 @@ async function tabProgress(body, cls) {
     h('span', { class: `pill ${r.state === 'mastered' ? 'ok' : r.state === 'needs work' ? 'bad' : 'warn'}` }, r.state)))) : h('p', { class: 'muted' }, 'Your teacher has not added practice questions yet.')));
 }
 
-fetch(`${API}/elimora/config`).then((r) => (r.ok ? r.json() : null)).then((c) => { if (c) config = c; }).catch(() => {}).finally(route);
+// Draw at once; redraw public pages when the server says what is switched on.
+route();
+fetch(`${API}/elimora/config`).then((r) => (r.ok ? r.json() : null)).then((c) => {
+  if (!c) return;
+  const changed = c.self_serve !== config.self_serve || c.persistent !== config.persistent;
+  config = c;
+  if (changed && !token()) route();
+}).catch(() => {});
