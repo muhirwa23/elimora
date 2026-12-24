@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { sslFor } from "./dbssl";
 
 type Sql = ReturnType<typeof postgres>;
 
@@ -14,12 +15,11 @@ function databaseUrl(): string {
 
 function create(): Sql {
   const url = databaseUrl();
-  const local = /localhost|127\.0\.0\.1/.test(url);
   return postgres(url, {
     max: Number(process.env.DB_POOL_MAX || 5),
     idle_timeout: 20,
     prepare: false, // works through connection poolers (Neon, PgBouncer)
-    ssl: local ? false : "require",
+    ssl: sslFor(url),
     transform: postgres.camel,
     onnotice: () => {},
   });

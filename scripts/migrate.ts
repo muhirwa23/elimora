@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
+import { sslFor } from "../src/lib/dbssl";
 
 async function main() {
   const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
@@ -8,8 +9,7 @@ async function main() {
     console.log("migrate: no DATABASE_URL, skipping");
     return;
   }
-  const local = /localhost|127\.0\.0\.1/.test(url);
-  const sql = postgres(url, { max: 1, ssl: local ? false : "require", onnotice: () => {} });
+  const sql = postgres(url, { max: 1, ssl: sslFor(url), onnotice: () => {} });
   await sql`create table if not exists schema_migrations (name text primary key, applied_at timestamptz not null default now())`;
   const dir = path.join(process.cwd(), "db", "migrations");
   const files = fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
