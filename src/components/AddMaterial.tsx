@@ -58,7 +58,7 @@ interface SpaceOption {
   id: string;
   name: string;
   kind: "class" | "personal";
-  access: "manage" | "learn";
+  access: "manage" | "contribute" | "learn";
 }
 
 const PURPOSES: { value: MaterialPurpose; label: string }[] = [
@@ -76,6 +76,8 @@ interface Props {
   allowSpacePick?: boolean;
   /** Which tab opens first. */
   initialTab?: MaterialTab;
+  /** Add to a course as a draft that students can't see until it is published. */
+  draft?: boolean;
 }
 
 export function AddMaterial({ open, onClose, ...rest }: Props) {
@@ -86,10 +88,10 @@ export function AddMaterial({ open, onClose, ...rest }: Props) {
   );
 }
 
-function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowSpacePick, initialTab = "upload" }: Omit<Props, "open" | "onClose">) {
+function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowSpacePick, initialTab = "upload", draft }: Omit<Props, "open" | "onClose">) {
   const router = useRouter();
   const { data } = useApi<{ spaces: SpaceOption[] }>("/api/spaces");
-  const writable = useMemo(() => (data?.spaces ?? []).filter((s) => s.access === "manage"), [data]);
+  const writable = useMemo(() => (data?.spaces ?? []).filter((s) => s.access === "manage" || s.access === "contribute"), [data]);
   const [picked, setPicked] = useState<string | null>(null);
   const fallback = writable.find((s) => s.kind === "personal" && s.name === "My library") ?? writable.find((s) => s.kind === "personal") ?? writable[0];
   const targetId = picked ?? (spaceId && (!allowSpacePick || writable.some((s) => s.id === spaceId)) ? spaceId : (fallback?.id ?? null));
@@ -135,7 +137,7 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
       if (title.trim()) form.append("title", title.trim());
       const xhr = new XMLHttpRequest();
       xhrRef.current = xhr;
-      xhr.open("POST", `/api/spaces/${id}/documents`);
+      xhr.open("POST", `/api/spaces/${id}/documents${draft ? "?visibility=draft" : ""}`);
       xhr.withCredentials = true;
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable) setProgress(Math.round((e.loaded / e.total) * 100));
@@ -161,7 +163,7 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
   }
 
   async function postJson(id: string, body: unknown): Promise<string> {
-    const res = await fetch(`/api/spaces/${id}/documents`, {
+    const res = await fetch(`/api/spaces/${id}/documents${draft ? "?visibility=draft" : ""}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),

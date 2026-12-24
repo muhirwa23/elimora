@@ -31,7 +31,10 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/docume
   const user = await requireUser();
   const { id: spaceId } = await ctx.params;
   const { space, access } = await spaceAccess(user, spaceId);
-  if (space.kind === "class" && access !== "manage") throw forbidden("Only the lecturer adds material to a class. Add your own books to My library.");
+  if (space.kind === "class" && access === "learn") throw forbidden("Only course staff add material to a course. Add your own books to My library.");
+  // Contributors' uploads wait as drafts for a teacher to publish; teachers choose (published by default).
+  const wanted = new URL(req.url).searchParams.get("visibility") === "draft" ? "draft" : "published";
+  const visibility = space.kind === "personal" ? "published" : access === "contribute" ? "draft" : wanted;
   const sql = db();
   const type = req.headers.get("content-type") || "";
   let documentId: string;
@@ -50,8 +53,9 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/docume
     const title = String(form.get("title") || file.name).slice(0, 160);
     documentId = await sql.begin(async (tx) => {
       const [doc] = await tx<{ id: string }[]>`
-        insert into documents (space_id, title, kind, purpose, uploaded_by, byte_size)
-        values (${spaceId}, ${title}, ${kind}, ${p}, ${user.id}, ${file.size}) returning id`;
+        insert into documents (space_id, title, kind, purpose, uploaded_by, byte_size, visibility, published_at, published_by)
+        values (${spaceId}, ${title}, ${kind}, ${p}, ${user.id}, ${file.size}, ${visibility},
+                ${visibility === "published" ? new Date() : null}, ${visibility === "published" ? user.id : null}) returning id`;
       await tx`insert into document_files (document_id, mime, bytes) values (${doc.id}, ${MIME[kind]}, ${Buffer.from(bytes)})`;
       return doc.id;
     });
@@ -65,16 +69,18 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/docume
         throw badRequest((err as Error).message);
       }
       const [doc] = await sql<{ id: string }[]>`
-        insert into documents (space_id, title, kind, purpose, source_url, uploaded_by)
-        values (${spaceId}, ${new URL(input.url).hostname}, 'web', ${input.purpose}, ${input.url}, ${user.id}) returning id`;
+        insert into documents (space_id, title, kind, purpose, source_url, uploaded_by, visibility, published_at, published_by)
+        values (${spaceId}, ${new URL(input.url).hostname}, 'web', ${input.purpose}, ${input.url}, ${user.id}, ${visibility},
+                ${visibility === "published" ? new Date() : null}, ${visibility === "published" ? user.id : null}) returning id`;
       documentId = doc.id;
     } else {
       const input = textBody.parse(json);
       const bytes = Buffer.from(input.text, "utf8");
       documentId = await sql.begin(async (tx) => {
         const [doc] = await tx<{ id: string }[]>`
-          insert into documents (space_id, title, kind, purpose, uploaded_by, byte_size)
-          values (${spaceId}, ${input.title}, 'text', ${input.purpose}, ${user.id}, ${bytes.length}) returning id`;
+          insert into documents (space_id, title, kind, purpose, uploaded_by, byte_size, visibility, published_at, published_by)
+          values (${spaceId}, ${input.title}, 'text', ${input.purpose}, ${user.id}, ${bytes.length}, ${visibility},
+                  ${visibility === "published" ? new Date() : null}, ${visibility === "published" ? user.id : null}) returning id`;
         await tx`insert into document_files (document_id, mime, bytes) values (${doc.id}, ${MIME.text}, ${bytes})`;
         return doc.id;
       });
@@ -83,6 +89,6 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/docume
   await enqueue("ingest", { documentId });
   kickJobs();
   await recordActivity(user.id, spaceId);
-  await audit(user, "document.add", { documentId, spaceId });
+  await audit(user, "document.add", { documentId, spaceId, visibility }, space.institutionId);
   return Response.json({ id: documentId });
 });

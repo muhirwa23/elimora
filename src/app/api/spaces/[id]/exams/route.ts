@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { aiAllowed, requireUser } from "@/lib/auth";
-import { spaceAccess } from "@/lib/access";
+import { learnerCanSee, spaceAccess } from "@/lib/access";
 import { badRequest, forbidden, readJson, route } from "@/lib/http";
 import { enqueue } from "@/lib/jobs";
 import { kickJobs } from "@/lib/background";
@@ -29,11 +29,11 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/exams"
   const input = body.parse(await readJson(req));
   const sql = db();
   const all = [...input.sourceDocumentIds, ...input.referenceDocumentIds];
-  const docs = await sql<{ id: string; status: string }[]>`select id, status from documents where space_id = ${id} and id = any(${all}::uuid[])`;
+  const docs = await sql<{ id: string; status: string }[]>`select d.id, d.status from documents d where d.space_id = ${id} and d.id = any(${all}::uuid[]) and (${access !== "learn"} or ${learnerCanSee(user.id)})`;
   if (docs.length !== new Set(all).size) throw badRequest("Pick documents from this space.");
   if (docs.some((d) => d.status !== "ready")) throw badRequest("Wait until every chosen document has finished processing.");
   if (input.settings.mode === "past_paper" && !input.referenceDocumentIds.length) throw badRequest("Add the past paper you want to practise.");
-  const published = space.kind === "personal" || access !== "manage" ? true : false;
+  const published = space.kind === "personal" || access === "learn";
   const [exam] = await sql`insert into exams (space_id, title, settings, source_document_ids, reference_document_ids, published, created_by)
     values (${id}, ${input.title}, ${sql.json(input.settings as never)}, ${sql.json(input.sourceDocumentIds as never)}, ${sql.json(input.referenceDocumentIds as never)}, ${published}, ${user.id})
     returning id`;

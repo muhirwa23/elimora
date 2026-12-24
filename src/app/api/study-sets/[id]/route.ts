@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { spaceAccess } from "@/lib/access";
+import { studySetAccess } from "@/lib/access";
 import { forbidden, notFound, readJson, route } from "@/lib/http";
 import { schemaFor, type StudyKind } from "@/lib/study/schemas";
 import { kickJobs } from "@/lib/background";
@@ -19,7 +19,7 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/study-sets/[id]">)
   const user = await requireUser();
   const { id } = await ctx.params;
   const set = await load(user.id, id);
-  const { access } = await spaceAccess(user, set.spaceId);
+  const { access } = await studySetAccess(user, set);
   if (set.status === "queued" || set.status === "running") kickJobs();
   let progress: readonly unknown[] = [];
   if (set.kind === "flashcards") {
@@ -35,7 +35,7 @@ export const PATCH = route(async (req, ctx: RouteContext<"/api/study-sets/[id]">
   const user = await requireUser();
   const { id } = await ctx.params;
   const set = await load(user.id, id);
-  const { access } = await spaceAccess(user, set.spaceId);
+  const { access } = await studySetAccess(user, set);
   if (access !== "manage") throw forbidden("Only the lecturer can change shared study sets.");
   const input = patch.parse(await readJson(req));
   const sql = db();
@@ -67,7 +67,7 @@ export const DELETE = route(async (_req, ctx: RouteContext<"/api/study-sets/[id]
   const user = await requireUser();
   const { id } = await ctx.params;
   const set = await load(user.id, id);
-  const { access } = await spaceAccess(user, set.spaceId);
+  const { access } = await studySetAccess(user, set);
   if (access !== "manage" && set.createdBy !== user.id) throw forbidden();
   await db()`delete from study_sets where id = ${id}`;
   return Response.json({ ok: true });

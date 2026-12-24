@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { requireManage, spaceAccess } from "@/lib/access";
+import { learnerCanSee, requireManage, spaceAccess } from "@/lib/access";
 import { readJson, route } from "@/lib/http";
 import { courseCode } from "@/lib/tenancy";
 
@@ -11,8 +11,10 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/spaces/[id]">) => 
   const { space, access } = await spaceAccess(user, id);
   const sql = db();
   const documents = await sql`
-    select id, title, kind, purpose, status, error, page_count, source_url, created_at from documents
-    where space_id = ${id} order by created_at desc`;
+    select d.id, d.title, d.kind, d.purpose, d.status, d.error, d.page_count, d.source_url, d.created_at, d.visibility, d.published_at,
+      (select coalesce(json_agg(g.name order by g.name), '[]'::json) from document_audiences a join course_groups g on g.id = a.group_id where a.document_id = d.id) as audience
+    from documents d
+    where d.space_id = ${id} and (${access !== "learn"} or ${learnerCanSee(user.id)}) order by d.created_at desc`;
   const exams = await sql`
     select e.id, e.title, e.status, e.published, e.created_at, e.settings,
       jsonb_array_length(coalesce(e.questions, '[]'::jsonb)) as question_count,

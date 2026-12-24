@@ -1,6 +1,7 @@
 import { db } from "./db";
 import { activeMemberships, can, isStaff, type Viewer } from "./auth";
 import { providerFor } from "./ai/provider";
+import { learnerCanSee } from "./access";
 import { streak } from "./learning";
 import { ROLE_LABELS } from "./identity/permissions";
 
@@ -9,16 +10,32 @@ export function manageAnyInstitutions(user: Viewer): string[] {
   return activeMemberships(user).filter((m) => can(m, { course: ["manage_any"] })).map((m) => m.institutionId);
 }
 
-/** Ids of every space the viewer can open: own personal spaces, enrolled/assigned courses, all courses where they manage any. */
-export async function visibleSpaceIds(user: Viewer): Promise<string[]> {
-  const active = activeMemberships(user).map((m) => m.institutionId);
+/**
+ * Spaces the viewer can open, split by how: "staff" (own personal spaces, courses they teach or contribute to,
+ * every course where they manage any) and "learn" (active courses they are enrolled in as students).
+ */
+export async function spaceLists(user: Viewer): Promise<{ staff: string[]; learn: string[] }> {
+  const active = activeMemberships(user);
+  const staffInst = active.filter((m) => isStaff(m)).map((m) => m.institutionId);
+  const learnInst = active.filter((m) => !isStaff(m)).map((m) => m.institutionId);
   const manageAny = manageAnyInstitutions(user);
-  const rows = await db()<{ id: string }[]>`
-    select s.id from spaces s
-    left join space_members m on m.space_id = s.id and m.user_id = ${user.id}
+  const rows = await db()<{ id: string; how: "staff" | "learn" }[]>`
+    select s.id, case when s.kind = 'personal' then 'staff'
+                      when s.institution_id = any(${manageAny}::uuid[]) then 'staff'
+                      when m.role in ('lecturer','contributor') and s.institution_id = any(${staffInst}::uuid[]) then 'staff'
+                      else 'learn' end as how
+    from spaces s left join space_members m on m.space_id = s.id and m.user_id = ${user.id}
     where (s.kind = 'personal' and s.owner_id = ${user.id})
-       or (s.institution_id = any(${active}::uuid[]) and (m.user_id is not null or s.institution_id = any(${manageAny}::uuid[])))`;
-  return rows.map((r) => r.id);
+       or s.institution_id = any(${manageAny}::uuid[])
+       or (m.role in ('lecturer','contributor') and s.institution_id = any(${staffInst}::uuid[]))
+       or (m.role = 'student' and s.status = 'active' and s.institution_id = any(${learnInst}::uuid[]))`;
+  return { staff: rows.filter((r) => r.how === "staff").map((r) => r.id), learn: rows.filter((r) => r.how === "learn").map((r) => r.id) };
+}
+
+/** Ids of every space the viewer can open. */
+export async function visibleSpaceIds(user: Viewer): Promise<string[]> {
+  const l = await spaceLists(user);
+  return [...l.staff, ...l.learn];
 }
 
 export async function mePayload(user: Viewer) {
@@ -65,27 +82,27 @@ export async function mePayload(user: Viewer) {
 }
 
 export async function listSpaces(user: Viewer) {
-  const active = activeMemberships(user).map((m) => m.institutionId);
-  const manageAny = manageAnyInstitutions(user);
+  const { staff, learn } = await spaceLists(user);
   return db()`
-    select s.id, s.name, s.subject, s.level, s.kind, s.created_at, s.institution_id, i.name as institution_name,
-      case when s.kind = 'personal' or s.institution_id = any(${manageAny}::uuid[]) or m.role = 'lecturer' then 'manage' else 'learn' end as access,
-      (select count(*)::int from documents d where d.space_id = s.id and d.purpose = 'material') as document_count,
+    select s.id, s.name, s.subject, s.level, s.kind, s.status, s.course_code, s.created_at, s.institution_id, i.name as institution_name,
+      case when s.id = any(${staff}::uuid[]) and (s.kind = 'personal' or m.role is distinct from 'contributor') then 'manage'
+           when s.id = any(${staff}::uuid[]) then 'contribute' else 'learn' end as access,
+      (select count(*)::int from documents d where d.space_id = s.id and d.purpose = 'material'
+         and (s.id = any(${staff}::uuid[]) or ${learnerCanSee(user.id)})) as document_count,
       (select count(*)::int from space_members sm where sm.space_id = s.id and sm.role = 'student') as student_count
     from spaces s
     left join institutions i on i.id = s.institution_id
     left join space_members m on m.space_id = s.id and m.user_id = ${user.id}
-    where (s.kind = 'personal' and s.owner_id = ${user.id})
-       or (s.institution_id = any(${active}::uuid[]) and (m.user_id is not null or s.institution_id = any(${manageAny}::uuid[])))
-    order by s.kind = 'personal', s.created_at desc`;
+    where s.id = any(${[...staff, ...learn]}::uuid[])
+    order by s.kind = 'personal', s.status, s.created_at desc`;
 }
 
 export async function recentDocuments(user: Viewer, limit = 8) {
-  const ids = await visibleSpaceIds(user);
+  const { staff, learn } = await spaceLists(user);
   return db()`
     select d.id, d.title, d.kind, d.status, d.page_count, d.created_at, s.name as space_name, s.id as space_id
     from documents d join spaces s on s.id = d.space_id
-    where s.id = any(${ids}::uuid[]) and d.purpose = 'material'
+    where (s.id = any(${staff}::uuid[]) or (s.id = any(${learn}::uuid[]) and ${learnerCanSee(user.id)})) and d.purpose = 'material'
     order by coalesce((select max(c.updated_at) from chats c where c.document_id = d.id and c.user_id = ${user.id}), d.created_at) desc
     limit ${limit}`;
 }

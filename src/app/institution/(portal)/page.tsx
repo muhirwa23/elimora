@@ -111,7 +111,7 @@ export default function InstitutionDashboard() {
               <tbody className="divide-y divide-line">
                 {data.courseRows.map((c) => (
                   <tr key={c.id}>
-                    <td className="max-w-0 px-5 py-2.5"><Link href={`/app/spaces/${c.id}/teach`} className="block truncate font-semibold hover:underline">{c.name}</Link><span className="text-[12px] text-muted">{c.documents} files</span></td>
+                    <td className="max-w-0 px-5 py-2.5"><Link href={`/institution/courses/${c.id}`} className="block truncate font-semibold hover:underline">{c.name}</Link><span className="text-[12px] text-muted">{c.documents} files</span></td>
                     <td className="px-2 text-right">{c.students}</td>
                     <td className="px-2 text-right">{c.active7}</td>
                     <td className="px-5 text-right">{pct(c.avgScore)}</td>

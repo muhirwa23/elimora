@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { aiAllowed, requireUser } from "@/lib/auth";
-import { spaceAccess } from "@/lib/access";
+import { studySetAccess } from "@/lib/access";
 import { forbidden, notFound, readJson, route } from "@/lib/http";
 import { providerFor, completeJson } from "@/lib/ai/provider";
 import { searchPassages } from "@/lib/retrieval";
@@ -19,7 +19,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/as
   const input = body.parse(await readJson(req));
   const [set] = await db()<{ spaceId: string; documentId: string; kind: string }[]>`select space_id, document_id, kind from study_sets where id = ${id}`;
   if (!set || set.kind !== "whiteboard") throw notFound();
-  const { space } = await spaceAccess(user, set.spaceId);
+  const { space } = await studySetAccess(user, set);
   if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent first.");
   const provider = await providerFor(space.institutionId);
   const passages = await searchPassages({ spaceId: set.spaceId, query: input.question + " " + (input.sectionTitle ?? ""), documentIds: [set.documentId], limit: 5, provider, institutionId: space.institutionId });

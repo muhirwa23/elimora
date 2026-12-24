@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { spaceAccess, recordActivity } from "@/lib/access";
+import { recordActivity, studySetAccess } from "@/lib/access";
 import { badRequest, notFound, readJson, route } from "@/lib/http";
 import { reviewCard } from "@/lib/learning";
 
@@ -11,10 +11,10 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/re
   const user = await requireUser();
   const { id } = await ctx.params;
   const input = body.parse(await readJson(req));
-  const [set] = await db()<{ spaceId: string; kind: string; content: { cards?: { concept: string }[] } | null }[]>`
-    select space_id, kind, content from study_sets where id = ${id}`;
+  const [set] = await db()<{ spaceId: string; documentId: string | null; kind: string; content: { cards?: { concept: string }[] } | null }[]>`
+    select space_id, document_id, kind, content from study_sets where id = ${id}`;
   if (!set) throw notFound();
-  await spaceAccess(user, set.spaceId);
+  await studySetAccess(user, set);
   const card = set.content?.cards?.[input.cardNo];
   if (set.kind !== "flashcards" || !card) throw badRequest("Card not found.");
   const out = await reviewCard({ userId: user.id, spaceId: set.spaceId, setId: id, cardNo: input.cardNo, grade: input.grade, concept: card.concept });

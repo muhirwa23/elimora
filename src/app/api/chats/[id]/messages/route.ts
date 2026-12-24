@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { aiAllowed, requireUser } from "@/lib/auth";
-import { spaceAccess, recordActivity } from "@/lib/access";
+import { spaceAccess, recordActivity, visibleDocumentIds } from "@/lib/access";
 import { forbidden, notFound, readJson, route } from "@/lib/http";
 import { providerFor, streamChat, pickModel, type ChatMessage } from "@/lib/ai/provider";
 import { searchPassages, openingPassages } from "@/lib/retrieval";
@@ -45,13 +45,16 @@ export const POST = route(async (req, ctx: RouteContext<"/api/chats/[id]/message
   await recordActivity(user.id, chat.spaceId);
 
   const provider = await providerFor(space.institutionId);
-  const docIds = input.scope === "document" && chat.documentId ? [chat.documentId] : undefined;
+  // Learners only ever search material published to them; a document taken down since the chat began drops out.
+  const visible = await visibleDocumentIds(user, chat.spaceId, access);
+  const wanted = input.scope === "document" && chat.documentId ? [chat.documentId] : undefined;
+  const docIds = wanted && visible ? wanted.filter((d) => visible.includes(d)) : (wanted ?? visible);
   // Search with the question plus the last question for follow-ups like "why?".
   const lastUser = [...history].reverse().find((m) => m.role === "user")?.content ?? "";
   const searchText = `${input.content} ${input.content.split(/\s+/).length < 6 ? lastUser : ""} ${input.selection ?? ""}`;
   let passages = await searchPassages({ spaceId: chat.spaceId, query: searchText, documentIds: docIds, limit: 8, provider, institutionId: space.institutionId });
   if (passages.length < 2 && docIds) {
-    const more = await searchPassages({ spaceId: chat.spaceId, query: searchText, limit: 6, provider, institutionId: space.institutionId });
+    const more = await searchPassages({ spaceId: chat.spaceId, query: searchText, documentIds: visible, limit: 6, provider, institutionId: space.institutionId });
     const seen = new Set(passages.map((p) => Number(p.id)));
     passages = [...passages, ...more.filter((p) => !seen.has(Number(p.id)))].slice(0, 8);
   }

@@ -49,11 +49,12 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [x] Tests: 45 API tests (6 new portal tests), browser walk-through of every portal page on desktop and phone: no problems
 
 ## Step 5 — Teaching and learning
-- [ ] Courses (code, department, programme, archive), teacher assignment
-- [ ] Groups and enrolment
-- [ ] Upload, draft, publish to course or groups, unpublish, delete
-- [ ] Students see only published, targeted materials (pages, chat retrieval, study sets, exams)
-- [ ] Material access and engagement tracking
+- [x] Courses (code, department, programme, level, description, archive/restore), teacher and contributor assignment — migration 0005, `/api/institution/courses`, portal Courses pages
+- [x] Groups and enrolment — groups CRUD with members (DB trigger: course students only); enrol active institution students, un-enrol; deleting a group that was a material's only audience returns it to draft (never widens access)
+- [x] Upload, draft, publish to course or groups, unpublish, delete — `?visibility=draft` on upload, PATCH `/api/documents/[id]`; contributors' uploads are always drafts and they cannot publish
+- [x] Students see only published, targeted materials — `learnerCanSee` applied to course page list, document GET/pages/file, study sets, chat retrieval, exams, home, review; archived courses 404 for students
+- [x] Material access and engagement tracking — `document_views`; "opened by X of Y" per material; per-student materials opened, exam average, mastery, last active
+- Tests: `tests/api/courses.test.ts` (7). Full API suite 52/52, unit 75/75, smoke and AI smoke pass, browser walk-through steps 63–71.
 
 ## Step 6 — Licensing and monitoring
 - [ ] Licences and seats; enforced on every join path

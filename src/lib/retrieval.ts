@@ -48,7 +48,9 @@ interface SearchOpts {
 export async function searchPassages(opts: SearchOpts): Promise<Passage[]> {
   const limit = opts.limit ?? 8;
   const terms = queryTerms(opts.query);
-  const docFilter = opts.documentIds?.length ? opts.documentIds : null;
+  // undefined = every document in the space; an empty list = nothing visible (e.g. a learner with no published material).
+  const docFilter = opts.documentIds ?? null;
+  if (docFilter && docFilter.length === 0) return [];
   const purposes = opts.purposes ?? ["material", "syllabus"];
   const sql = db();
 
@@ -106,6 +108,7 @@ export async function searchPassages(opts: SearchOpts): Promise<Passage[]> {
 
 /** Fallback when a question shares no words with the notes: the opening passages of the document(s). */
 export async function openingPassages(spaceId: string, documentIds: string[] | null, limit = 4): Promise<Passage[]> {
+  if (documentIds && documentIds.length === 0) return [];
   return db()<Passage[]>`
     select c.id, c.document_id, d.title as document_title, c.page_no, c.para_no, c.heading, c.text, c.rects, 0 as score
     from chunks c join documents d on d.id = c.document_id

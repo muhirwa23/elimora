@@ -343,6 +343,58 @@ await step("institution portal on a phone, and a learner is turned away", async 
   await shot(sp, "62-learner-no-portal", 300);
 });
 
+await step("courses: create, add a draft, publish to a group, enrol", async () => {
+  await ap.goto(BASE + "/institution/courses");
+  await ap.getByRole("heading", { name: "Courses" }).waitFor();
+  await shot(ap, "63-portal-courses", 800);
+  await ap.getByRole("button", { name: /^new course$/i }).click();
+  await ap.getByLabel("Course name").fill("Cell Biology");
+  await ap.getByLabel(/course code/i).fill("BIO110");
+  await ap.getByLabel(/department/i).fill("Natural Sciences");
+  await shot(ap, "64-portal-new-course", 300);
+  await ap.getByRole("button", { name: /create course/i }).click();
+  await ap.getByRole("link", { name: "Cell Biology" }).click();
+  await ap.waitForURL(/institution\/courses\/[0-9a-f-]{36}$/);
+  const courseId = ap.url().split("/").pop();
+  await ap.getByText("Course join code").waitFor();
+  await ap.getByRole("button", { name: /add material/i }).click();
+  await ap.getByRole("button", { name: /paste text/i }).click();
+  await ap.getByLabel("Title").fill("Mitosis notes");
+  await ap.getByPlaceholder("Paste your notes here").fill("Mitosis is how one cell divides into two identical cells. ".repeat(20));
+  await ap.getByRole("dialog").getByRole("button", { name: /^add/i }).last().click();
+  await ap.getByRole("link", { name: "Mitosis notes" }).waitFor();
+  await ap.getByText("Draft", { exact: true }).waitFor();
+  await shot(ap, "65-portal-course-draft", 800);
+  // The phone student from earlier joins with the code: the draft is hidden.
+  const code = (await json(admin.request, "GET", `/api/institution/courses/${courseId}`)).joinCode;
+  await json(phone.request, "POST", "/api/spaces/join", { code });
+  await sp.goto(`${BASE}/app/spaces/${courseId}`);
+  await sp.getByRole("heading", { name: /cell biology/i }).first().waitFor();
+  if (await sp.getByText("Mitosis notes").count()) problems.push("[courses] student saw a draft");
+  await shot(sp, "66-student-sees-no-draft", 800);
+  await ap.reload();
+  await ap.getByRole("button", { name: "Students (1)" }).click();
+  await shot(ap, "67-portal-course-students", 800);
+  await ap.getByRole("button", { name: /groups/i }).click();
+  await ap.getByLabel("Group name").fill("Lab group A");
+  await ap.getByRole("button", { name: /add group/i }).click();
+  await ap.getByRole("button", { name: /choose students/i }).click();
+  await ap.getByRole("dialog").getByRole("checkbox").first().check();
+  await ap.getByRole("button", { name: /save \(1\)/i }).click();
+  await shot(ap, "68-portal-course-groups", 600);
+  await ap.getByRole("button", { name: /materials/i }).click();
+  await ap.getByRole("button", { name: "Audience" }).click();
+  await ap.getByRole("dialog").getByRole("checkbox").first().check();
+  await ap.getByRole("button", { name: /publish to these/i }).click();
+  await ap.getByText("Lab group A", { exact: false }).first().waitFor();
+  await shot(ap, "69-portal-course-published", 800);
+  await sp.reload();
+  await sp.getByRole("link", { name: /mitosis notes/i }).first().waitFor();
+  await shot(sp, "70-student-sees-published", 800);
+  await ap.getByRole("button", { name: "Staff" }).click();
+  await shot(ap, "71-portal-course-staff", 600);
+});
+
 fs.writeFileSync(path.join(OUT, "problems.txt"), problems.join("\n") + "\n");
 console.log("\nPROBLEMS:\n" + (problems.join("\n") || "none"));
 await browser.close();

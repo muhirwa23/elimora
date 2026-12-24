@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { spaceAccess, recordActivity } from "@/lib/access";
+import { recordActivity, studySetAccess } from "@/lib/access";
 import { badRequest, notFound, readJson, route } from "@/lib/http";
 import { gradeAttempt } from "@/lib/study/grading";
 import type { Question } from "@/lib/study/schemas";
@@ -13,10 +13,10 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/at
   const user = await requireUser();
   const { id } = await ctx.params;
   const { answers } = body.parse(await readJson(req));
-  const [set] = await db()<{ spaceId: string; kind: string; content: { questions?: Question[] } | null }[]>`
-    select space_id, kind, content from study_sets where id = ${id}`;
+  const [set] = await db()<{ spaceId: string; documentId: string | null; kind: string; content: { questions?: Question[] } | null }[]>`
+    select space_id, document_id, kind, content from study_sets where id = ${id}`;
   if (!set) throw notFound();
-  const { space } = await spaceAccess(user, set.spaceId);
+  const { space } = await studySetAccess(user, set);
   if (set.kind !== "quiz" || !set.content?.questions) throw badRequest("This study set isn't a quiz.");
   const graded = await gradeAttempt(set.content.questions, answers as never, { institutionId: space.institutionId, userId: user.id, spaceId: set.spaceId });
   const sql = db();
