@@ -9,8 +9,10 @@ Anything a visitor adds lasts only as long as that instance.
 
 import os
 import pathlib
+import random
 import secrets
 import threading
+import uuid
 
 HERE = pathlib.Path(__file__).resolve().parent
 DATA = pathlib.Path(os.getenv("ELIMORA_DATA_DIR", "/tmp/elimora"))
@@ -131,8 +133,20 @@ def _seed() -> None:
 
 
 def ensure_demo() -> None:
-    with _seed_lock:
-        _seed()
+    """Seed with fixed ids, so every instance holds the same users and classes.
+
+    Vercel can run several instances at once, each with its own /tmp database.
+    With the same ids everywhere, a sign-in made on one instance still works
+    on another (the token names a user id, signed with the shared SECRET_KEY).
+    """
+    rng = random.Random("elimora-demo-v1")
+    real_uuid4 = uuid.uuid4
+    uuid.uuid4 = lambda: uuid.UUID(int=rng.getrandbits(128), version=4)
+    try:
+        with _seed_lock:
+            _seed()
+    finally:
+        uuid.uuid4 = real_uuid4
 
 
 @app.get("/", include_in_schema=False)

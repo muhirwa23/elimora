@@ -22,7 +22,8 @@ environment variable `SECRET_KEY` (a long random value, set in Vercel only).
 - **Data does not last.** Vercel functions have a temporary disk. Each new
   instance starts from the seeded demo; uploads and answers last only as long as
   that instance (usually minutes to hours). If two instances run at once, a sign-in
-  from one can fail on the other; sign in again. A pilot needs a real database
+  from one still works on the other because the demo is seeded with fixed ids,
+  but what a visitor adds on one instance is not on the other. A pilot needs a real database
   (Postgres) and file storage (Vercel Blob or S3) instead of `/tmp`.
 - **Upload size:** Vercel limits a request body to 4.5 MB, so larger PDFs fail here.
 - **No AI model** is connected unless `ELIMORA_LLM_*` variables are set in Vercel;
