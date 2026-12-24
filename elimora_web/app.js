@@ -7,7 +7,8 @@ const modal = document.getElementById('modal');
 const API = '/api/v1';
 const MAX_UPLOAD_MB = 4; // the host refuses request bodies over 4.5 MB
 let me = null;
-let config = { self_serve: false, persistent: true };
+// Defaults match the hosted setup so the first paint is right before /config answers.
+let config = { self_serve: true, persistent: true };
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 const h = (tag, attrs = {}, ...kids) => {
@@ -70,7 +71,7 @@ function setNav() {
     nav.replaceChildren(
       h('a', { class: 'navlink opt', href: '#/how' }, 'How it works'),
       h('a', { class: 'navlink', href: '#/signin' }, 'Sign in'),
-      config.self_serve ? h('a', { class: 'btn small', href: '#/signup' }, 'Get started') : null);
+      ...(config.self_serve ? [h('a', { class: 'btn small', href: '#/signup' }, 'Get started')] : []));
   }
 }
 
