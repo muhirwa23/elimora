@@ -60,7 +60,8 @@ export async function currentUser(): Promise<Viewer | null> {
     from memberships m join institutions i on i.id = m.institution_id
     where m.user_id = ${u.id} order by m.created_at`;
   const s = session.session as unknown as { id: string; activeOrganizationId?: string | null };
-  const { banned: _b, ...rest } = u as unknown as Viewer & { banned: boolean };
+  const rest = { ...(u as unknown as Viewer & { banned?: boolean }) };
+  delete rest.banned;
   return { ...rest, sessionId: s.id, activeInstitutionId: s.activeOrganizationId ?? null, memberships };
 }
 

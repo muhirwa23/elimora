@@ -6,7 +6,7 @@ afterAll(() => sql.end());
 type Inst = Awaited<ReturnType<typeof newInstitution>>;
 let A: Inst;
 let course: string, otherCourse: string;
-let s1: Client, s2: Client, s3: Client;
+let s1: Client, s3: Client;
 let teacher: Awaited<ReturnType<typeof addPerson>>;
 let s1Id: string, s3Id: string;
 
@@ -26,7 +26,7 @@ beforeAll(async () => {
   const code = (await A.owner.get(`/api/spaces/${course}`)).body.space.joinCode;
   const code2 = (await A.owner.get(`/api/spaces/${otherCourse}`)).body.space.joinCode;
   s1 = await joinWith(code, "Alice Active");
-  s2 = await joinWith(code, "Bob Suspended");
+  await joinWith(code, "Bob Suspended");
   s3 = await joinWith(code2, "=SUM(A1) Carol");
   s1Id = await uidOf(s1);
   s3Id = await uidOf(s3);

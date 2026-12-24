@@ -1,7 +1,7 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import { mutate as globalMutate } from "swr";
-import { Check, Copy, Cpu, Plus, Trash2 } from "lucide-react";
+import { Check, Cpu, Plus, Trash2 } from "lucide-react";
 import { api, useApi } from "@/lib/client/api";
 import { Button, Card, cn, ErrorNote, Input, Label, Modal, Segmented, Spinner } from "@/components/ui";
 

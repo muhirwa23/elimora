@@ -14,8 +14,26 @@ export const notFound = (msg = "Not found.") => new HttpError(404, msg, "not_fou
 type Handler<C> = (req: Request, ctx: C) => Promise<Response>;
 
 /** Wrap a route handler so thrown HttpErrors and validation errors become JSON responses. */
+/**
+ * Cross-site request check for state-changing calls: a browser always sends Origin on a cross-site POST/PATCH/DELETE,
+ * so a request whose Origin is another site is refused. (Session cookies are SameSite=Lax as well; this is the second lock.)
+ * Requests without Origin (server-to-server, scripts) pass, since they carry no victim's cookies.
+ */
+function crossSite(req: Request): boolean {
+  if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return false;
+  const origin = req.headers.get("origin");
+  if (!origin || origin === "null") return origin === "null";
+  try {
+    const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+    return new URL(origin).host !== host;
+  } catch {
+    return true;
+  }
+}
+
 export function route<C>(handler: Handler<C>): Handler<C> {
   return async (req, ctx) => {
+    if (crossSite(req)) return Response.json({ error: "Cross-site requests aren't allowed.", code: "cross_site" }, { status: 403 });
     try {
       return await handler(req, ctx);
     } catch (err) {

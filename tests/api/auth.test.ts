@@ -30,8 +30,14 @@ describe("individual registration and sign-in", () => {
     const c = new Client();
     const e = await registerVerified(c, { mode: "personal" });
     const dup = await new Client().post("/api/register", { mode: "personal", name: "Someone Else", email: e.toUpperCase(), password: "another pass 1" });
-    expect(dup.status).toBe(400);
-    expect(dup.body.error).toMatch(/already exists/);
+    // Same answer as a new account, so the form doesn't reveal who is registered; the owner gets a note instead.
+    expect(dup.status).toBe(200);
+    expect(dup.body).toMatchObject({ ok: true, verifyEmail: true });
+    expect(await lastMail(e, "notice")).toMatch(/already have one/);
+    const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from users where lower(email) = ${e.toLowerCase()}`;
+    expect(n).toBe(1);
+    // The existing password still works and the duplicate's doesn't.
+    expect((await new Client().post("/api/auth/sign-in/email", { email: e, password: "another pass 1" })).status).toBe(401);
     expect((await new Client().post("/api/register", { mode: "personal", name: "Ab Cd", email: email("x"), password: "short" })).status).toBe(400);
     expect((await new Client().post("/api/register", { mode: "personal", name: "Ab Cd", email: "not-an-email", password: "long enough 1" })).status).toBe(400);
   });

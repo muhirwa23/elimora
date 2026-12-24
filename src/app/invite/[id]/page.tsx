@@ -24,7 +24,6 @@ export default function InvitePage() {
 
   if (error) return <AuthCard title="Invitation not found"><p>This invitation doesn&apos;t exist. Ask the person who invited you to send it again.</p></AuthCard>;
   if (!data) return <AuthCard title="Opening your invitation"><Spinner /></AuthCard>;
-  const staff = data.role !== "student";
   const needYear = data.role === "student" && data.institutionKind === "school";
 
   if (data.status !== "pending") {

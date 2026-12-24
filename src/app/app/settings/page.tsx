@@ -1,8 +1,8 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { mutate as globalMutate } from "swr";
-import { Check, Copy, Cpu, KeyRound, Plus, ShieldCheck, Trash2, UserRound, Users } from "lucide-react";
-import { api, useApi, useMe, type Me } from "@/lib/client/api";
+import { Check, KeyRound, ShieldCheck, UserRound } from "lucide-react";
+import { api, useMe, type Me } from "@/lib/client/api";
 import { Badge, Button, Card, cn, ErrorNote, Input, Label, Spinner } from "@/components/ui";
 import { CardHead } from "@/components/settings-cards";
 import Link from "next/link";

@@ -7,6 +7,8 @@ import { clientIp, rateLimit } from "@/lib/ratelimit";
 import { checkCode, createInstitution, normaliseCode } from "@/lib/tenancy";
 import { audit } from "@/lib/access";
 import { nameProblem } from "@/lib/names";
+import { appUrl, sendMail } from "@/lib/mail";
+import { hashPassword } from "@/lib/crypto";
 
 const common = {
   name: z.string().trim().min(2).max(80).refine((n) => !nameProblem(n), "Names can't contain web addresses or special characters."),
@@ -54,7 +56,19 @@ export const POST = route(async (req) => {
     if (code.institutionKind === "school" && !input.birthYear) throw badRequest("Please add your year of birth to join a school.");
   }
   const [taken] = await sql`select 1 from users where lower(email) = ${input.email}`;
-  if (taken) throw badRequest("An account with this email already exists. Sign in instead, or reset your password.");
+  if (taken) {
+    // Same answer as a new sign-up, so the form can't be used to find out who has an account (many learners are minors).
+    // The owner of the address gets a note instead, at most a few times an hour. The password is still hashed so
+    // the reply takes about as long as a real sign-up.
+    hashPassword(input.password);
+    const allowed = await rateLimit(`signup-exists:${input.email}`, 3, 3600_000).then(() => true, () => false);
+    if (allowed) {
+      await sendMail(input.email, "You already have an Elimora account",
+        `Someone, perhaps you, tried to create an Elimora account with this email address. You already have one.\n\nSign in: ${appUrl("/login")}\nForgot your password? ${appUrl("/forgot-password")}\n\nIf it wasn't you, you can ignore this email. Your account hasn't changed.\n`,
+        "notice").catch(() => {});
+    }
+    return Response.json({ ok: true, verifyEmail: true, email: input.email });
+  }
 
   let userId: string;
   try {

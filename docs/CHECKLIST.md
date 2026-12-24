@@ -71,10 +71,10 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [x] Accessible forms — course form labels fixed; the walk-through now checks every screen (82) for unlabelled fields, nameless buttons/links, images without alt text and sideways scrolling: none found (checker itself verified against a planted unlabelled field and button)
 
 ## Step 8 — Testing and release readiness
-- [ ] Playwright UAT: 10 flows from spec §6
-- [ ] Edge cases: invalid inputs, duplicates, expired codes, licence limits, API failures
-- [ ] Security and permission review; critical/high fixed
-- [ ] Release report
+- [x] Playwright UAT: 10 flows from spec §6 — `tests/e2e/uat.mjs`, all through the real screens: 11/11 pass (found and fixed: team-access script crashed; console's licence default for answering a request)
+- [x] Edge cases: invalid inputs, duplicates, expired codes, licence limits, API failures — UAT flow 11 plus API tests
+- [x] Security and permission review; critical/high fixed — `docs/SECURITY-REVIEW.md`: dependency advisories 8 → 0, DNS-rebinding guard on link import, no account enumeration at sign-up, cross-site request block, protective headers; residual risks listed
+- [x] Release report — `docs/RELEASE-REPORT.md`
 
 ## Blocked / open
 - Real AI model never tested (needs Muhirwa's key) — not blocking.
