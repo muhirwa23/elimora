@@ -2,6 +2,7 @@
 FROM node:22-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY scripts/copy-pdf-worker.cjs ./scripts/
 RUN npm ci --legacy-peer-deps --no-audit --no-fund
 
 FROM deps AS build
