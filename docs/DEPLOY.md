@@ -9,6 +9,13 @@ Everything runs in Docker on one server: the database (Postgres with pgvector), 
 ## 2. Give access with an SSH key (no passwords)
 On the server provider's panel, add your SSH **public** key when creating the server. To let someone help you deploy, add their public key to `/home/<user>/.ssh/authorized_keys` and remove it afterwards. Never share a password or private key in chat.
 
+## Quick setup (one command)
+After DNS points at the server, connect with SSH and run:
+```bash
+curl -fsSL https://raw.githubusercontent.com/muhirwa23/elimora/elimora-app/deploy/install.sh | bash -s -- learn.example.rw
+```
+(replace `learn.example.rw` with your domain). It installs Docker, opens ports 22/80/443, generates the passwords into `.env` and starts everything. The steps below do the same by hand.
+
 ## 3. Install Docker (once)
 ```bash
 sudo apt update && sudo apt -y upgrade
