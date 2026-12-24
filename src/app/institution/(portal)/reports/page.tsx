@@ -39,7 +39,7 @@ export default function ReportsPage() {
           </>
         }
       />
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Stat label="Students with access" value={data.status.active} note={data.status.suspended + data.status.deactivated ? `${data.status.suspended} suspended · ${data.status.deactivated} closed` : "None suspended or closed"} />
         <Stat label="Joined in the last 12 weeks" value={joined12} note={`${data.weekly.reduce((a, w) => a + w.byCode, 0)} with a code · ${data.weekly.reduce((a, w) => a + w.byInvitation, 0)} by invitation`} />
         <Stat label="Average completion" value={pct(weighted("completion"))} note="Share of published material students have opened" />

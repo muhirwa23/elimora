@@ -38,7 +38,27 @@ function watch(page, label) {
 async function shot(page, name, wait = 800) {
   await page.waitForTimeout(wait);
   await page.screenshot({ path: path.join(OUT, `${name}.png`) });
+  await a11y(page, name);
   log("shot", name);
+}
+/** Basic accessibility checks on what is on screen: every field and button has a name, images have alt text, no horizontal scroll. */
+async function a11y(page, name) {
+  const issues = await page.evaluate(() => {
+    const out = [];
+    const visible = (el) => { const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none"; };
+    const named = (el) => !!(el.getAttribute("aria-label") || el.getAttribute("aria-labelledby") || el.getAttribute("title")
+      || (el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`)) || el.closest("label"));
+    for (const el of document.querySelectorAll("input:not([type=hidden]), select, textarea")) {
+      if (visible(el) && !named(el) && el.type !== "file") out.push(`unlabelled ${el.tagName.toLowerCase()}${el.placeholder ? ` "${el.placeholder}"` : ""}`);
+    }
+    for (const el of document.querySelectorAll("button, a[href], [role=button]")) {
+      if (visible(el) && !(el.textContent || "").trim() && !el.getAttribute("aria-label") && !el.getAttribute("title") && !el.querySelector("img[alt]:not([alt=''])")) out.push(`nameless ${el.tagName.toLowerCase()} ${el.className.toString().slice(0, 40)}`);
+    }
+    for (const el of document.querySelectorAll("img")) if (visible(el) && !el.hasAttribute("alt")) out.push(`img without alt ${el.src.slice(-40)}`);
+    if (document.documentElement.scrollWidth > window.innerWidth + 2) out.push(`page scrolls sideways (${document.documentElement.scrollWidth}px > ${window.innerWidth}px)`);
+    return [...new Set(out)];
+  });
+  for (const i of issues) problems.push(`[a11y ${name}] ${i}`);
 }
 async function step(name, fn) {
   try {
@@ -364,7 +384,7 @@ await step("courses: create, add a draft, publish to a group, enrol", async () =
   await ap.getByPlaceholder("Paste your notes here").fill("Mitosis is how one cell divides into two identical cells. ".repeat(20));
   await ap.getByRole("dialog").getByRole("button", { name: /^add/i }).last().click();
   await ap.getByRole("link", { name: "Mitosis notes" }).waitFor();
-  await ap.getByText("Draft", { exact: true }).waitFor();
+  await ap.locator("table").getByText("Draft", { exact: true }).waitFor();
   await shot(ap, "65-portal-course-draft", 800);
   // The phone student from earlier joins with the code: the draft is hidden.
   const code = (await json(admin.request, "GET", `/api/institution/courses/${courseId}`)).joinCode;
@@ -387,7 +407,7 @@ await step("courses: create, add a draft, publish to a group, enrol", async () =
   await ap.getByRole("button", { name: "Audience" }).click();
   await ap.getByRole("dialog").getByRole("checkbox").first().check();
   await ap.getByRole("button", { name: /publish to these/i }).click();
-  await ap.getByText("Lab group A", { exact: false }).first().waitFor();
+  await ap.locator("table").getByText("Lab group A", { exact: false }).first().waitFor();
   await shot(ap, "69-portal-course-published", 800);
   await sp.reload();
   await sp.getByRole("link", { name: /mitosis notes/i }).first().waitFor();
@@ -440,6 +460,24 @@ await step("licence, reports and the Elimora team console", async () => {
   await sp.goto(BASE + "/platform");
   await sp.getByText(/for the elimora team/i).waitFor();
   await team.close();
+});
+
+await step("portal pages on a phone", async () => {
+  const pc = await browser.newContext({ ...devices["Pixel 7"], storageState: await admin.storageState() });
+  pc.setDefaultTimeout(10000);
+  const pp = await pc.newPage();
+  watch(pp, "portal-phone-2");
+  for (const [url, name, text] of [["/institution/courses", "80-phone-courses", "Courses"], ["/institution/reports", "82-phone-reports", "Reports"], ["/institution/licence", "83-phone-licence", "Licence and places"], ["/institution/students", "84-phone-students", "Students"], ["/institution/codes", "85-phone-codes", "Enrollment codes"]]) {
+    await pp.goto(BASE + url);
+    await pp.getByRole("heading", { name: text, exact: true }).first().waitFor();
+    await shot(pp, name, 1000);
+    if (name === "80-phone-courses") {
+      await pp.getByRole("link", { name: "Cell Biology" }).first().click();
+      await pp.getByText("Course join code").waitFor();
+      await shot(pp, "81-phone-course", 1000);
+    }
+  }
+  await pc.close();
 });
 
 fs.writeFileSync(path.join(OUT, "problems.txt"), problems.join("\n") + "\n");

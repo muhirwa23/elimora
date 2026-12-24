@@ -109,11 +109,14 @@ function PasswordCard() {
   );
 }
 
-function PrivacyCard() {
+function PrivacyCard({ institutions }: { institutions: string[] }) {
   const points = [
-    "Your data is stored on your school's Elimora server.",
-    "Student names are not sent to the AI model, only the question and the class notes it needs.",
-    "Parents' consent is recorded for students under 16 before they use the AI tutor.",
+    "Your own library is private: nobody at an institution can open it.",
+    institutions.length
+      ? `Staff at ${institutions.join(" and ")} see your progress in their courses, never your personal library.`
+      : "You don't belong to an institution, so no school or university sees your activity.",
+    "Your name and email are never sent to the AI model, only your question and the passages of material it needs.",
+    "For students under 16, a parent or guardian's consent is recorded before the AI tutor opens.",
   ];
   return (
     <Card className="p-5 sm:p-6">
@@ -155,7 +158,7 @@ export default function SettingsPage() {
       )}
       <AccountCard me={me} />
       <PasswordCard />
-      <PrivacyCard />
+      <PrivacyCard institutions={me.memberships.filter((m) => m.status === "active" && m.role === "student").map((m) => m.institutionName)} />
     </div>
   );
 }

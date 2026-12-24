@@ -6,7 +6,7 @@ export function Stat({ label, value, note, tone, href }: { label: string; value:
   const body = (
     <>
       <div className="text-[13px] font-semibold text-muted">{label}</div>
-      <div className="mt-1 font-display text-[30px] font-extrabold leading-none tracking-tight">{value}</div>
+      <div className="mt-1 font-display text-[24px] sm:text-[30px] font-extrabold leading-none tracking-tight">{value}</div>
       {note && <div className={cn("mt-2 text-[12px]", tone === "warn" ? "text-[#9a5a1d]" : tone === "good" ? "text-moss" : "text-muted")}>{note}</div>}
     </>
   );

@@ -127,7 +127,7 @@ function Materials({ data, onChange }: { data: Detail; onChange: () => void }) {
   return (
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center gap-3 border-b border-line p-3">
-        <p className="flex-1 text-[13px] text-muted">
+        <p className="min-w-0 basis-full text-[13px] text-muted sm:flex-1 sm:basis-0">
           {manage ? "New material starts as a draft unless you publish it straight away. Students see only published material meant for them."
             : "Material you add stays a draft until a teacher of this course publishes it."}
         </p>
@@ -143,7 +143,31 @@ function Materials({ data, onChange }: { data: Detail; onChange: () => void }) {
       {data.materials.length === 0 ? (
         <div className="p-6"><EmptyState icon={<FilePlus2 className="size-6" />} title="No material yet">Upload PDFs, slides, Word files, links or pasted text.</EmptyState></div>
       ) : (
-        <div className="overflow-x-auto">
+        <>
+        <ul className="divide-y divide-line sm:hidden">
+          {data.materials.map((m) => (
+            <li key={m.id} className="space-y-2 px-4 py-3">
+              <div>
+                <Link href={`/app/docs/${m.id}`} className="font-semibold hover:underline">{m.title}</Link>
+                <div className="text-[12px] text-muted">{PURPOSE[m.purpose] ?? m.purpose} · {fmtDate(m.createdAt)}{m.status === "failed" ? " · couldn't be read" : m.status !== "ready" ? " · reading…" : ""}</div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[13px]">
+                {m.visibility === "draft" ? <Badge tone="amber">Draft</Badge> : <><Badge tone="mint">Published</Badge>{m.audienceGroupIds.length ? m.audienceGroupIds.map(groupName).join(", ") : "Whole course"}</>}
+                {manage && m.visibility === "published" && <span className="text-muted">· opened by {m.viewers} of {reach(m)}</span>}
+              </div>
+              {manage && (
+                <div className="flex flex-wrap gap-1.5">
+                  {m.visibility === "draft"
+                    ? <Button size="sm" loading={busy === m.id} onClick={() => act(m, { visibility: "published" })}>Publish</Button>
+                    : <Button size="sm" variant="outline" loading={busy === m.id} onClick={() => act(m, { visibility: "draft" })}>Unpublish</Button>}
+                  {data.groups.length > 0 && <Button size="sm" variant="outline" onClick={() => setAudienceFor(m)}>Audience</Button>}
+                  <Button size="sm" variant="ghost" className="text-coral" onClick={() => act(m, null)} aria-label={`Delete ${m.title}`}>Delete</Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+        <div className="hidden overflow-x-auto sm:block">
           <table className="w-full min-w-[720px] text-left text-[14px]">
             <thead className="bg-cream/60 text-[12px] uppercase tracking-wide text-muted">
               <tr>
@@ -189,6 +213,7 @@ function Materials({ data, onChange }: { data: Detail; onChange: () => void }) {
             </tbody>
           </table>
         </div>
+        </>
       )}
       <AddMaterial open={adding} onClose={() => setAdding(false)} spaceId={data.course.id} draft={!manage || !publishNow}
         onAdded={() => { setAdding(false); onChange(); }} />
@@ -274,7 +299,7 @@ function Students({ data, onChange }: { data: Detail; onChange: () => void }) {
   return (
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center gap-3 border-b border-line p-3">
-        <p className="flex-1 text-[13px] text-muted">Students join with the course code, or you can enrol students already at your institution.</p>
+        <p className="min-w-0 basis-full text-[13px] text-muted sm:flex-1 sm:basis-0">Students join with the course code, or you can enrol students already at your institution.</p>
         <Button icon={<UserPlus className="size-4" />} onClick={() => setEnrolling(true)}>Enrol students</Button>
       </div>
       {data.students.length === 0 ? (

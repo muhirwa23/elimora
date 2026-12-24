@@ -130,6 +130,9 @@ export default function TeachPage() {
         <div className="min-w-0">
           <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-muted">Class dashboard</p>
           <h1 className="mt-1 truncate text-[26px] font-extrabold leading-tight sm:text-[30px]">{space.name}</h1>
+          <Link href={`/institution/courses/${space.id}`} className="mt-1 inline-block text-[13px] font-semibold text-moss hover:underline">
+            Groups, publishing and staff are in the institution portal
+          </Link>
         </div>
         {space.joinCode && (
           <div className="flex items-center gap-2 self-start rounded-2xl border border-line bg-paper py-1.5 pl-4 pr-1.5 sm:self-auto">

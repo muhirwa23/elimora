@@ -65,8 +65,10 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - Tests: `tests/api/licence.test.ts` (7). API 59/59, unit 75/75, smoke and AI smoke pass, browser walk-through steps 72–77 with no problems.
 
 ## Step 7 — UI/UX refinement
-- [ ] No placeholders; empty/loading/error states everywhere
-- [ ] Responsive (phone, tablet, desktop) and accessible forms
+- [x] No placeholders — "coming soon" text removed; learner privacy card now states what is true for that learner (personal library private, which institutions see course progress, names never sent to the AI)
+- [x] Empty/loading/error states — every page with data handles loading and errors (checked by script); empty states on courses, materials, students, groups, licences, requests
+- [x] Responsive — phone layouts for portal courses (materials as a card list), reports and licence (two-column stat grid); phone screenshots 80–85 added to the walk-through
+- [x] Accessible forms — course form labels fixed; the walk-through now checks every screen (82) for unlabelled fields, nameless buttons/links, images without alt text and sideways scrolling: none found (checker itself verified against a planted unlabelled field and button)
 
 ## Step 8 — Testing and release readiness
 - [ ] Playwright UAT: 10 flows from spec §6

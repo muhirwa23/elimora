@@ -30,8 +30,8 @@ export default function LicencePage() {
     <div className="animate-fade-in">
       <PageHeader title="Licence and places" description="How many students your licence covers, how many places are in use, and how students are joining." />
       <StateBanner data={data} />
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Card className="p-5 sm:col-span-2">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <Card className="col-span-2 p-5">
           <div className="text-[13px] font-semibold text-muted">Student places in use</div>
           <div className="mt-1 font-display text-[34px] font-extrabold leading-none">{seats.used}<span className="text-[18px] text-muted"> / {seats.seats}</span></div>
           <Meter className="mt-3" value={seats.used} max={Math.max(seats.seats, 1)} />
