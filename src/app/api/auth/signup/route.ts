@@ -4,6 +4,7 @@ import { createSession } from "@/lib/auth";
 import { hashPassword, joinCode } from "@/lib/crypto";
 import { badRequest, readJson, route } from "@/lib/http";
 import { audit } from "@/lib/access";
+import { clientIp, rateLimit } from "@/lib/ratelimit";
 
 const common = {
   name: z.string().trim().min(2).max(80),
@@ -23,6 +24,7 @@ const body = z.discriminatedUnion("mode", [
 ]);
 
 export const POST = route(async (req) => {
+  rateLimit(`signup:ip:${clientIp(req)}`, 20, 60 * 60_000);
   const input = body.parse(await readJson(req));
   const sql = db();
   const [taken] = await sql`select 1 from users where lower(email) = ${input.email}`;
