@@ -22,5 +22,6 @@ export const GET = route(async () => {
       and (sp.owner_id = ${user.id} or m.user_id is not null)
       and not exists (select 1 from card_reviews r where r.user_id = ${user.id} and r.set_id = s.id and r.card_no = gs.n)
     order by s.created_at, gs.n limit ${Math.max(0, 20 - due.length)}`;
-  return Response.json({ due, fresh });
+  const [next] = await sql`select min(due_at) as next_due_at from card_reviews where user_id = ${user.id} and due_at > now()`;
+  return Response.json({ due, fresh, nextDueAt: next?.nextDueAt ?? null });
 });

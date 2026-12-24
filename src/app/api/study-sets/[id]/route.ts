@@ -41,7 +41,20 @@ export const PATCH = route(async (req, ctx: RouteContext<"/api/study-sets/[id]">
   const sql = db();
   if (input.content !== undefined) {
     const content = schemaFor[set.kind].parse(input.content);
-    await sql`update study_sets set content = ${sql.json(content as never)}, updated_at = now() where id = ${id}`;
+    await sql.begin(async (tx) => {
+      await tx`update study_sets set content = ${tx.json(content as never)}, updated_at = now() where id = ${id}`;
+      if (set.kind === "flashcards") {
+        // Review history is stored by card position: carry it over to wherever each card now sits.
+        const before = ((set.content as { cards?: { front: string }[] } | null)?.cards ?? []).map((c) => c.front.trim());
+        const after = (content as { cards: { front: string }[] }).cards.map((c) => c.front.trim());
+        const map = before.map((front, i) => [i, after.indexOf(front)] as const);
+        await tx`update card_reviews set card_no = -1 - card_no where set_id = ${id}`;
+        for (const [oldNo, newNo] of map) {
+          if (newNo >= 0) await tx`update card_reviews set card_no = ${newNo} where set_id = ${id} and card_no = ${-1 - oldNo}`;
+        }
+        await tx`delete from card_reviews where set_id = ${id} and card_no < 0`;
+      }
+    });
   }
   if (input.title) await sql`update study_sets set title = ${input.title} where id = ${id}`;
   if (input.approved !== undefined) {
