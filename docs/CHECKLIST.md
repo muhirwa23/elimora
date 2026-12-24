@@ -25,10 +25,16 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - Known gaps carried forward: institution login page and portal (Step 4); learner sign-up still offers "my institution" until Step 4 moves it; settings screen is a stop-gap for people management.
 
 ## Step 3 — Individual learner
-- [ ] Registration: self-funded, org code, sponsored code
-- [ ] Verify email, sign in, reset password pages
-- [ ] Onboarding
-- [ ] Join an institution later with a code; learner home across institutions
+- [x] Registration paths: on my own (self-funded, free plan), school/university code, sponsored programme code (purpose checked)
+- [x] Code preview before sign-up (`/api/codes/[code]`, rate-limited); code redeemed only after email confirmation
+- [x] One sign-up entry point (`/api/register`); Better Auth's raw sign-up endpoint closed; safe `next` after confirmation (invitations)
+- [x] Verify email, sign in, reset password, check-email and welcome pages; every new user gets "My library"
+- [x] Join an institution or course later (home "Join with a code", birth year asked for schools); home groups courses by institution; suspended/closed memberships explained
+- [x] Account page: name, password change (signs out other devices), institutions with role and how they joined
+- [x] Institution sign-up and login pages separated from the learner pages (portal itself: Step 4)
+- [x] Fixed: home hero card was invisible (class conflict); `cn` now merges Tailwind classes
+- [x] Tests: 7 new API tests (38 total), smoke, browser walk-through incl. code sign-up on a phone and join-later: no problems
+- Open: payment for self-funded learners not built (needs a provider decision)
 
 ## Step 4 — Institution portal
 - [ ] Separate login and layout

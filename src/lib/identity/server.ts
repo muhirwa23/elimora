@@ -1,4 +1,5 @@
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { admin, organization } from "better-auth/plugins";
 import { adminAc, userAc } from "better-auth/plugins/admin/access";
@@ -32,6 +33,8 @@ function secret(): string {
 
 /** Endpoints Elimora does not expose: membership changes go through Elimora's own services, which apply seat, role and status rules. */
 const DISABLED = [
+  // Sign-up goes through /api/register, which validates the path (code, institution) and rate-limits.
+  "/sign-up/email",
   "/organization/create", "/organization/update", "/organization/delete", "/organization/check-slug",
   "/organization/invite-member", "/organization/accept-invitation", "/organization/reject-invitation",
   "/organization/cancel-invitation", "/organization/get-invitation", "/organization/list-invitations",
@@ -55,6 +58,20 @@ function build() {
     telemetry: { enabled: false },
     trustedOrigins: [appUrl(), ...(process.env.TRUSTED_ORIGINS?.split(",").map((s) => s.trim()).filter(Boolean) ?? [])],
     disabledPaths: DISABLED,
+    databaseHooks: {
+      user: {
+        update: {
+          before: async (data) => {
+            if (typeof data.name === "string") {
+              const name = data.name.trim();
+              if (name.length < 2 || name.length > 80) throw new APIError("BAD_REQUEST", { message: "Names are 2 to 80 characters." });
+              return { data: { ...data, name } };
+            }
+            return { data };
+          },
+        },
+      },
+    },
     advanced: {
       cookiePrefix: "elimora",
       database: { generateId: "uuid" },

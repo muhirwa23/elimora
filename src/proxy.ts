@@ -5,7 +5,7 @@ import { getSessionCookie } from "better-auth/cookies";
 export function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
   const login = path.startsWith("/institution") ? "/institution/login" : path.startsWith("/platform") ? "/platform/login" : "/login";
-  if (path === login) return NextResponse.next();
+  if (path === login || path === "/institution/signup") return NextResponse.next();
   if (!getSessionCookie(req, { cookiePrefix: "elimora" })) {
     const url = new URL(login, req.url);
     url.searchParams.set("next", path);

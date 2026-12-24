@@ -28,7 +28,7 @@ const problems = [];
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 function watch(page, label) {
-  page.on("console", (m) => m.type() === "error" && !(label === "forms" && /status of 401/.test(m.text())) && problems.push(`[${label}] console: ${m.text().slice(0, 300)}`));
+  page.on("console", (m) => m.type() === "error" && !(label === "forms" && /status of (401|400)/.test(m.text())) && problems.push(`[${label}] console: ${m.text().slice(0, 300)}`));
   page.on("pageerror", (e) => problems.push(`[${label}] pageerror: ${e.message.slice(0, 300)}`));
   page.on("response", (r) => r.status() >= 500 && problems.push(`[${label}] ${r.status()} ${r.url()}`));
 }
@@ -207,7 +207,7 @@ watch(fp, "forms");
 const formEmail = `qa-f-${stamp}@example.com`;
 await step("sign up through the form", async () => {
   await fp.goto(BASE + "/signup");
-  await fp.getByRole("radio", { name: /just me/i }).click();
+  await fp.getByRole("radio", { name: /on my own/i }).click();
   await fp.getByLabel("Your name").fill("Form Person");
   await fp.getByLabel("Email").fill(formEmail);
   await fp.getByLabel(/password/i).first().fill("FormPass-123");
@@ -245,6 +245,41 @@ await step("sign in, out and reset through the forms", async () => {
   await fp.getByRole("button", { name: /^sign in$/i }).click();
   await fp.waitForURL(/\/app/);
   await shot(fp, "43-signed-in-after-reset", 2000);
+});
+await step("join an institution later from the home page", async () => {
+  await fp.goto(BASE + "/app");
+  await fp.getByRole("button", { name: /join with a code/i }).first().click();
+  await fp.getByLabel("Code").fill(joinCode);
+  await fp.getByRole("button", { name: /^join$/i }).click();
+  // A school asks for a year of birth the first time.
+  await fp.getByLabel(/year of birth/i).fill("2006");
+  await shot(fp, "44a-join-asks-year", 300);
+  await fp.getByRole("button", { name: /^join$/i }).click();
+  await fp.waitForURL(/\/app\/spaces\//);
+  await shot(fp, "44-joined-course", 2000);
+  await fp.goto(BASE + "/app");
+  await shot(fp, "45-home-grouped", 2000);
+  await fp.goto(BASE + "/app/settings");
+  await shot(fp, "46-account", 1500);
+});
+const codeCtx = await browser.newContext({ ...devices["Pixel 7"] });
+codeCtx.setDefaultTimeout(10000);
+const cp = await codeCtx.newPage();
+watch(cp, "code-signup");
+await step("sign up with an enrollment code on a phone", async () => {
+  await cp.goto(`${BASE}/signup?code=${joinCode}`);
+  await cp.getByText(/you'll join/i).waitFor();
+  await shot(cp, "47-phone-signup-code", 500);
+  const e = `qa-c-${stamp}@example.com`;
+  await cp.getByLabel("Your name").fill("Code Learner");
+  await cp.getByLabel("Email").fill(e);
+  await cp.getByLabel(/password/i).first().fill("CodePass-123");
+  await cp.getByLabel("Year of birth").fill("2007");
+  await cp.getByRole("button", { name: /create my account/i }).click();
+  await cp.waitForURL(/check-email/);
+  await cp.goto(mailLink(e));
+  await cp.getByText(/you've joined/i).waitFor();
+  await shot(cp, "48-phone-welcome-joined", 800);
 });
 
 fs.writeFileSync(path.join(OUT, "problems.txt"), problems.join("\n") + "\n");

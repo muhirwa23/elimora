@@ -1,9 +1,11 @@
 "use client";
-import { clsx } from "clsx";
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
 import { Loader2, X } from "lucide-react";
 import { forwardRef, useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 
-export const cn = clsx;
+/** Joins class names; later Tailwind classes win over earlier ones (e.g. a Card given bg-ink). */
+export const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs));
 
 type ButtonVariant = "primary" | "lime" | "ghost" | "outline" | "danger" | "soft";
 

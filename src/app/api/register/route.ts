@@ -11,6 +11,8 @@ const common = {
   name: z.string().trim().min(2).max(80),
   email: z.string().trim().toLowerCase().email().max(160),
   password: z.string().min(8, "Use at least 8 characters").max(200),
+  /** Same-site page to open after the email is confirmed (e.g. an invitation). */
+  next: z.string().max(200).regex(/^\/(?![\/\\])[\w\-\/?=&.%]*$/, "Invalid next page").optional(),
 };
 const thisYear = new Date().getFullYear();
 
@@ -25,6 +27,8 @@ const body = z.discriminatedUnion("mode", [
   z.object({
     mode: z.literal("code"),
     code: z.string().trim().min(4).max(20),
+    /** What the learner said they were joining: a sponsored programme or a school/university. */
+    expect: z.enum(["institution", "sponsored"]).optional(),
     birthYear: z.coerce.number().int().min(1930).max(thisYear - 5).optional(),
     ...common,
   }),
@@ -40,6 +44,12 @@ export const POST = route(async (req) => {
   const sql = db();
   if (input.mode === "code") {
     const code = await checkCode(sql, input.code);
+    if (input.expect === "sponsored" && code.purpose !== "sponsored") {
+      throw badRequest(`This code is for ${code.institutionName}, not a sponsored programme. Choose "School or university code" instead.`);
+    }
+    if (input.expect === "institution" && code.purpose === "sponsored") {
+      throw badRequest(`This is a sponsored programme code from ${code.institutionName}. Choose "Sponsored programme" instead.`);
+    }
     if (code.institutionKind === "school" && !input.birthYear) throw badRequest("Please add your year of birth to join a school.");
   }
   const [taken] = await sql`select 1 from users where lower(email) = ${input.email}`;
@@ -48,7 +58,7 @@ export const POST = route(async (req) => {
   let userId: string;
   try {
     const res = await auth().api.signUpEmail({
-      body: { name: input.name, email: input.email, password: input.password, callbackURL: "/app/welcome" },
+      body: { name: input.name, email: input.email, password: input.password, callbackURL: input.next ?? "/app/welcome" },
       headers: req.headers,
     });
     userId = res.user.id;
@@ -59,6 +69,7 @@ export const POST = route(async (req) => {
 
   try {
     await sql.begin(async (tx) => {
+      await tx`insert into spaces (institution_id, kind, name, owner_id) values (null, 'personal', 'My library', ${userId})`;
       if (input.mode === "institution") {
         const institutionId = await createInstitution(tx, userId, { name: input.institutionName, kind: input.kind });
         await tx`insert into audit_log (institution_id, user_id, action, detail) values (${institutionId}, ${userId}, 'institution.create', '{}'::jsonb)`;

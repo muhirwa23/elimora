@@ -1,18 +1,20 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState, type ReactNode } from "react";
-import { Building2, Eye, EyeOff, KeyRound, UserRound } from "lucide-react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { Eye, EyeOff, HandHeart, KeyRound, UserRound } from "lucide-react";
 import { api } from "@/lib/client/api";
-import { Button, cn, ErrorNote, Input, Label, Logo, Segmented } from "@/components/ui";
+import { Button, cn, ErrorNote, Input, Label, Logo } from "@/components/ui";
 
-type Mode = "institution" | "join" | "personal";
+type Mode = "self" | "code" | "sponsored";
 
 const MODES: { value: Mode; title: string; text: string; icon: ReactNode }[] = [
-  { value: "institution", title: "My school or university", text: "Set up Elimora for your institution. You'll be its admin.", icon: <Building2 className="size-5" /> },
-  { value: "join", title: "Join with a code", text: "Got a code from a lecturer or your admin? Use it here.", icon: <KeyRound className="size-5" /> },
-  { value: "personal", title: "Just me", text: "Study on your own with your own books and notes.", icon: <UserRound className="size-5" /> },
+  { value: "self", title: "On my own", text: "Study from your own books and notes. Free while Elimora is in its first release.", icon: <UserRound className="size-5" /> },
+  { value: "code", title: "With my school or university", text: "Use the enrollment code your institution gave you.", icon: <KeyRound className="size-5" /> },
+  { value: "sponsored", title: "In a sponsored programme", text: "Your place is paid for by a sponsor. Use the code they sent you.", icon: <HandHeart className="size-5" /> },
 ];
+
+interface CodeInfo { institutionName: string; institutionKind: string; purpose: string; courseName: string | null; needsBirthYear: boolean }
 
 function BrandPanel() {
   return (
@@ -64,11 +66,10 @@ function PasswordField({ value, onChange }: { value: string; onChange: (v: strin
 function SignupForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const presetCode = (params.get("code") || "").toUpperCase().slice(0, 12);
-  const [mode, setMode] = useState<Mode>(presetCode ? "join" : "institution");
-  const [institutionName, setInstitutionName] = useState("");
-  const [kind, setKind] = useState<"university" | "school">("university");
+  const presetCode = (params.get("code") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16);
+  const [mode, setMode] = useState<Mode>(presetCode ? "code" : "self");
   const [code, setCode] = useState(presetCode);
+  const [info, setInfo] = useState<{ code: string; data: CodeInfo | null; error: string | null } | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -78,32 +79,47 @@ function SignupForm() {
 
   const thisYear = new Date().getFullYear();
   const age = birthYear.length === 4 ? thisYear - Number(birthYear) : null;
+  const usesCode = mode !== "self";
+  const codeInfo = info && info.code === code ? info : null;
+
+  // Look the code up as it is typed, so the learner sees which institution they are joining.
+  useEffect(() => {
+    if (!usesCode || code.length < 6) return;
+    const t = setTimeout(async () => {
+      try {
+        const data = await api<CodeInfo>(`/api/codes/${encodeURIComponent(code)}`);
+        setInfo({ code, data, error: null });
+      } catch (err) {
+        setInfo({ code, data: null, error: (err as Error).message });
+      }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [code, usesCode]);
 
   function validate(): string | null {
-    if (mode === "institution" && institutionName.trim().length < 2) return "Add the name of your school or university.";
-    if (mode === "join" && code.trim().length < 4) return "Enter the code you were given.";
+    if (usesCode && code.length < 4) return "Enter the code you were given.";
+    if (usesCode && codeInfo?.error) return codeInfo.error;
     if (name.trim().length < 2) return "Add your name.";
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return "Enter a valid email address.";
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return "Check your email address.";
     if (password.length < 8) return "Use at least 8 characters for your password.";
-    if (mode === "join" && birthYear && (!/^\d{4}$/.test(birthYear) || Number(birthYear) < 1930 || Number(birthYear) > thisYear)) return "Check your year of birth.";
+    if (usesCode && codeInfo?.data?.needsBirthYear && !birthYear) return "Add your year of birth. Schools need it to protect students under 16.";
+    if (birthYear && (!/^\d{4}$/.test(birthYear) || Number(birthYear) < 1930 || Number(birthYear) > thisYear - 5)) return "Check your year of birth.";
     return null;
   }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const problem = validate();
-    setError(problem);
-    if (problem) return;
-    const common = { name: name.trim(), email: email.trim(), password };
-    const body =
-      mode === "institution"
-        ? { mode, institutionName: institutionName.trim(), kind, ...common }
-        : mode === "join"
-          ? { mode, code: code.trim().toUpperCase(), ...(birthYear ? { birthYear: Number(birthYear) } : {}), ...common }
-          : { mode, ...common };
+    if (problem) return setError(problem);
+    setError(null);
     setBusy(true);
+    const common = { name: name.trim(), email: email.trim(), password };
+    const body = usesCode
+      ? { mode: "code", code, expect: mode === "sponsored" ? "sponsored" : "institution", ...(birthYear ? { birthYear: Number(birthYear) } : {}), ...common }
+      : { mode: "personal", ...common };
+    const next = params.get("next");
     try {
-      await api("/api/register", { body: { ...body, mode: body.mode === "join" ? "code" : body.mode } });
+      await api("/api/register", { body: { ...body, ...(next ? { next } : {}) } });
       router.push(`/check-email?email=${encodeURIComponent(email.trim())}`);
     } catch (err) {
       setError((err as Error).message);
@@ -114,7 +130,7 @@ function SignupForm() {
   return (
     <form onSubmit={submit} className="space-y-5" noValidate>
       <fieldset>
-        <legend className="mb-2 text-[13px] font-semibold text-ink-3">How will you use Elimora?</legend>
+        <legend className="mb-2 text-[13px] font-semibold text-ink-3">How are you joining?</legend>
         <div className="grid gap-2" role="radiogroup">
           {MODES.map((m) => (
             <button
@@ -122,17 +138,15 @@ function SignupForm() {
               type="button"
               role="radio"
               aria-checked={mode === m.value}
-              onClick={() => {
-                setMode(m.value);
-                setError(null);
-              }}
+              aria-label={m.title}
+              onClick={() => { setMode(m.value); setError(null); }}
               className={cn(
                 "flex items-start gap-3 rounded-2xl border p-3.5 text-left transition",
                 mode === m.value ? "border-ink bg-sage/60 ring-2 ring-ink/10" : "border-line bg-paper hover:border-ink/30",
               )}
             >
               <span className={cn("grid size-9 shrink-0 place-items-center rounded-xl", mode === m.value ? "bg-ink text-lime" : "bg-sage text-moss")}>{m.icon}</span>
-              <span className="min-w-0">
+              <span>
                 <span className="block text-[15px] font-bold">{m.title}</span>
                 <span className="block text-[13px] text-muted">{m.text}</span>
               </span>
@@ -141,41 +155,27 @@ function SignupForm() {
         </div>
       </fieldset>
 
-      {mode === "institution" && (
-        <div className="space-y-4">
-          <label className="block">
-            <Label>Name of your institution</Label>
-            <Input value={institutionName} onChange={(e) => setInstitutionName(e.target.value)} placeholder="e.g. Hillside Academy" maxLength={120} autoComplete="organization" />
-          </label>
-          <div>
-            <Label>It&apos;s a</Label>
-            <Segmented<"university" | "school">
-              value={kind}
-              onChange={setKind}
-              options={[
-                { value: "university", label: "University" },
-                { value: "school", label: "Secondary school" },
-              ]}
-            />
-          </div>
-        </div>
-      )}
-
-      {mode === "join" && (
+      {usesCode && (
         <div className="space-y-2">
           <label className="block">
-            <Label>Code</Label>
+            <Label>{mode === "sponsored" ? "Programme code" : "Enrollment code"}</Label>
             <Input
               value={code}
-              onChange={(e) => setCode(e.target.value.toUpperCase().replace(/\s/g, ""))}
-              placeholder="e.g. K7M2QX"
-              maxLength={12}
+              onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16))}
+              placeholder="e.g. K7M2QXPA"
               autoCapitalize="characters"
               autoComplete="off"
               className="font-display text-[17px] font-bold tracking-[0.18em]"
             />
           </label>
-          <p className="text-[12px] text-muted">Use the enrollment code from your school, university or sponsor. Staff accounts are created by invitation from the institution.</p>
+          {codeInfo?.data && (
+            <p className="rounded-xl bg-mint/40 px-3 py-2 text-[13px]" role="status">
+              You&apos;ll join <strong>{codeInfo.data.institutionName}</strong>
+              {codeInfo.data.courseName ? <> in <strong>{codeInfo.data.courseName}</strong></> : null}
+              {codeInfo.data.purpose === "sponsored" ? " as a sponsored learner." : "."} You&apos;ll be added after you confirm your email.
+            </p>
+          )}
+          {codeInfo?.error && <p className="rounded-xl bg-coral/10 px-3 py-2 text-[13px] text-coral" role="alert">{codeInfo.error}</p>}
         </div>
       )}
 
@@ -189,32 +189,24 @@ function SignupForm() {
       </label>
       <PasswordField value={password} onChange={setPassword} />
 
-      {mode === "join" && (
+      {usesCode && (codeInfo?.data?.needsBirthYear || birthYear) && (
         <div>
           <label className="block">
-            <Label hint="students only">Year of birth</Label>
-            <Input
-              inputMode="numeric"
-              pattern="[0-9]{4}"
-              placeholder={String(thisYear - 17)}
-              value={birthYear}
-              onChange={(e) => setBirthYear(e.target.value.replace(/\D/g, "").slice(0, 4))}
-              autoComplete="bday-year"
-            />
+            <Label>Year of birth</Label>
+            <Input inputMode="numeric" placeholder={String(thisYear - 17)} value={birthYear}
+              onChange={(e) => setBirthYear(e.target.value.replace(/\D/g, "").slice(0, 4))} autoComplete="bday-year" />
           </label>
           <p className={cn("mt-1.5 text-[12px]", age !== null && age < 16 ? "rounded-lg bg-amber/15 px-2.5 py-1.5 text-[#7a4a1d]" : "text-muted")}>
             {age !== null && age < 16
-              ? "You can join and read your class material now. Your school records a parent's or guardian's consent before the AI tutor opens for you."
+              ? "You can join and read your course material now. Your school records a parent's or guardian's consent before the AI tutor opens for you."
               : "Students under 16 need a parent's or guardian's consent, recorded by their school, before using the AI tutor."}
           </p>
         </div>
       )}
 
       <ErrorNote>{error}</ErrorNote>
-      <Button type="submit" size="lg" loading={busy} className="w-full">
-        {mode === "institution" ? "Create my institution" : mode === "join" ? "Join" : "Create my account"}
-      </Button>
-      <p className="text-center text-[12px] text-muted">We store your account on Elimora&apos;s servers and never share your name with the AI model.</p>
+      <Button type="submit" size="lg" loading={busy} className="w-full">Create my account</Button>
+      <p className="text-center text-[12px] text-muted">We&apos;ll email you a link to confirm your address. We never share your name with the AI model.</p>
     </form>
   );
 }
@@ -229,7 +221,7 @@ export default function SignupPage() {
           </Link>
         </div>
         <div className="mx-auto w-full max-w-md flex-1 py-8 sm:py-12">
-          <h1 className="text-[28px] font-extrabold">Create your account</h1>
+          <h1 className="text-[28px] font-extrabold">Create your learner account</h1>
           <p className="mb-6 mt-1 text-[15px] text-muted">
             Already have one?{" "}
             <Link href="/login" className="font-semibold text-moss underline-offset-4 hover:underline">
@@ -239,6 +231,10 @@ export default function SignupPage() {
           <Suspense fallback={<div className="h-96" />}>
             <SignupForm />
           </Suspense>
+          <p className="mt-6 rounded-2xl border border-line bg-cream/60 px-4 py-3 text-[13px] text-ink-3">
+            Setting up Elimora for a school, university or programme?{" "}
+            <Link href="/institution/signup" className="font-semibold text-moss underline-offset-4 hover:underline">Create an institution account</Link>
+          </p>
         </div>
       </main>
       <BrandPanel />

@@ -33,6 +33,8 @@ interface HomeSpace {
   level: string | null;
   kind: "class" | "personal";
   access: "manage" | "learn";
+  institutionId: string | null;
+  institutionName: string | null;
   documentCount: number;
   studentCount: number;
 }
@@ -150,46 +152,82 @@ function NewSpaceModal({ open, onClose, me }: { open: boolean; onClose: () => vo
 function JoinClassModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter();
   const [code, setCode] = useState("");
+  const [birthYear, setBirthYear] = useState("");
+  const [askYear, setAskYear] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [joined, setJoined] = useState<string | null>(null);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (code.trim().length < 4) return setError("Enter the code from your lecturer.");
+    if (code.trim().length < 4) return setError("Enter the code from your institution.");
+    if (askYear && !/^\d{4}$/.test(birthYear)) return setError("Add your year of birth.");
     setBusy(true);
     setError(null);
     try {
-      const { id } = await api<{ id: string }>("/api/spaces/join", { body: { code: code.trim() } });
-      await Promise.all([globalMutate("/api/spaces"), globalMutate("/api/home")]);
-      router.push(`/app/spaces/${id}`);
+      const r = await api<{ id: string | null; institutionName: string }>("/api/spaces/join", {
+        body: { code: code.trim(), ...(birthYear ? { birthYear: Number(birthYear) } : {}) },
+      });
+      await Promise.all([globalMutate("/api/spaces"), globalMutate("/api/home"), globalMutate("/api/me")]);
+      if (r.id) router.push(`/app/spaces/${r.id}`);
+      else {
+        setJoined(r.institutionName);
+        setBusy(false);
+      }
     } catch (err) {
-      setError((err as Error).message);
+      const msg = (err as Error).message;
+      if (/year of birth/i.test(msg)) setAskYear(true);
+      setError(msg);
       setBusy(false);
     }
   }
   return (
-    <Modal open={open} onClose={onClose} title="Join a class">
-      <form onSubmit={submit} className="space-y-4">
-        <p className="text-[14px] text-muted">Your lecturer shares a short code for each class.</p>
-        <label className="block">
-          <Label>Class code</Label>
-          <Input
-            value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase().replace(/\s/g, ""))}
-            maxLength={12}
-            placeholder="e.g. K7M2QX"
-            autoCapitalize="characters"
-            autoComplete="off"
-            className="font-display text-[17px] font-bold tracking-[0.18em]"
-            autoFocus
-          />
-        </label>
-        <ErrorNote>{error}</ErrorNote>
-        <Button type="submit" loading={busy} className="w-full">
-          Join class
-        </Button>
-      </form>
+    <Modal open={open} onClose={onClose} title="Join with a code">
+      {joined ? (
+        <div className="space-y-4">
+          <p className="rounded-xl bg-mint/40 px-3 py-2 text-[15px]" role="status">You&apos;ve joined <strong>{joined}</strong>. Its courses appear on your home page as soon as you&apos;re enrolled in them.</p>
+          <Button className="w-full" onClick={onClose}>Done</Button>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="space-y-4">
+          <p className="text-[14px] text-muted">Use the code from your school, university, lecturer or sponsor.</p>
+          <label className="block">
+            <Label>Code</Label>
+            <Input
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16))}
+              placeholder="e.g. K7M2QXPA"
+              autoCapitalize="characters"
+              autoComplete="off"
+              className="font-display text-[17px] font-bold tracking-[0.18em]"
+              autoFocus
+            />
+          </label>
+          {askYear && (
+            <label className="block">
+              <Label hint="schools need it to protect students under 16">Year of birth</Label>
+              <Input inputMode="numeric" value={birthYear} onChange={(e) => setBirthYear(e.target.value.replace(/\D/g, "").slice(0, 4))} />
+            </label>
+          )}
+          <ErrorNote>{error}</ErrorNote>
+          <Button type="submit" loading={busy} className="w-full">Join</Button>
+        </form>
+      )}
     </Modal>
   );
+}
+
+/** My library first, then one group per institution. */
+function groupSpaces(spaces: HomeSpace[]) {
+  const groups: { key: string; label: string | null; spaces: HomeSpace[] }[] = [];
+  const personal = spaces.filter((s) => s.kind === "personal");
+  if (personal.length) groups.push({ key: "personal", label: spaces.some((s) => s.kind === "class") ? "My library" : null, spaces: personal });
+  for (const s of spaces.filter((x) => x.kind === "class")) {
+    const key = s.institutionId ?? "none";
+    let g = groups.find((x) => x.key === key);
+    if (!g) groups.push((g = { key, label: s.institutionName, spaces: [] }));
+    g.spaces.push(s);
+  }
+  return groups;
 }
 
 function ActionTile({ icon, label, hint, onClick }: { icon: ReactNode; label: string; hint: string; onClick: () => void }) {
@@ -271,9 +309,9 @@ function HomeInner() {
     if (newFromUrl) router.replace("/app");
   };
 
-  const isStudent = me.user.role === "student";
-  const isPersonalAccount = me.institution.kind === "personal";
-  const isStaff = !isStudent && !isPersonalAccount;
+  const isStaff = me.hasStaffRole;
+  const isStudent = !isStaff;
+  const blocked = me.memberships.filter((m) => m.status !== "active");
   const firstName = me.user.name.trim().split(/\s+/)[0] || me.user.name;
   const classes = data.spaces.filter((s) => s.kind === "class");
   const managedClass = classes.find((s) => s.access === "manage");
@@ -329,7 +367,7 @@ function HomeInner() {
           <ActionTile icon={<UploadCloud className="size-5" />} label="Upload a file" hint="PDF, Word, PowerPoint" onClick={() => setAddTab("upload")} />
           <ActionTile icon={<Link2 className="size-5" />} label="Paste a link" hint="A web page or article" onClick={() => setAddTab("link")} />
           <ActionTile icon={<Type className="size-5" />} label="Paste text" hint="Notes from anywhere" onClick={() => setAddTab("text")} />
-          {isStudent && <ActionTile icon={<KeyRound className="size-5" />} label="Join a class" hint="Use your lecturer's code" onClick={() => setJoinOpen(true)} />}
+          {isStudent && <ActionTile icon={<KeyRound className="size-5" />} label="Join with a code" hint="From your school or sponsor" onClick={() => setJoinOpen(true)} />}
         </div>
       </Card>
 
@@ -388,20 +426,34 @@ function HomeInner() {
           title="Your spaces"
           action={
             <div className="flex gap-2">
-              {isStudent && (
-                <Button size="sm" variant="ghost" onClick={() => setJoinOpen(true)} icon={<KeyRound className="size-4" />}>
-                  <span className="hidden sm:inline">Join a class</span>
-                  <span className="sm:hidden">Join</span>
-                </Button>
-              )}
+              <Button size="sm" variant="ghost" onClick={() => setJoinOpen(true)} icon={<KeyRound className="size-4" />}>
+                <span className="hidden sm:inline">Join with a code</span>
+                <span className="sm:hidden">Join</span>
+              </Button>
               <Button size="sm" variant="outline" onClick={() => setSpaceModal(true)} icon={<Plus className="size-4" />}>
-                {isStaff ? "New class" : "New personal space"}
+                {me.can.createCourse ? "New course" : "New personal space"}
               </Button>
             </div>
           }
         >
+          {blocked.length > 0 && (
+            <div className="mb-3 space-y-2">
+              {blocked.map((m) => (
+                <p key={m.id} className="rounded-xl bg-amber/15 px-3 py-2 text-[13px] text-[#7a4a1d]" role="status">
+                  {m.status === "institution_suspended"
+                    ? `${m.institutionName}'s account is paused, so its courses are hidden for now.`
+                    : m.status === "suspended"
+                      ? `Your access at ${m.institutionName} is suspended. Contact the institution if you think this is a mistake.`
+                      : `Your account at ${m.institutionName} has been closed.`}
+                </p>
+              ))}
+            </div>
+          )}
+          {groupSpaces(data.spaces).map((g) => (
+          <div key={g.key} className="mb-4 last:mb-0">
+          {g.label && <h3 className="mb-2 text-[12px] font-bold uppercase tracking-wider text-muted">{g.label}</h3>}
           <div className="grid gap-3 sm:grid-cols-2">
-            {data.spaces.map((s) => (
+            {g.spaces.map((s) => (
               <Link
                 key={s.id}
                 href={`/app/spaces/${s.id}`}
@@ -431,11 +483,13 @@ function HomeInner() {
               </Link>
             ))}
           </div>
+          </div>
+          ))}
           {isStudent && classes.length === 0 && (
             <p className="mt-3 text-[13px] text-muted">
               Not in a class yet?{" "}
               <button type="button" onClick={() => setJoinOpen(true)} className="font-semibold text-moss underline-offset-4 hover:underline">
-                Join with your lecturer&apos;s code
+                Join with a code from your institution
               </button>
             </p>
           )}
