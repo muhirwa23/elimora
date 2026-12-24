@@ -28,3 +28,9 @@ entrypoint = "app:app"
 
 [tool.vercel.scripts]
 build = "python build.py"
+
+# Serve the mounted UI folders from Vercel's CDN and keep them out of the
+# function bundle (they are ~330 MB).
+[tool.vercel.fastapi.static]
+cdn = true
+exclude = true
