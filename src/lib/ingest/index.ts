@@ -69,6 +69,8 @@ export async function runIngest(documentId: string): Promise<void> {
       const batch = rows.slice(i, i + 200);
       await tx`insert into chunks ${tx(batch, "documentId", "spaceId", "pageNo", "paraNo", "heading", "text", "rects")}`;
     }
+    // rects arrive as JSON text; store them as real JSON arrays
+    await tx`update chunks set rects = (rects #>> '{}')::jsonb where document_id = ${documentId} and jsonb_typeof(rects) = 'string'`;
     const betterTitle = /\.(pdf|docx|pptx|txt)$/i.test(doc.title) && parsed.title ? parsed.title.slice(0, 160) : doc.title;
     await tx`update documents set status = 'ready', page_count = ${parsed.pages.length}, title = ${betterTitle} where id = ${documentId}`;
   });
