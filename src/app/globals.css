@@ -1,26 +1,246 @@
 @import "tailwindcss";
+@import "@fontsource-variable/manrope";
+@import "@fontsource-variable/dm-sans";
+@import "@fontsource/caveat/500.css";
+@import "@fontsource/caveat/700.css";
+@import "katex/dist/katex.min.css";
+
+/* Elimora design tokens: deep ink, fresh lime, soft sage on warm paper. */
+@theme {
+  --color-ink: #102b2b;
+  --color-ink-2: #1b3a39;
+  --color-ink-3: #254341;
+  --color-lime: #d5f07b;
+  --color-lime-2: #c4e35e;
+  --color-mint: #a5e2be;
+  --color-sage: #e5eddf;
+  --color-sage-2: #d6e2cd;
+  --color-cream: #f6f5ed;
+  --color-paper: #fffefa;
+  --color-muted: #687a74;
+  --color-line: #d8dfd5;
+  --color-moss: #4f784f;
+  --color-amber: #e7a76d;
+  --color-coral: #e06a4e;
+  --color-sky: #9cc9e6;
+  --font-sans: "DM Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Manrope Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-hand: "Caveat", "Comic Sans MS", cursive;
+  --radius-card: 14px;
+  --shadow-soft: 0 1px 2px rgb(16 43 43 / 0.06), 0 8px 24px rgb(16 43 43 / 0.06);
+  --shadow-lift: 0 12px 40px rgb(16 43 43 / 0.14);
+  --animate-fade-in: fade-in 0.25s ease-out both;
+  --animate-rise: rise 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  @keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
+}
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+html,
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+h1, h2, h3, h4 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-lime) 70%, transparent);
+}
+
+/* Focus that is visible but calm */
+:focus-visible {
+  outline: 2px solid var(--color-moss);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.scroll-thin { scrollbar-width: thin; scrollbar-color: var(--color-line) transparent; }
+
+/* Markdown answers */
+.prose-el { line-height: 1.65; font-size: 0.95rem; }
+.prose-el p { margin: 0 0 0.65em; }
+.prose-el ul, .prose-el ol { margin: 0 0 0.7em 1.2em; }
+.prose-el ul { list-style: disc; }
+.prose-el ol { list-style: decimal; }
+.prose-el li { margin: 0.2em 0; }
+.prose-el strong { font-weight: 650; }
+.prose-el h1, .prose-el h2, .prose-el h3 { font-weight: 700; margin: 0.8em 0 0.35em; font-size: 1.02rem; }
+.prose-el code { background: var(--color-sage); padding: 0.05em 0.35em; border-radius: 5px; font-size: 0.88em; }
+.prose-el pre { background: var(--color-ink); color: var(--color-cream); padding: 0.8em 1em; border-radius: 10px; overflow-x: auto; margin: 0 0 0.8em; }
+.prose-el pre code { background: none; padding: 0; }
+.prose-el blockquote { border-left: 3px solid var(--color-mint); padding-left: 0.8em; color: var(--color-ink-3); margin: 0 0 0.7em; }
+.prose-el table { border-collapse: collapse; margin: 0 0 0.8em; font-size: 0.9em; }
+.prose-el th, .prose-el td { border: 1px solid var(--color-line); padding: 0.3em 0.55em; }
+.prose-el th { background: var(--color-sage); }
+.prose-el .katex-display { overflow-x: auto; overflow-y: hidden; padding: 0.2em 0; }
+
+/* Paragraph flash when a citation jumps to it */
+@keyframes cite-flash {
+  0% { background: color-mix(in srgb, var(--color-lime) 85%, transparent); }
+  100% { background: color-mix(in srgb, var(--color-lime) 45%, transparent); }
+}
+.cite-highlight { animation: cite-flash 1.4s ease-out both; mix-blend-mode: multiply; border-radius: 3px; }
+
+/* Text layer from pdf.js (Apache-2.0) so students can select text on PDF pages */
+.textLayer {
+  color-scheme: only light;
+
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+     -moz-text-size-adjust: none;
+          text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+
+  &.highlighting {
+    touch-action: none;
+  }
+
+  :is(span, br) {
+    color: transparent;
+    position: absolute;
+    white-space: pre;
+    cursor: text;
+    transform-origin: 0% 0%;
+    -webkit-user-select: text;
+       -moz-user-select: text;
+            user-select: text;
+  }
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+
+  > :not(.markedContent),
+  .markedContent span:not(.markedContent) {
+    z-index: 1;
+
+    --font-height: 0;
+    font-size: calc(var(--text-scale-factor) * var(--font-height));
+
+    --scale-x: 1;
+    --rotate: 0deg;
+    transform: rotate(var(--rotate)) scaleX(var(--scale-x))
+      scale(var(--min-font-size-inv));
+  }
+
+  .markedContent {
+    display: contents;
+  }
+
+  span[role="img"] {
+    -webkit-user-select: none;
+       -moz-user-select: none;
+            user-select: none;
+    cursor: default;
+  }
+
+  .highlight {
+    --highlight-bg-color: rgb(180 0 170 / 0.25);
+    --highlight-selected-bg-color: rgb(0 100 0 / 0.25);
+    --highlight-backdrop-filter: none;
+    --highlight-selected-backdrop-filter: none;
+
+    @media screen and (forced-colors: active) {
+      --highlight-bg-color: transparent;
+      --highlight-selected-bg-color: transparent;
+      --highlight-backdrop-filter: var(--hcm-highlight-filter);
+      --highlight-selected-backdrop-filter: var(
+        --hcm-highlight-selected-filter
+      );
+    }
+
+    margin: -1px;
+    padding: 1px;
+    background-color: var(--highlight-bg-color);
+    backdrop-filter: var(--highlight-backdrop-filter);
+    border-radius: 4px;
+
+    &.appended {
+      position: initial;
+    }
+
+    &.begin {
+      border-radius: 4px 0 0 4px;
+    }
+
+    &.end {
+      border-radius: 0 4px 4px 0;
+    }
+
+    &.middle {
+      border-radius: 0;
+    }
+
+    &.selected {
+      background-color: var(--highlight-selected-bg-color);
+      backdrop-filter: var(--highlight-selected-backdrop-filter);
+      scroll-margin-top: 50px;
+    }
+  }
+
+  ::-moz-selection {
+    background: rgba(0 0 255 / 0.25);
+    background: color-mix(in srgb, AccentColor, transparent 50%);
+    color: transparent;
+  }
+
+  ::selection {
+    background: rgba(0 0 255 / 0.25);
+    background: color-mix(in srgb, AccentColor, transparent 50%);
+    color: transparent;
+  }
+
+  &.selectionRendering {
+    ::-moz-selection {
+      background: transparent;
+      color: transparent;
+    }
+    ::selection {
+      background: transparent;
+      color: transparent;
+    }
+  }
+  br::-moz-selection {
+    background: transparent;
+  }
+  br::selection {
+    background: transparent;
+  }
+
+  .endOfContent {
+    display: block;
+    position: absolute;
+    inset: 100% 0 0;
+    z-index: 0;
+    cursor: default;
+    -webkit-user-select: none;
+       -moz-user-select: none;
+            user-select: none;
+  }
+
+  &.selecting .endOfContent {
+    top: 0;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
-}
+.textLayerImages {
+  position: absolute;
+  inset: 0;
