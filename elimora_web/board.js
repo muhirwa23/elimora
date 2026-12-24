@@ -119,8 +119,12 @@ export function plot(g, fnSrc, xmin, xmax, box, colors = {}) {
   const d = xs.map((x, k) => `${k ? 'L' : 'M'}${sx(x).toFixed(1)},${sy(ys[k]).toFixed(1)}`).join('');
   const path = el('path', { d, class: 'chalk-line', stroke: colors.curve || '#ffd77a' }, g);
   path.setAttribute('style', `stroke:${colors.curve || '#ffd77a'}`);
-  const lbl = el('text', { x: box.x + box.w - 8, y: box.y + 18, 'font-size': 16, 'text-anchor': 'end' }, g);
-  lbl.textContent = `y = ${fnSrc}`;
+  const lblText = `y = ${fnSrc}`;
+  const lblW = lblText.length * 8.6 + 12;
+  // Backing plate so the label stays readable where the curve passes under it.
+  el('rect', { x: box.x + box.w - lblW, y: box.y + 2, width: lblW, height: 22, rx: 4, fill: colors.plate || '#1e3a2f', opacity: 0.9 }, g);
+  const lbl = el('text', { x: box.x + box.w - 6, y: box.y + 18, 'font-size': 16, 'text-anchor': 'end' }, g);
+  lbl.textContent = lblText;
   if (colors.text) lbl.setAttribute('style', `fill:${colors.text}`);
   return { sx, sy, f, ymin, ymax, path };
 }
@@ -296,10 +300,17 @@ export class LessonPlayer {
       const u = new SpeechSynthesisUtterance(text);
       u.rate = 0.95 * this.speed;
       u.lang = 'en-GB';
+      // Some phones and browsers never fire onstart/onend (no voice installed,
+      // speech blocked): never let the lesson hang waiting for them.
+      const est = Math.min(9000, 380 * text.split(/\s+/).length / this.speed + 400);
+      let done = false, started = false;
+      const finish = () => { if (done) return; done = true; clearTimeout(guard); this.avatar.talk(false); resolve(); };
+      const guard = setTimeout(finish, est * 2.5 + 3000);
+      setTimeout(() => { if (!started && !done) { this.avatar.talk(true); setTimeout(finish, est); } }, 1500);
       let fallback = false;
-      u.onstart = () => { this.avatar.talk(true); };
+      u.onstart = () => { started = true; this.avatar.talk(true); };
       u.onboundary = () => { if (!fallback) { this.avatar.talk(false); fallback = true; } this.avatar.pulse(); };
-      u.onend = u.onerror = () => { this.avatar.talk(false); resolve(); };
+      u.onend = u.onerror = finish;
       speechSynthesis.cancel();
       speechSynthesis.speak(u);
     });

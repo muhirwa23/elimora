@@ -72,3 +72,4 @@ button.btn:disabled{opacity:.5;cursor:default}
 .modal .close{position:absolute;right:10px;top:6px;border:0;background:none;font-size:28px;cursor:pointer}
 mark{background:#fff1a8}
 .demo{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}.demo .row{flex-wrap:wrap;gap:8px}
+.avatar{flex-shrink:0}.caption{max-height:8em;overflow:auto}
