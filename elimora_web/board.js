@@ -74,6 +74,33 @@ export function compileFn(src) {
   return f;
 }
 
+// Pick an x window that shows the interesting part of a curve: centred on the
+// turning point nearest x = 0 (if any), keeping the y axis in view when close.
+export function graphWindow(fnSrc, xmin = -5, xmax = 5) {
+  const isDefault = xmin === -5 && xmax === 5;
+  if (!isDefault) return [xmin, xmax];
+  const f = compileFn(fnSrc);
+  let best = null, prev = null, prevSlope = null;
+  for (let k = 0; k <= 800; k++) {
+    const x = -20 + k * 0.05, y = f(x);
+    if (!Number.isFinite(y)) { prev = null; prevSlope = null; continue; }
+    if (prev !== null) {
+      const slope = y - prev;
+      if (prevSlope !== null && Math.sign(slope) !== Math.sign(prevSlope) && slope !== 0) {
+        const tx = x - 0.05;
+        if (best === null || Math.abs(tx) < Math.abs(best)) best = tx;
+      }
+      prevSlope = slope;
+    }
+    prev = y;
+  }
+  if (best === null) return [-5, 5];
+  const c = Math.round(best * 2) / 2;
+  let lo = c - 4, hi = c + 4;
+  if (Math.abs(c) <= 6) { lo = Math.min(lo, -1); hi = Math.max(hi, 1); }
+  return [lo, hi];
+}
+
 export function plot(g, fnSrc, xmin, xmax, box, colors = {}) {
   const f = compileFn(fnSrc);
   const xs = [], ys = [];
@@ -91,7 +118,7 @@ export function plot(g, fnSrc, xmin, xmax, box, colors = {}) {
   if (xmin < 0 && xmax > 0) el('line', { x1: sx(0), y1: box.y, x2: sx(0), y2: box.y + box.h, stroke: axis, 'stroke-width': 1.5 }, g);
   const d = xs.map((x, k) => `${k ? 'L' : 'M'}${sx(x).toFixed(1)},${sy(ys[k]).toFixed(1)}`).join('');
   const path = el('path', { d, class: 'chalk-line', stroke: colors.curve || '#ffd77a' }, g);
-  if (colors.curve) path.setAttribute('style', `stroke:${colors.curve}`);
+  path.setAttribute('style', `stroke:${colors.curve || '#ffd77a'}`);
   const lbl = el('text', { x: box.x + box.w - 8, y: box.y + 18, 'font-size': 16, 'text-anchor': 'end' }, g);
   lbl.textContent = `y = ${fnSrc}`;
   if (colors.text) lbl.setAttribute('style', `fill:${colors.text}`);
@@ -187,7 +214,7 @@ export class Board {
       case 'graph': {
         const g = el('g', {}, this.svg);
         const box = { x: PAD + 10, y: this.y + 14, w: W - 2 * PAD - 20, h: 220 };
-        try { plot(g, op.fn, op.xmin ?? -5, op.xmax ?? 5, box); } catch { el('text', { x: PAD, y: this.y + 30 }, g).textContent = `y = ${op.fn}`; }
+        try { const [x0, x1] = graphWindow(op.fn, op.xmin ?? -5, op.xmax ?? 5); plot(g, op.fn, x0, x1, box); } catch { el('text', { x: PAD, y: this.y + 30 }, g).textContent = `y = ${op.fn}`; }
         this.y += 250;
         this.resize();
         node = g;

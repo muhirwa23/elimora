@@ -1,5 +1,5 @@
 // Elimora web client: no build step, no dependencies. Talks to /api/v1.
-import { Board, Avatar, LessonPlayer, compileFn } from './board.js';
+import { Board, Avatar, LessonPlayer, compileFn, graphWindow } from './board.js';
 
 const app = document.getElementById('app');
 const modal = document.getElementById('modal');
@@ -64,6 +64,7 @@ function viewLogin() {
   const err = errorBox();
   const email = h('input', { type: 'email', autocomplete: 'username', required: true });
   const pw = h('input', { type: 'password', autocomplete: 'current-password', required: true });
+  const demoBox = h('div', { class: 'demo hidden' });
   app.replaceChildren(h('div', { class: 'card' },
     h('h1', {}, 'Sign in to Elimora'),
     h('form', { onsubmit: (e) => { e.preventDefault(); guard(err, async () => {
@@ -72,7 +73,20 @@ function viewLogin() {
     }); } },
       h('label', {}, 'Email'), email, h('label', {}, 'Password'), pw, err,
       h('div', { class: 'row' }, h('button', { class: 'btn', type: 'submit' }, 'Sign in'))),
-    h('p', { class: 'muted small' }, 'New here? Open the invite link your school or teacher sent you.')));
+    h('p', { class: 'muted small' }, 'New here? Open the invite link your school or teacher sent you.'),
+    demoBox));
+  // Demo deployments expose /api/v1/demo-info; elsewhere it 404s and nothing shows.
+  fetch(`${API}/demo-info`).then((r) => (r.ok ? r.json() : null)).then((info) => {
+    if (!info?.demo) return;
+    demoBox.replaceChildren(
+      h('h2', {}, 'Try the demo'),
+      h('p', { class: 'small muted' }, `${info.note} Password for both: ${info.password}`),
+      h('div', { class: 'row' }, ...info.accounts.map((a) => h('button', { class: 'btn', type: 'button', onclick: () => guard(err, async () => {
+        const r = await api('/auths/signin', { method: 'POST', body: { email: a.email, password: info.password } });
+        localStorage.setItem('elimora_token', r.token); location.hash = '#/'; route();
+      }) }, `Sign in as ${a.role} (${a.name})`))));
+    demoBox.classList.remove('hidden');
+  }).catch(() => {});
 }
 
 function viewJoin(invite) {
@@ -219,15 +233,21 @@ async function flagAnswer(eventId, btn) {
 function graphTool(fn) {
   const canvas = h('canvas', { width: 640, height: 300 });
   const input = h('input', { value: fn, 'aria-label': 'Function' });
-  const xIn = h('input', { type: 'range', min: -5, max: 5, step: 0.5, value: 0, 'aria-label': 'x value' });
+  let [wl, wh] = [-5, 5];
+  try { [wl, wh] = graphWindow(fn); } catch { /* keep default window */ }
+  const xIn = h('input', { type: 'range', min: wl, max: wh, step: 0.5, value: Math.min(Math.max(0, wl), wh), 'aria-label': 'x value' });
   const readout = h('div', { class: 'small' });
   const draw = () => {
     const ctx = canvas.getContext('2d'); ctx.clearRect(0, 0, 640, 300);
     let f; try { f = compileFn(input.value); readout.textContent = ''; } catch { readout.textContent = 'Use numbers, x, + - * / ^ and brackets.'; return; }
-    const xs = [...Array(121).keys()].map((k) => -5 + k / 12); const ys = xs.map(f).filter(Number.isFinite);
+    try { [wl, wh] = graphWindow(input.value); } catch { [wl, wh] = [-5, 5]; }
+    xIn.min = wl; xIn.max = wh;
+    const xs = [...Array(121).keys()].map((k) => wl + (wh - wl) * k / 120); const ys = xs.map(f).filter(Number.isFinite);
     let lo = Math.min(...ys, 0), hi = Math.max(...ys, 0); if (hi - lo < 1e-6) { hi++; lo--; }
-    const sx = (x) => 20 + (x + 5) / 10 * 600, sy = (y) => 280 - (y - lo) / (hi - lo) * 260;
-    ctx.strokeStyle = '#9aa9b5'; ctx.beginPath(); ctx.moveTo(20, sy(0)); ctx.lineTo(620, sy(0)); ctx.moveTo(sx(0), 20); ctx.lineTo(sx(0), 280); ctx.stroke();
+    const sx = (x) => 20 + (x - wl) / (wh - wl) * 600, sy = (y) => 280 - (y - lo) / (hi - lo) * 260;
+    ctx.strokeStyle = '#9aa9b5'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(20, sy(0)); ctx.lineTo(620, sy(0));
+    if (wl < 0 && wh > 0) { ctx.moveTo(sx(0), 20); ctx.lineTo(sx(0), 280); }
+    ctx.stroke();
     ctx.strokeStyle = '#1d7fc4'; ctx.lineWidth = 3; ctx.beginPath(); xs.forEach((x, k) => { const y = f(x); k ? ctx.lineTo(sx(x), sy(y)) : ctx.moveTo(sx(x), sy(y)); }); ctx.stroke();
     const x0 = parseFloat(xIn.value), y0 = f(x0);
     ctx.fillStyle = '#b3261e'; ctx.beginPath(); ctx.arc(sx(x0), sy(y0), 6, 0, 7); ctx.fill();

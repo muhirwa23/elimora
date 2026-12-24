@@ -1,0 +1,28 @@
+# Elimora demo on Vercel. Only the packages the Elimora backend needs at run time;
+# the heavy optional stack in the repo's root requirements.txt is not installed.
+[project]
+name = "elimora-demo"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi==0.115.7",
+    "pydantic[email]==2.10.6",
+    "python-multipart==0.0.18",
+    "python-dotenv>=1.0,<2",
+    "python-socketio==5.11.3",
+    "python-jose==3.4.0",
+    "passlib[bcrypt]==1.7.4",
+    "bcrypt==4.2.0",
+    "PyJWT[crypto]==2.10.1",
+    "httpx>=0.27,<1",
+    "sqlalchemy==2.0.32",
+    "aiofiles",
+    "pypdf==4.3.1",
+    "fsrs==6.3.4",
+]
+
+[tool.vercel]
+entrypoint = "app:app"
+
+[tool.vercel.scripts]
+build = "python build.py"
