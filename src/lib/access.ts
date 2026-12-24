@@ -1,12 +1,12 @@
 import { db } from "./db";
-import type { SessionUser } from "./auth";
+import { can, membershipIn, isStaff, type Viewer } from "./auth";
 import { forbidden, notFound } from "./http";
 
 export type SpaceAccess = "manage" | "learn";
 
 export interface SpaceRow {
   id: string;
-  institutionId: string;
+  institutionId: string | null;
   kind: "class" | "personal";
   name: string;
   subject: string | null;
@@ -18,27 +18,30 @@ export interface SpaceRow {
 }
 
 /** Returns the space and what the user may do there, or throws 404/403. */
-export async function spaceAccess(user: SessionUser, spaceId: string): Promise<{ space: SpaceRow; access: SpaceAccess }> {
+export async function spaceAccess(user: Viewer, spaceId: string): Promise<{ space: SpaceRow; access: SpaceAccess }> {
   if (!/^[0-9a-f-]{36}$/i.test(spaceId)) throw notFound("Space not found.");
   const [space] = await db()<SpaceRow[]>`select * from spaces where id = ${spaceId}`;
   if (!space) throw notFound("Space not found.");
-  if (space.institutionId !== user.institutionId) throw notFound("Space not found.");
-  if (space.ownerId === user.id) return { space, access: "manage" };
-  if (space.kind === "personal") throw notFound("Space not found.");
-  if (user.role === "admin") return { space, access: "manage" };
+  if (space.kind === "personal") {
+    if (space.ownerId === user.id) return { space, access: "manage" };
+    throw notFound("Space not found.");
+  }
+  const m = membershipIn(user, space.institutionId);
+  if (!m) throw notFound("Space not found.");
+  if (can(m, { course: ["manage_any"] })) return { space, access: "manage" };
   const [member] = await db()<{ role: string }[]>`
     select role from space_members where space_id = ${spaceId} and user_id = ${user.id}`;
-  if (!member) throw forbidden("Join this class with its code first.");
-  return { space, access: member.role === "lecturer" ? "manage" : "learn" };
+  if (!member) throw forbidden(isStaff(m) ? "You aren't assigned to this course." : "Join this course with its code first.");
+  return { space, access: member.role === "lecturer" && isStaff(m) ? "manage" : "learn" };
 }
 
-export async function requireManage(user: SessionUser, spaceId: string) {
+export async function requireManage(user: Viewer, spaceId: string) {
   const res = await spaceAccess(user, spaceId);
   if (res.access !== "manage") throw forbidden("Only the class lecturer can do this.");
   return res;
 }
 
-export async function documentAccess(user: SessionUser, documentId: string) {
+export async function documentAccess(user: Viewer, documentId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(documentId)) throw notFound("Document not found.");
   const [doc] = await db()<{ id: string; spaceId: string }[]>`select id, space_id from documents where id = ${documentId}`;
   if (!doc) throw notFound("Document not found.");
@@ -52,7 +55,7 @@ export async function recordActivity(userId: string): Promise<void> {
     on conflict (user_id, day) do update set events = activity_days.events + 1`;
 }
 
-export async function audit(user: SessionUser | null, action: string, detail: Record<string, unknown> = {}) {
+export async function audit(actor: { id: string } | null, action: string, detail: Record<string, unknown> = {}, institutionId: string | null = null) {
   await db()`insert into audit_log (institution_id, user_id, action, detail)
-    values (${user?.institutionId ?? null}, ${user?.id ?? null}, ${action}, ${db().json(detail as never)})`;
+    values (${institutionId}, ${actor?.id ?? null}, ${action}, ${db().json(detail as never)})`;
 }

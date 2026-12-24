@@ -33,7 +33,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/chats/[id]/message
   const [chat] = await sql<{ id: string; spaceId: string; documentId: string | null; title: string }[]>`
     select id, space_id, document_id, title from chats where id = ${id} and user_id = ${user.id}`;
   if (!chat) throw notFound("Chat not found.");
-  const { space } = await spaceAccess(user, chat.spaceId);
+  const { space, access } = await spaceAccess(user, chat.spaceId);
   if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent before you can use the AI tutor.");
 
   const history = await sql<{ role: "user" | "assistant"; content: string }[]>`
@@ -44,14 +44,14 @@ export const POST = route(async (req, ctx: RouteContext<"/api/chats/[id]/message
   await sql`update chats set updated_at = now() where id = ${id}`;
   await recordActivity(user.id);
 
-  const provider = await providerFor(user.institutionId);
+  const provider = await providerFor(space.institutionId);
   const docIds = input.scope === "document" && chat.documentId ? [chat.documentId] : undefined;
   // Search with the question plus the last question for follow-ups like "why?".
   const lastUser = [...history].reverse().find((m) => m.role === "user")?.content ?? "";
   const searchText = `${input.content} ${input.content.split(/\s+/).length < 6 ? lastUser : ""} ${input.selection ?? ""}`;
-  let passages = await searchPassages({ spaceId: chat.spaceId, query: searchText, documentIds: docIds, limit: 8, provider, institutionId: user.institutionId });
+  let passages = await searchPassages({ spaceId: chat.spaceId, query: searchText, documentIds: docIds, limit: 8, provider, institutionId: space.institutionId });
   if (passages.length < 2 && docIds) {
-    const more = await searchPassages({ spaceId: chat.spaceId, query: searchText, limit: 6, provider, institutionId: user.institutionId });
+    const more = await searchPassages({ spaceId: chat.spaceId, query: searchText, limit: 6, provider, institutionId: space.institutionId });
     const seen = new Set(passages.map((p) => Number(p.id)));
     passages = [...passages, ...more.filter((p) => !seen.has(Number(p.id)))].slice(0, 8);
   }
@@ -77,7 +77,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/chats/[id]/message
               content: tutorSystemPrompt(user, {
                 allowOutside: Boolean((space.settings as { allowOutsideKnowledge?: boolean }).allowOutsideKnowledge) || space.kind === "personal",
                 spaceName: space.name,
-                minor: user.role === "student" && user.institutionKind === "school",
+                minor: access === "learn" && user.memberships.some((m) => m.institutionId === space.institutionId && m.institutionKind === "school"),
               }),
             },
             ...history.map((m) => ({ role: m.role, content: m.content.slice(0, 3000) })),
@@ -87,7 +87,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/chats/[id]/message
             },
           ];
           send(ctl, { type: "status", text: "Writing the answer" });
-          for await (const delta of streamChat(provider, { institutionId: user.institutionId, userId: user.id, purpose: "chat" }, messages, { model })) {
+          for await (const delta of streamChat(provider, { institutionId: space.institutionId, userId: user.id, purpose: "chat" }, messages, { model })) {
             full += delta;
             send(ctl, { type: "delta", text: delta });
           }

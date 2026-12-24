@@ -76,7 +76,7 @@ export async function runIngest(documentId: string): Promise<void> {
   });
 
   // Embeddings are optional; keyword search works without them.
-  const [space] = await sql<{ institutionId: string }[]>`select institution_id from spaces where id = ${doc.spaceId}`;
+  const [space] = await sql<{ institutionId: string | null }[]>`select institution_id from spaces where id = ${doc.spaceId}`;
   const provider = await providerFor(space.institutionId);
   if (provider?.embeddingModel) {
     try {

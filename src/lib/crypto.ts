@@ -46,8 +46,3 @@ export const sha256 = (s: string) => crypto.createHash("sha256").update(s).diges
 export const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString("base64url");
 
 /** Short human-friendly join code without look-alike characters. */
-export function joinCode(): string {
-  const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-  const bytes = crypto.randomBytes(6);
-  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
-}

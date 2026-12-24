@@ -9,18 +9,20 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [x] Implementation plan and this checklist
 
 ## Step 2 — Architecture and auth
-- [ ] Better Auth installed, pinned, telemetry off
-- [ ] Migration: Better Auth tables mapped onto users/institutions; memberships; existing users and hashes migrated
-- [ ] Roles and permissions defined once (access control) and used by authz
-- [ ] `authz.ts`: session, membership + status + institution status + permission; resource helpers
-- [ ] Every API route moved onto authz; old auth removed
-- [ ] DB constraints/triggers against cross-tenant links
-- [ ] Email verification, password reset, mail outbox
-- [ ] Invitations (staff and students), accept flow with email match
-- [ ] Membership states active / suspended / deactivated; global ban; institution suspension
-- [ ] Platform admin role
-- [ ] API integration tests: auth, permissions, tenant isolation
-- [ ] Regression: vitest, smoke.sh, smoke-ai.sh, Playwright QA
+- [x] Better Auth 1.7.32 installed and pinned, telemetry off, schema check script (`npm run check:auth-schema`)
+- [x] Migration 0003: Better Auth tables mapped onto users/institutions; memberships; existing users and password hashes migrated (tested on the dev database and on an empty database)
+- [x] Roles and permissions defined once (`src/lib/identity/permissions.ts`) and used by authz
+- [x] `src/lib/auth.ts`: session, membership + status + institution status + permission; `spaceAccess` on memberships
+- [x] Every API route moved onto the new authz; old auth routes and session table removed
+- [x] DB triggers against cross-tenant links (course members, code/invitation courses, redemptions)
+- [x] Email verification, password reset, mail outbox (SMTP when configured)
+- [x] Invitations (staff and students, bulk up to 200), accept flow with verified email match, cancel, expiry
+- [x] Membership states active / suspended / deactivated; global ban (platform admin); institution status
+- [x] Platform admin role and first platform route (404 for everyone else)
+- [x] Enrollment codes with use limit, expiry, revocation, redemption log; seat check on every join path
+- [x] API integration tests: 31 tests (`npm run test:api`) — auth 7, roles/states/codes 15, tenant isolation/platform 9
+- [x] Regression: vitest 75/75, smoke.sh, smoke-ai.sh, Playwright walk-through (desktop + phone + forms) with no problems
+- Known gaps carried forward: institution login page and portal (Step 4); learner sign-up still offers "my institution" until Step 4 moves it; settings screen is a stop-gap for people management.
 
 ## Step 3 — Individual learner
 - [ ] Registration: self-funded, org code, sponsored code

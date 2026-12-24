@@ -111,7 +111,7 @@ export function Shell({ children }: { children: ReactNode }) {
         )}
         <button
           onClick={async () => {
-            await api("/api/auth/logout", { method: "POST" });
+            await api("/api/auth/sign-out", { body: {} }).catch(() => {});
             router.push("/login");
           }}
           className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[14px] font-medium text-ink-3 hover:bg-sage"

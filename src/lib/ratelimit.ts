@@ -1,23 +1,24 @@
+import { db } from "./db";
 import { HttpError } from "./http";
 
-const buckets = new Map<string, { count: number; reset: number }>();
-
-/** Simple fixed-window limiter (per server process). Enough for one Docker host; use a shared store if you scale out. */
-export function rateLimit(key: string, limit: number, windowMs: number): void {
+/** Fixed-window limiter stored in Postgres (shared by all app instances, survives restarts). */
+export async function rateLimit(key: string, limit: number, windowMs: number): Promise<void> {
   const now = Date.now();
-  const b = buckets.get(key);
-  if (!b || b.reset < now) {
-    buckets.set(key, { count: 1, reset: now + windowMs });
-    if (buckets.size > 5000) for (const [k, v] of buckets) if (v.reset < now) buckets.delete(k);
-    return;
-  }
-  b.count++;
-  if (b.count > limit) {
-    const secs = Math.ceil((b.reset - now) / 1000);
+  const k = `app:${key}`;
+  const [row] = await db()<{ count: number; lastRequest: string }[]>`
+    insert into rate_limits (key, count, last_request) values (${k}, 1, ${now})
+    on conflict (key) do update set
+      count = case when rate_limits.last_request < ${now - windowMs} then 1 else rate_limits.count + 1 end,
+      last_request = case when rate_limits.last_request < ${now - windowMs} then ${now} else rate_limits.last_request end
+    returning count, last_request`;
+  if (row.count > limit) {
+    const secs = Math.max(1, Math.ceil((Number(row.lastRequest) + windowMs - now) / 1000));
     throw new HttpError(429, `Too many attempts. Try again in ${secs} seconds.`, "rate_limited");
   }
 }
 
+/** The rightmost X-Forwarded-For entry is the one our own proxy (Caddy) added; earlier entries can be forged by the client. */
 export function clientIp(req: Request): string {
-  return (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || req.headers.get("x-real-ip") || "local";
+  const hops = (req.headers.get("x-forwarded-for") || "").split(",").map((s) => s.trim()).filter(Boolean);
+  return hops[hops.length - 1] || req.headers.get("x-real-ip") || "local";
 }

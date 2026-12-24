@@ -1,4 +1,3 @@
-import type { SessionUser } from "./auth";
 import type { Passage } from "./retrieval";
 
 export interface SourceRef {
@@ -45,7 +44,7 @@ export function toSources(passages: Passage[]): SourceRef[] {
   }));
 }
 
-export function tutorSystemPrompt(user: SessionUser, opts: { allowOutside: boolean; spaceName: string; minor: boolean }): string {
+export function tutorSystemPrompt(user: { name: string }, opts: { allowOutside: boolean; spaceName: string; minor: boolean }): string {
   const lines = [
     `You are Elimora, a patient and encouraging tutor for the class "${opts.spaceName}".`,
     "You help the student understand their class material. You explain step by step, check understanding, and give hints before full answers when the student is practising.",

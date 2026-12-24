@@ -3,9 +3,13 @@
 set -euo pipefail
 B=${1:-http://localhost:3100}
 J=/tmp/elimora-ai; rm -rf $J; mkdir -p $J; T=$J/t
-r() { curl -sS -b $T -c $T -H 'content-type: application/json' "$@"; }
+r() { curl -sS -b $T -c $T -H 'content-type: application/json' -H "origin: $B" "$@"; }
+DBURL=${DATABASE_URL:-postgres://elimora:elimora@localhost/elimora}
 py() { python3 -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
-r -X POST $B/api/auth/signup -d "{\"mode\":\"institution\",\"institutionName\":\"AI Test\",\"kind\":\"university\",\"name\":\"Admin\",\"email\":\"ai$RANDOM@example.com\",\"password\":\"password123\"}" >/dev/null
+AE="ai$RANDOM@example.com"
+r -X POST $B/api/register -d "{\"mode\":\"institution\",\"institutionName\":\"AI Test\",\"kind\":\"university\",\"name\":\"Admin\",\"email\":\"$AE\",\"password\":\"password123\"}" >/dev/null
+sleep 0.5; LINK=$(psql "$DBURL" -tAc "select substring(body_text from 'https?://[^[:space:]]+') from mail_outbox where to_email='$AE' and kind='verify_email' order by created_at desc limit 1")
+curl -sS -b $T -c $T -o /dev/null "$B/${LINK#*://*/}"
 echo "== save provider"; r -X PUT $B/api/admin/provider -d '{"name":"Mock","baseUrl":"http://localhost:4010/v1","apiKey":"mock-key","models":[{"id":"mock-a","label":"Mock A"},{"id":"mock-b","label":"Mock B"}],"defaultModel":"mock-a","embeddingModel":"mock-embed"}'; echo
 r $B/api/admin/provider | py 'd["provider"]["keyHint"], d["provider"]["models"]'
 r -X POST $B/api/admin/provider/test; echo

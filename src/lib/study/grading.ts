@@ -12,7 +12,7 @@ export interface GradedAttempt {
 export async function gradeAttempt(
   questions: Question[],
   answers: Record<string, Answer>,
-  ctx: { institutionId: string; userId: string; spaceId: string },
+  ctx: { institutionId: string | null; userId: string; spaceId: string },
 ): Promise<GradedAttempt> {
   const results = await Promise.all(
     questions.map(async (q, i) => {

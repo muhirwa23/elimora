@@ -1,16 +1,19 @@
 import { z } from "zod";
-import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { badRequest, readJson, route } from "@/lib/http";
+import { readJson, route } from "@/lib/http";
+import { rateLimit } from "@/lib/ratelimit";
+import { redeemCode } from "@/lib/tenancy";
 
-const body = z.object({ code: z.string().trim().toUpperCase().min(4).max(12) });
+const body = z.object({
+  code: z.string().trim().min(4).max(20),
+  birthYear: z.coerce.number().int().min(1930).max(new Date().getFullYear() - 5).optional(),
+});
 
+/** Join a course (or an institution) with an enrollment code. Returns the course to open, if the code names one. */
 export const POST = route(async (req) => {
   const user = await requireUser();
-  const { code } = body.parse(await readJson(req));
-  const [space] = await db()<{ id: string; institutionId: string }[]>`select id, institution_id from spaces where join_code = ${code} and kind = 'class'`;
-  if (!space || space.institutionId !== user.institutionId) throw badRequest("That code doesn't match a class at your school.");
-  await db()`insert into space_members (space_id, user_id, role) values (${space.id}, ${user.id}, ${user.role === "student" ? "student" : "lecturer"})
-    on conflict do nothing`;
-  return Response.json({ id: space.id });
+  await rateLimit(`enroll:${user.id}`, 10, 10 * 60_000);
+  const input = body.parse(await readJson(req));
+  const res = await redeemCode(user, input.code, input.birthYear ?? null);
+  return Response.json({ id: res.courseId, institutionId: res.institutionId, institutionName: res.institutionName });
 });

@@ -41,7 +41,7 @@ interface SearchOpts {
   documentIds?: string[];
   limit?: number;
   provider?: ProviderConfig | null;
-  institutionId?: string;
+  institutionId?: string | null;
   purposes?: ("material" | "past_paper" | "syllabus")[];
 }
 
@@ -66,9 +66,9 @@ export async function searchPassages(opts: SearchOpts): Promise<Passage[]> {
     : [];
 
   let semantic: Passage[] = [];
-  if (opts.provider?.embeddingModel && opts.institutionId) {
+  if (opts.provider?.embeddingModel) {
     try {
-      const [vec] = (await embed(opts.provider, { institutionId: opts.institutionId, purpose: "search" }, [opts.query])) ?? [];
+      const [vec] = (await embed(opts.provider, { institutionId: opts.institutionId ?? null, purpose: "search" }, [opts.query])) ?? [];
       if (vec) {
         semantic = await sql<Passage[]>`
           select c.id, c.document_id, d.title as document_title, c.page_no, c.para_no, c.heading, c.text, c.rects,

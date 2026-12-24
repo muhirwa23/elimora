@@ -103,9 +103,8 @@ function SignupForm() {
           : { mode, ...common };
     setBusy(true);
     try {
-      await api("/api/auth/signup", { body });
-      router.push("/app");
-      router.refresh();
+      await api("/api/register", { body: { ...body, mode: body.mode === "join" ? "code" : body.mode } });
+      router.push(`/check-email?email=${encodeURIComponent(email.trim())}`);
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
@@ -176,7 +175,7 @@ function SignupForm() {
               className="font-display text-[17px] font-bold tracking-[0.18em]"
             />
           </label>
-          <p className="text-[12px] text-muted">Students use the class code from their lecturer. Lecturers use the staff code from their school&apos;s admin with this same form.</p>
+          <p className="text-[12px] text-muted">Use the enrollment code from your school, university or sponsor. Staff accounts are created by invitation from the institution.</p>
         </div>
       )}
 

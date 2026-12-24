@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
-import { api } from "@/lib/client/api";
+import { api, ApiError } from "@/lib/client/api";
 import { Button, ErrorNote, Input, Label, Logo } from "@/components/ui";
 
 /** Only same-site paths are allowed as a redirect target. */
@@ -44,6 +44,9 @@ function LoginForm() {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const linkError = params.get("error")
+    ? "That link has expired or was already used. Sign in to get a new one."
+    : params.get("reset") === "done" ? null : null;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -52,11 +55,15 @@ function LoginForm() {
     if (!password) return setError("Enter your password.");
     setBusy(true);
     try {
-      await api("/api/auth/login", { body: { email: email.trim(), password } });
+      await api("/api/auth/sign-in/email", { body: { email: email.trim(), password, callbackURL: next } });
       router.push(next);
       router.refresh();
     } catch (err) {
-      setError((err as Error).message);
+      const e = err as ApiError;
+      if (e.code === "EMAIL_NOT_VERIFIED") setError("Confirm your email first. We've sent you a new link.");
+      else if (e.status === 401 || e.code === "INVALID_EMAIL_OR_PASSWORD") setError("That email and password don't match. Check them, or reset your password.");
+      else if (e.code === "BANNED_USER") setError("This account has been suspended. Contact Elimora support.");
+      else setError(e.message);
       setBusy(false);
     }
   }
@@ -82,10 +89,14 @@ function LoginForm() {
           </button>
         </div>
       </label>
+      {linkError && !error && <ErrorNote>{linkError}</ErrorNote>}
       <ErrorNote>{error}</ErrorNote>
       <Button type="submit" size="lg" loading={busy} className="w-full">
         Sign in
       </Button>
+      <p className="text-center text-[14px]">
+        <Link href="/forgot-password" className="font-semibold text-moss underline-offset-4 hover:underline">Forgot your password?</Link>
+      </p>
     </form>
   );
 }

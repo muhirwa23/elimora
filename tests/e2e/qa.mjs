@@ -1,8 +1,9 @@
 // Browser walk-through with screenshots. Data is set up through the API (same cookies as the page),
 // then each screen is opened and photographed at desktop and phone sizes.
 //   BASE=http://localhost:3000 OUT=/tmp/qa node tests/e2e/qa.mjs
-import { chromium, devices } from "playwright";
 import fs from "node:fs";
+import { execSync } from "node:child_process";
+const { chromium, devices } = await import(process.env.PW_MODULE || "playwright");
 import path from "node:path";
 
 const BASE = process.env.BASE || "http://localhost:3000";
@@ -10,11 +11,24 @@ const OUT = process.env.OUT || "/tmp/qa";
 const PDF = process.env.PDF || path.resolve("tests/fixtures/cells.pdf");
 fs.mkdirSync(OUT, { recursive: true });
 const stamp = Date.now();
+const DB = process.env.DATABASE_URL || "postgres://elimora:elimora@localhost/elimora";
+function mailLink(to, kind = "verify_email") {
+  return execSync(`psql "${DB}" -tAc "select substring(body_text from 'https?://[^[:space:]]+') from mail_outbox where to_email='${to}' and kind='${kind}' order by created_at desc limit 1"`).toString().trim();
+}
+// Development database only: start with clean rate-limit counters so repeated runs from localhost aren't throttled.
+execSync(`psql "${DB}" -qc "delete from rate_limits"`);
+async function registerAndVerify(req, body) {
+  await json(req, "POST", "/api/register", body);
+  await new Promise((r) => setTimeout(r, 600));
+  const link = mailLink(body.email);
+  if (!link) throw new Error("no verification mail");
+  await req.get(BASE + link.replace(/^https?:\/\/[^/]+/, ""), { maxRedirects: 0 });
+}
 const problems = [];
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 function watch(page, label) {
-  page.on("console", (m) => m.type() === "error" && problems.push(`[${label}] console: ${m.text().slice(0, 300)}`));
+  page.on("console", (m) => m.type() === "error" && !(label === "forms" && /status of 401/.test(m.text())) && problems.push(`[${label}] console: ${m.text().slice(0, 300)}`));
   page.on("pageerror", (e) => problems.push(`[${label}] pageerror: ${e.message.slice(0, 300)}`));
   page.on("response", (r) => r.status() >= 500 && problems.push(`[${label}] ${r.status()} ${r.url()}`));
 }
@@ -47,7 +61,7 @@ async function waitFor(fn, ms = 60000) {
   return false;
 }
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH, args: ["--no-sandbox", "--disable-gpu"] } : {});
 const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 desk.setDefaultTimeout(8000);
 const page = await desk.newPage();
@@ -58,7 +72,7 @@ let spaceId, docId, joinCode, examId;
 const sets = {};
 
 await step("setup via API", async () => {
-  await json(req, "POST", "/api/auth/signup", { mode: "institution", institutionName: "Kigali QA Academy", kind: "school", name: "Ama Lecturer", email: `qa-l-${stamp}@example.com`, password: `QaPass-${stamp}` });
+  await registerAndVerify(req, { mode: "institution", institutionName: "Kigali QA Academy", kind: "school", name: "Ama Lecturer", email: `qa-l-${stamp}@example.com`, password: `QaPass-${stamp}` });
   spaceId = (await json(req, "POST", "/api/spaces", { name: "S5 Biology", subject: "Biology", level: "S5" })).id;
   joinCode = (await json(req, "GET", `/api/spaces/${spaceId}`)).space.joinCode;
   const up = await req.post(`${BASE}/api/spaces/${spaceId}/documents`, { multipart: { purpose: "material", file: { name: "cells.pdf", mimeType: "application/pdf", buffer: fs.readFileSync(PDF) } } });
@@ -153,7 +167,9 @@ phone.setDefaultTimeout(8000);
 const sp = await phone.newPage();
 watch(sp, "phone");
 await step("student phone", async () => {
-  await json(phone.request, "POST", "/api/auth/signup", { mode: "join", code: joinCode, name: "Keza Student", email: `qa-s-${stamp}@example.com`, password: `QaPass-${stamp}s`, birthYear: 2008 });
+  await registerAndVerify(phone.request, { mode: "code", code: joinCode, name: "Keza Student", email: `qa-s-${stamp}@example.com`, password: `QaPass-${stamp}s`, birthYear: 2008 });
+  await sp.goto(BASE + "/app/welcome");
+  await shot(sp, "30-phone-welcome", 3000);
   await sp.goto(BASE + "/app");
   await shot(sp, "31-phone-home", 2500);
   await sp.goto(`${BASE}/app/docs/${docId}`);
@@ -181,6 +197,54 @@ await step("student review + progress", async () => {
   await shot(sp, "37-phone-review", 2500);
   await sp.goto(BASE + "/app/progress");
   await shot(sp, "38-phone-progress", 2500);
+});
+
+// Sign-up, sign-in and password reset through the real forms.
+const fresh = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+fresh.setDefaultTimeout(10000);
+const fp = await fresh.newPage();
+watch(fp, "forms");
+const formEmail = `qa-f-${stamp}@example.com`;
+await step("sign up through the form", async () => {
+  await fp.goto(BASE + "/signup");
+  await fp.getByRole("radio", { name: /just me/i }).click();
+  await fp.getByLabel("Your name").fill("Form Person");
+  await fp.getByLabel("Email").fill(formEmail);
+  await fp.getByLabel(/password/i).first().fill("FormPass-123");
+  await fp.getByRole("button", { name: /create my account/i }).click();
+  await fp.waitForURL(/check-email/);
+  await shot(fp, "40-check-email", 800);
+  const link = mailLink(formEmail);
+  await fp.goto(link);
+  await fp.waitForURL(/\/app/);
+  await shot(fp, "41-welcome", 2500);
+});
+await step("sign in, out and reset through the forms", async () => {
+  await fp.goto(BASE + "/app");
+  await fp.getByRole("button", { name: /sign out/i }).first().click().catch(async () => fresh.clearCookies());
+  await fp.goto(BASE + "/login");
+  await fp.getByLabel("Email").fill(formEmail);
+  await fp.getByLabel("Password", { exact: true }).fill("wrong-password");
+  await fp.getByRole("button", { name: /^sign in$/i }).click();
+  await fp.getByText(/don't match/i).waitFor();
+  await shot(fp, "42-login-error", 300);
+  await fp.getByRole("link", { name: /forgot your password/i }).click();
+  await fp.waitForURL(/forgot-password/);
+  await fp.getByLabel("Email").fill(formEmail);
+  await fp.getByRole("button", { name: /send reset link/i }).click();
+  await fp.getByText(/on its way/i).waitFor();
+  await new Promise((r) => setTimeout(r, 600));
+  await fp.goto(mailLink(formEmail, "reset_password"));
+  await fp.waitForURL(/reset-password\?token=/);
+  await fp.getByLabel("New password").fill("FormPass-456");
+  await fp.getByLabel("Type it again").fill("FormPass-456");
+  await fp.getByRole("button", { name: /save password/i }).click();
+  await fp.waitForURL(/\/login/);
+  await fp.getByLabel("Email").fill(formEmail);
+  await fp.getByLabel("Password", { exact: true }).fill("FormPass-456");
+  await fp.getByRole("button", { name: /^sign in$/i }).click();
+  await fp.waitForURL(/\/app/);
+  await shot(fp, "43-signed-in-after-reset", 2000);
 });
 
 fs.writeFileSync(path.join(OUT, "problems.txt"), problems.join("\n") + "\n");

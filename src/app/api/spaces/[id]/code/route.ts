@@ -1,14 +1,14 @@
-import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { requireManage } from "@/lib/access";
-import { joinCode } from "@/lib/crypto";
-import { route } from "@/lib/http";
+import { badRequest, route } from "@/lib/http";
+import { rotateCourseCode } from "@/lib/tenancy";
 
+/** A course manager replaces the course's share code (older course codes stop working). */
 export const POST = route(async (_req, ctx: RouteContext<"/api/spaces/[id]/code">) => {
   const user = await requireUser();
   const { id } = await ctx.params;
-  await requireManage(user, id);
-  const code = joinCode();
-  await db()`update spaces set join_code = ${code} where id = ${id} and kind = 'class'`;
+  const { space } = await requireManage(user, id);
+  if (space.kind !== "class" || !space.institutionId) throw badRequest("Personal spaces have no join code.");
+  const code = await rotateCourseCode(user, { id: space.id, name: space.name, institutionId: space.institutionId });
   return Response.json({ joinCode: code });
 });

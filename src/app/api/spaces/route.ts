@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { requireUser } from "@/lib/auth";
-import { joinCode } from "@/lib/crypto";
-import { forbidden, readJson, route } from "@/lib/http";
+import { activeMemberships, can, isStaff, requirePermission, requireUser } from "@/lib/auth";
+import { badRequest, readJson, route } from "@/lib/http";
 import { listSpaces } from "@/lib/views";
+import { rotateCourseCode } from "@/lib/tenancy";
 
 export const GET = route(async () => Response.json({ spaces: await listSpaces(await requireUser()) }));
 
@@ -12,20 +12,26 @@ const body = z.object({
   subject: z.string().trim().max(80).optional(),
   level: z.string().trim().max(80).optional(),
   kind: z.enum(["class", "personal"]).default("class"),
+  institutionId: z.string().uuid().optional(),
 });
 
 export const POST = route(async (req) => {
   const user = await requireUser();
   const input = body.parse(await readJson(req));
-  if (input.kind === "class" && user.role === "student") throw forbidden("Only lecturers can create classes. Create a personal space instead.");
-  if (input.kind === "class" && user.institutionKind === "personal") throw forbidden("Personal accounts can create personal spaces.");
-  const [space] = await db()`
-    insert into spaces (institution_id, kind, name, subject, level, join_code, owner_id)
-    values (${user.institutionId}, ${input.kind}, ${input.name}, ${input.subject ?? null}, ${input.level ?? null},
-            ${input.kind === "class" ? joinCode() : null}, ${user.id})
-    returning id`;
-  if (input.kind === "class") {
-    await db()`insert into space_members (space_id, user_id, role) values (${space.id}, ${user.id}, 'lecturer')`;
+  const sql = db();
+  if (input.kind === "personal") {
+    const [space] = await sql`insert into spaces (institution_id, kind, name, subject, level, owner_id)
+      values (null, 'personal', ${input.name}, ${input.subject ?? null}, ${input.level ?? null}, ${user.id}) returning id`;
+    return Response.json({ id: space.id });
   }
+  const staff = activeMemberships(user).filter((m) => isStaff(m) && can(m, { course: ["create"] }));
+  const institutionId = input.institutionId ?? (staff.find((m) => m.institutionId === user.activeInstitutionId) ?? staff[0])?.institutionId;
+  if (!institutionId) throw badRequest("Courses are created by institution staff. Create a personal space instead.");
+  requirePermission(user, institutionId, { course: ["create"] });
+  const [space] = await sql<{ id: string }[]>`
+    insert into spaces (institution_id, kind, name, subject, level, owner_id)
+    values (${institutionId}, 'class', ${input.name}, ${input.subject ?? null}, ${input.level ?? null}, ${user.id}) returning id`;
+  await sql`insert into space_members (space_id, user_id, role) values (${space.id}, ${user.id}, 'lecturer')`;
+  await rotateCourseCode(user, { id: space.id, name: input.name, institutionId });
   return Response.json({ id: space.id });
 });

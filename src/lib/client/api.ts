@@ -2,7 +2,7 @@
 import useSWR, { type SWRConfiguration } from "swr";
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code?: string) {
     super(message);
   }
 }
@@ -17,10 +17,13 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
   const text = await res.text();
   const data = text ? (() => { try { return JSON.parse(text); } catch { return { error: text.slice(0, 200) }; } })() : {};
   if (!res.ok) {
-    if (res.status === 401 && typeof window !== "undefined" && !location.pathname.startsWith("/login")) {
-      location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
+    if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/api/auth/")) {
+      const p = location.pathname;
+      const login = p.startsWith("/institution") ? "/institution/login" : p.startsWith("/platform") ? "/platform/login" : p.startsWith("/app") ? "/login" : null;
+      if (login && !p.startsWith(login)) location.href = `${login}?next=${encodeURIComponent(p)}`;
     }
-    throw new ApiError(res.status, (data as { error?: string }).error || `Request failed (${res.status})`);
+    const d = data as { error?: string; message?: string; code?: string };
+    throw new ApiError(res.status, d.error || d.message || `Request failed (${res.status})`, d.code);
   }
   return data as T;
 }
@@ -56,8 +59,17 @@ export async function streamNdjson(path: string, body: unknown, onEvent: (ev: Re
 }
 
 export interface Me {
-  user: { id: string; name: string; email: string; role: "admin" | "lecturer" | "student"; language: string; needsGuardianConsent: boolean };
-  institution: { id: string; name: string; kind: "university" | "school" | "personal"; staffCode: string | null };
+  user: {
+    id: string; name: string; email: string; role: "admin" | "lecturer" | "student"; language: string; plan: string;
+    platformRole: string; birthYear: number | null; onboarded: boolean; pendingCode: string | null; needsGuardianConsent: boolean;
+  };
+  memberships: {
+    id: string; institutionId: string; institutionName: string; institutionKind: string; role: string; roleLabel: string;
+    status: "active" | "suspended" | "deactivated" | "institution_suspended"; accessSource: string;
+  }[];
+  hasStaffRole: boolean;
+  institution: { id: string | null; name: string; kind: "university" | "school" | "organisation" | "programme" | "personal"; staffCode: string | null };
+  can: { createCourse: boolean };
   ai: { connected: boolean; models: { id: string; label: string }[]; defaultModel: string | null };
   streak: { weeks: number; daysThisWeek: number; goal: number };
 }

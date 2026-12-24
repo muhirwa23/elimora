@@ -1,7 +1,7 @@
 # Authentication and authorisation decision
 
 Decision: **Better Auth 1.7 (MIT), embedded in the Next.js app, with its organization and admin plugins, on the existing Postgres.**
-Status: decided 24 Dec 2026 (Step 1), implemented in Step 2.
+Status: decided 24 Dec 2026 (Step 1), implemented and tested in Step 2 (Better Auth 1.7.32, pinned).
 
 ## 1. Requirements (spec §9)
 Individual registration and login; institution-specific login experiences; secure sessions; email verification; password reset; RBAC; organisation membership; invitation-based registration; organisation codes and enrollment; many users per institution; secure creation of admin/teacher accounts; central user management; activation/suspension/deactivation; authorisation on every API; institution admins limited to their own organisation; a separate restricted platform-admin environment; no duplicated auth logic between portals.
@@ -58,6 +58,7 @@ Every other API route ──► src/lib/authz.ts
 ```
 
 - **Tables**: Better Auth models are mapped onto our snake_case tables (`user → users`, `organization → institutions`, `member → memberships`, `session → auth_sessions`, `account → accounts`, `verification → verifications`, `invitation → invitations`). IDs are Postgres UUIDs (`generateId: "uuid"`), so every existing foreign key to `users(id)` and `institutions(id)` keeps working.
+- **Who writes memberships**: Better Auth owns identity, credentials, sessions, verification, reset and global bans. Every change to institution membership (invitations, acceptance, codes, role and status changes) goes through Elimora's one tenancy service (`src/lib/tenancy.ts`), because those changes must also apply seats, role rules and audit. The organization plugin's own HTTP endpoints that would bypass those rules are switched off (`disabledPaths` in `src/lib/identity/server.ts`); only `list`, `set-active`, `get-active-member(-role)` and `has-permission` stay on. Admin-plugin impersonation, set-password, create-user, update-user and remove-user are switched off too.
 - **Custom flows on top of Better Auth** (our code, inside one transaction): enrollment-code redemption (validate code → check seats → create membership with `access_source` → course/group enrolment → redemption row); invitation acceptance with seat check; institution creation (organisation + owner + trial licence).
 - **Sessions**: database sessions, cookie `elimora.session_token`, `HttpOnly`, `SameSite=Lax`, `Secure` in production, 7-day expiry refreshed daily. Cookie cache **off**, so a ban or suspension applies on the next request. The session's `activeOrganizationId` selects the institution in the institution portal.
 - **Roles**: institution roles (owner, admin, coordinator, course_admin, teacher, contributor, student) defined once with `createAccessControl` and used both by Better Auth (invitations, member management) and by our `authz.ts` checks. Platform role (`platform_admin`) lives on the user and is checked only by `/platform` routes.
@@ -68,11 +69,11 @@ Every other API route ──► src/lib/authz.ts
 - Passwords: scrypt (existing format kept), minimum 8 characters, maximum 200; Better Auth's own limits on top.
 - Email verification required before an account can sign in; verification and reset tokens are single-use and time-limited (Better Auth `verifications`).
 - Reset and verification requests always answer the same way whether or not the email exists (no account enumeration).
-- Rate limits on sign-in, sign-up, reset, verification and code redemption, stored in Postgres so they survive restarts.
+- Rate limits on sign-in, sign-up, reset, verification and code redemption, stored in Postgres so they survive restarts. The client address is the X-Forwarded-For value that Caddy writes; values a client adds itself are ignored.
 - CSRF: Better Auth checks `Origin` against `trustedOrigins`; our state-changing routes require JSON bodies and the session cookie is `SameSite=Lax`.
 - Staff accounts can only be created by invitation from an authorised member (removes the old self-service staff code, finding A4).
 - Invitations are opaque IDs, expire after 7 days, can be revoked, and are accepted only by a signed-in user whose verified email matches the invited email.
-- Enrollment codes: 8 characters from a 31-character alphabet without look-alikes (~40 bits), optional expiry and use limit, revocable, rate-limited redemption, every redemption recorded.
+- Enrollment codes: 8 characters from a 31-character alphabet without look-alikes (31^8 ≈ 8.5 × 10^11, about 39.6 bits), optional expiry and use limit, revocable, rate-limited redemption, every redemption recorded.
 - Tenant isolation: institution ids always come from the server (resource or session), never from the request body; constraints in the database; automated cross-tenant tests.
 - Least privilege for institution admins: they manage memberships in their institution only; they cannot ban global accounts, see other institutions, or change licences.
 - Platform admin: separate pages and routes, its own role, no impersonation (disabled to protect learners' privacy), all actions in the audit log.

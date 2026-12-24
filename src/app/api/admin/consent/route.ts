@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { requireRole, requireUser } from "@/lib/auth";
+import { can, requireStaffInstitution, requireUser } from "@/lib/auth";
 import { audit } from "@/lib/access";
-import { notFound, readJson, route } from "@/lib/http";
+import { forbidden, notFound, readJson, route } from "@/lib/http";
 
 const body = z.object({
   userId: z.string().uuid(),
@@ -11,19 +11,29 @@ const body = z.object({
   method: z.string().trim().min(3).max(120),
 });
 
-/** Records that a parent or guardian agreed (required for students under 16 under Rwanda's data protection law). */
+/**
+ * Records that a parent or guardian agreed (required for students under 16 under Rwanda's data protection law).
+ * Allowed for roles with consent:record_any, and for teachers of a course the student is enrolled in.
+ */
 export const POST = route(async (req) => {
   const user = await requireUser();
-  requireRole(user, "admin", "lecturer");
+  const m = requireStaffInstitution(user);
   const input = body.parse(await readJson(req));
   const sql = db();
-  const [student] = await sql`select id from users where id = ${input.userId} and institution_id = ${user.institutionId} and role = 'student'`;
+  const [student] = await sql`select 1 from memberships where user_id = ${input.userId} and institution_id = ${m.institutionId} and role = 'student'`;
   if (!student) throw notFound("Student not found.");
+  if (!can(m, { consent: ["record_any"] })) {
+    const [teaches] = await sql`
+      select 1 from space_members t join space_members s on s.space_id = t.space_id
+      join spaces sp on sp.id = t.space_id and sp.institution_id = ${m.institutionId}
+      where t.user_id = ${user.id} and t.role = 'lecturer' and s.user_id = ${input.userId} and s.role = 'student' limit 1`;
+    if (!teaches) throw forbidden("Only staff who teach this student can record consent.");
+  }
   await sql.begin(async (tx) => {
     await tx`insert into guardian_consents (user_id, guardian_name, guardian_contact, method, recorded_by)
       values (${input.userId}, ${input.guardianName}, ${input.guardianContact}, ${input.method}, ${user.id})`;
     await tx`update users set guardian_consent_at = now() where id = ${input.userId}`;
   });
-  await audit(user, "guardian_consent.record", { studentId: input.userId });
+  await audit(user, "guardian_consent.record", { studentId: input.userId }, m.institutionId);
   return Response.json({ ok: true });
 });

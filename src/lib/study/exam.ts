@@ -36,8 +36,8 @@ export async function runExamGeneration(examId: string): Promise<void> {
   >`update exams set status = 'running', error = null where id = ${examId}
     returning id, space_id, title, settings, source_document_ids, reference_document_ids, created_by`;
   if (!exam) return;
-  const [ctx] = await sql<{ institutionId: string; kind: "university" | "school" | "personal" }[]>`
-    select s.institution_id, i.kind from spaces s join institutions i on i.id = s.institution_id where s.id = ${exam.spaceId}`;
+  const [ctx] = await sql<{ institutionId: string | null; kind: string | null }[]>`
+    select s.institution_id, i.kind from spaces s left join institutions i on i.id = s.institution_id where s.id = ${exam.spaceId}`;
   const provider = await providerFor(ctx.institutionId);
   const s = exam.settings;
   let questions: Question[] = [];
@@ -47,7 +47,7 @@ export async function runExamGeneration(examId: string): Promise<void> {
     const material = await sourceMaterial(exam.sourceDocumentIds, 55000);
     const reference = exam.referenceDocumentIds.length ? await sourceMaterial(exam.referenceDocumentIds, 20000) : "";
     const meta = { institutionId: ctx.institutionId, userId: exam.createdBy, purpose: "exam" };
-    const system = studySystemPrompt(ctx.kind, s.language);
+    const system = studySystemPrompt((ctx.kind ?? "personal") as never, s.language);
     if (s.mode === "past_paper" && reference) {
       const user = [
         "Below is a past exam paper. Convert its questions into the JSON question format exactly as written, keeping their wording, marks and order.",
@@ -135,7 +135,7 @@ const freeGradeSchema = z.object({
 export async function gradeFree(
   q: Extract<Question, { type: "free" }>,
   answer: string,
-  ctx: { institutionId: string; userId: string },
+  ctx: { institutionId: string | null; userId: string },
 ): Promise<QuestionResult> {
   const text = (answer || "").trim();
   if (!text) return { correct: false, score: 0, max: q.marks, feedback: `No answer given. A full answer: ${q.modelAnswer}` };

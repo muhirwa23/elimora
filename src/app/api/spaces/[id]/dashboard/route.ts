@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { requireManage } from "@/lib/access";
 import { route } from "@/lib/http";
+import { courseCode } from "@/lib/tenancy";
 
 /** The lecturer's view of a class: who is active, what they ask, which concepts are weak. */
 export const GET = route(async (_req, ctx: RouteContext<"/api/spaces/[id]/dashboard">) => {
@@ -39,5 +40,5 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/spaces/[id]/dashbo
     const inactive = !s.lastActive || now - new Date(s.lastActive).getTime() > 7 * 864e5;
     return inactive || (s.mastery !== null && Number(s.mastery) < 0.5) || (s.avgScore !== null && Number(s.avgScore) < 0.5);
   });
-  return Response.json({ space: { id: space.id, name: space.name, joinCode: space.joinCode }, students, concepts, questions, pending, behind: behind.map((b) => b.id), usage });
+  return Response.json({ space: { id: space.id, name: space.name, joinCode: await courseCode(space.id) }, students, concepts, questions, pending, behind: behind.map((b) => b.id), usage });
 });

@@ -19,10 +19,10 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/as
   const input = body.parse(await readJson(req));
   const [set] = await db()<{ spaceId: string; documentId: string; kind: string }[]>`select space_id, document_id, kind from study_sets where id = ${id}`;
   if (!set || set.kind !== "whiteboard") throw notFound();
-  await spaceAccess(user, set.spaceId);
+  const { space } = await spaceAccess(user, set.spaceId);
   if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent first.");
-  const provider = await providerFor(user.institutionId);
-  const passages = await searchPassages({ spaceId: set.spaceId, query: input.question + " " + (input.sectionTitle ?? ""), documentIds: [set.documentId], limit: 5, provider, institutionId: user.institutionId });
+  const provider = await providerFor(space.institutionId);
+  const passages = await searchPassages({ spaceId: set.spaceId, query: input.question + " " + (input.sectionTitle ?? ""), documentIds: [set.documentId], limit: 5, provider, institutionId: space.institutionId });
   if (!provider) {
     const p = passages[0];
     return Response.json({
@@ -38,7 +38,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/as
   }
   const out = await completeJson(
     provider,
-    { institutionId: user.institutionId, userId: user.id, purpose: "whiteboard:ask" },
+    { institutionId: space.institutionId, userId: user.id, purpose: "whiteboard:ask" },
     [
       {
         role: "system",

@@ -21,7 +21,7 @@ export interface ProviderConfig {
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
 export interface CallMeta {
-  institutionId: string;
+  institutionId: string | null;
   userId?: string | null;
   purpose: string;
 }
@@ -42,7 +42,8 @@ function envProvider(): ProviderConfig | null {
   };
 }
 
-export async function providerFor(institutionId: string): Promise<ProviderConfig | null> {
+export async function providerFor(institutionId: string | null): Promise<ProviderConfig | null> {
+  if (!institutionId) return envProvider();
   const [row] = await db()<
     { name: string; baseUrl: string; apiKeyEnc: string; models: ModelOption[]; defaultModel: string; embeddingModel: string | null }[]
   >`select name, base_url, api_key_enc, models, default_model, embedding_model

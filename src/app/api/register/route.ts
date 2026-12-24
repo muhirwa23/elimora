@@ -1,0 +1,76 @@
+import { z } from "zod";
+import { APIError } from "better-auth/api";
+import { db } from "@/lib/db";
+import { auth } from "@/lib/identity/server";
+import { badRequest, HttpError, readJson, route } from "@/lib/http";
+import { clientIp, rateLimit } from "@/lib/ratelimit";
+import { checkCode, createInstitution, normaliseCode } from "@/lib/tenancy";
+import { audit } from "@/lib/access";
+
+const common = {
+  name: z.string().trim().min(2).max(80),
+  email: z.string().trim().toLowerCase().email().max(160),
+  password: z.string().min(8, "Use at least 8 characters").max(200),
+};
+const thisYear = new Date().getFullYear();
+
+const body = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("personal"), ...common }),
+  z.object({
+    mode: z.literal("institution"),
+    institutionName: z.string().trim().min(2).max(120),
+    kind: z.enum(["university", "school", "organisation", "programme"]),
+    ...common,
+  }),
+  z.object({
+    mode: z.literal("code"),
+    code: z.string().trim().min(4).max(20),
+    birthYear: z.coerce.number().int().min(1930).max(thisYear - 5).optional(),
+    ...common,
+  }),
+]);
+
+/**
+ * One registration endpoint for every portal. Better Auth creates the identity and sends the verification email;
+ * Elimora adds what the chosen path needs. Codes are checked now and redeemed after the email is confirmed.
+ */
+export const POST = route(async (req) => {
+  await rateLimit(`register:${clientIp(req)}`, 20, 60 * 60_000);
+  const input = body.parse(await readJson(req));
+  const sql = db();
+  if (input.mode === "code") {
+    const code = await checkCode(sql, input.code);
+    if (code.institutionKind === "school" && !input.birthYear) throw badRequest("Please add your year of birth to join a school.");
+  }
+  const [taken] = await sql`select 1 from users where lower(email) = ${input.email}`;
+  if (taken) throw badRequest("An account with this email already exists. Sign in instead, or reset your password.");
+
+  let userId: string;
+  try {
+    const res = await auth().api.signUpEmail({
+      body: { name: input.name, email: input.email, password: input.password, callbackURL: "/app/welcome" },
+      headers: req.headers,
+    });
+    userId = res.user.id;
+  } catch (err) {
+    if (err instanceof APIError) throw new HttpError(err.statusCode === 422 ? 400 : err.statusCode, err.body?.message || "Couldn't create the account.");
+    throw err;
+  }
+
+  try {
+    await sql.begin(async (tx) => {
+      if (input.mode === "institution") {
+        const institutionId = await createInstitution(tx, userId, { name: input.institutionName, kind: input.kind });
+        await tx`insert into audit_log (institution_id, user_id, action, detail) values (${institutionId}, ${userId}, 'institution.create', '{}'::jsonb)`;
+      }
+      if (input.mode === "code") {
+        await tx`update users set pending_code = ${normaliseCode(input.code)}, birth_year = ${input.birthYear ?? null} where id = ${userId}`;
+      }
+    });
+  } catch (err) {
+    await sql`delete from users where id = ${userId}`;
+    throw err;
+  }
+  await audit({ id: userId }, "signup", { mode: input.mode });
+  return Response.json({ ok: true, verifyEmail: true, email: input.email });
+});

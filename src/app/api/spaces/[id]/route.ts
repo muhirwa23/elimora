@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { requireManage, spaceAccess } from "@/lib/access";
 import { readJson, route } from "@/lib/http";
+import { courseCode } from "@/lib/tenancy";
 
 export const GET = route(async (_req, ctx: RouteContext<"/api/spaces/[id]">) => {
   const user = await requireUser();
@@ -21,7 +22,7 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/spaces/[id]">) => 
   const [counts] = await sql`select count(*) filter (where role = 'student')::int as students, count(*) filter (where role = 'lecturer')::int as lecturers
     from space_members where space_id = ${id}`;
   return Response.json({
-    space: { ...space, joinCode: access === "manage" ? space.joinCode : null },
+    space: { ...space, joinCode: access === "manage" && space.kind === "class" ? await courseCode(space.id) : null },
     access,
     documents,
     exams,

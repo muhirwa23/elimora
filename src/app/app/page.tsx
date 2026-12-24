@@ -81,7 +81,7 @@ function StatusChip({ status }: { status: RecentDoc["status"] }) {
 
 function NewSpaceModal({ open, onClose, me }: { open: boolean; onClose: () => void; me: Me }) {
   const router = useRouter();
-  const canClass = me.user.role !== "student" && me.institution.kind !== "personal";
+  const canClass = me.can.createCourse;
   const [kind, setKind] = useState<"class" | "personal">(canClass ? "class" : "personal");
   const [name, setName] = useState("");
   const [subject, setSubject] = useState("");

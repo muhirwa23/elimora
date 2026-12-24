@@ -4,10 +4,19 @@ set -euo pipefail
 B=${1:-http://localhost:3100}
 J=/tmp/elimora-smoke; rm -rf $J; mkdir -p $J
 T="$J/t.cookies"; S="$J/s.cookies"
-r() { curl -sSk -b "$1" -c "$1" -H 'content-type: application/json' "${@:2}"; }
+r() { curl -sSk -b "$1" -c "$1" -H 'content-type: application/json' -H "origin: $B" "${@:2}"; }
+DBURL=${DATABASE_URL:-postgres://elimora:elimora@localhost/elimora}
+# Opens the newest verification link sent to $2, signing the jar $1 in (development mail outbox).
+verify() {
+  local link; for i in $(seq 1 20); do
+    link=$(psql "$DBURL" -tAc "select substring(body_text from 'https?://[^[:space:]]+') from mail_outbox where lower(to_email)=lower('$2') and kind='verify_email' order by created_at desc limit 1")
+    [ -n "$link" ] && break; sleep 0.3; done
+  curl -sSk -b "$1" -c "$1" -o /dev/null "$B/${link#*://*/}" -w "verify %{http_code}\n" || true
+}
 E="lect$RANDOM@example.com"
 echo "== lecturer signs up a school"
-r $T -X POST $B/api/auth/signup -d "{\"mode\":\"institution\",\"institutionName\":\"Smoke Academy\",\"kind\":\"school\",\"name\":\"Teacher One\",\"email\":\"$E\",\"password\":\"password123\"}"; echo
+r $T -X POST $B/api/register -d "{\"mode\":\"institution\",\"institutionName\":\"Smoke Academy\",\"kind\":\"school\",\"name\":\"Teacher One\",\"email\":\"$E\",\"password\":\"password123\"}"; echo
+verify $T "$E"
 r $T $B/api/me | head -c 300; echo
 SP=$(r $T -X POST $B/api/spaces -d '{"name":"S5 Biology","subject":"Biology","level":"S5"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
 CODE=$(r $T $B/api/spaces/$SP | python3 -c 'import sys,json;print(json.load(sys.stdin)["space"]["joinCode"])')
@@ -17,7 +26,10 @@ DOC=$(curl -sSk -b $T -F file=@tests/fixtures/cells.pdf -F purpose=material $B/a
 for i in $(seq 1 30); do st=$(r $T $B/api/documents/$DOC | python3 -c 'import sys,json;print(json.load(sys.stdin)["document"]["status"])'); [ "$st" = ready ] && break; [ "$st" = failed ] && { r $T $B/api/documents/$DOC; exit 1; }; sleep 1; done
 echo "doc status $st"
 echo "== student joins with code (age 15 -> needs consent)"
-r $S -X POST $B/api/auth/signup -d "{\"mode\":\"join\",\"code\":\"$CODE\",\"name\":\"Student A\",\"email\":\"stu$RANDOM@example.com\",\"password\":\"password123\",\"birthYear\":$(( $(date +%Y) - 15 ))}"; echo
+SE="stu$RANDOM@example.com"
+r $S -X POST $B/api/register -d "{\"mode\":\"code\",\"code\":\"$CODE\",\"name\":\"Student A\",\"email\":\"$SE\",\"password\":\"password123\",\"birthYear\":$(( $(date +%Y) - 15 ))}"; echo
+verify $S "$SE"
+r $S -X POST $B/api/enroll -d "{\"code\":\"$CODE\"}"; echo
 CH=$(r $S -X POST $B/api/chats -d "{\"spaceId\":\"$SP\",\"documentId\":\"$DOC\"}" | python3 -c 'import sys,json;print(json.load(sys.stdin)["chat"]["id"])')
 echo "chat before consent:"; r $S -X POST $B/api/chats/$CH/messages -d '{"content":"What do mitochondria do?"}'; echo
 SID=$(r $S $B/api/me | python3 -c 'import sys,json;print(json.load(sys.stdin)["user"]["id"])')

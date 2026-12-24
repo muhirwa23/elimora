@@ -22,9 +22,10 @@ interface SavedProvider {
 
 interface Member {
   id: string;
+  userId: string;
   name: string;
   email: string;
-  role: "admin" | "lecturer" | "student";
+  role: "owner" | "admin" | "coordinator" | "course_admin" | "teacher" | "contributor" | "student";
   birthYear: number | null;
   needsGuardianConsent: boolean;
   guardianConsentAt: string | null;
@@ -33,7 +34,7 @@ interface Member {
 
 interface MembersData {
   members: Member[];
-  usage: { promptTokens: number | string; completionTokens: number | string; calls: number };
+  usage: { promptTokens: number | string; completionTokens: number | string; calls: number } | null;
 }
 
 type PresetId = "deepseek" | "openrouter" | "custom";
@@ -78,13 +79,16 @@ function CardHead({ icon, title, children }: { icon: ReactNode; title: string; c
   );
 }
 
-const ROLE_LABEL: Record<Member["role"], string> = { admin: "Admin", lecturer: "Lecturer", student: "Student" };
+const ROLE_LABEL: Record<Member["role"], string> = {
+  owner: "Owner", admin: "Admin", coordinator: "Coordinator", course_admin: "Course admin",
+  teacher: "Teacher", contributor: "Contributor", student: "Student",
+};
 
 function AccountCard({ me }: { me: Me }) {
   const rows: [string, string][] = [
     ["Name", me.user.name],
     ["Email", me.user.email],
-    ["Role", ROLE_LABEL[me.user.role]],
+    ["Role", me.memberships.find((m) => m.institutionId === me.institution.id)?.roleLabel ?? "Learner"],
     ["Institution", me.institution.kind === "personal" ? "Personal account" : me.institution.name],
   ];
   return (
@@ -346,39 +350,6 @@ function ProviderForm({ saved, onChange }: { saved: SavedProvider | null; onChan
   );
 }
 
-function StaffCodeCard({ code }: { code: string | null }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Card className="p-5 sm:p-6">
-      <CardHead icon={<KeyRound className="size-5" />} title="Staff code">
-        Share this code with your lecturers. They create their account with “Join with a code” and can then make classes.
-      </CardHead>
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="rounded-xl bg-sage px-4 py-2 font-display text-[24px] font-extrabold tracking-[0.18em]">{code ?? "—"}</span>
-        {code && (
-          <Button
-            size="sm"
-            variant="outline"
-            icon={copied ? <Check className="size-4" /> : <Copy className="size-4" />}
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(code);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1600);
-              } catch {
-                window.prompt("Copy this code:", code);
-              }
-            }}
-          >
-            {copied ? "Copied" : "Copy"}
-          </Button>
-        )}
-      </div>
-      <p className="mt-3 text-[12px] text-muted">Keep it among staff: anyone with this code can join as a lecturer.</p>
-    </Card>
-  );
-}
-
 function ConsentModal({ student, onClose, onDone }: { student: Member; onClose: () => void; onDone: () => void }) {
   const [guardianName, setGuardianName] = useState("");
   const [guardianContact, setGuardianContact] = useState("");
@@ -393,7 +364,7 @@ function ConsentModal({ student, onClose, onDone }: { student: Member; onClose: 
     setBusy(true);
     setError(null);
     try {
-      await api("/api/admin/consent", { body: { userId: student.id, guardianName: guardianName.trim(), guardianContact: guardianContact.trim(), method: method.trim() } });
+      await api("/api/admin/consent", { body: { userId: student.userId, guardianName: guardianName.trim(), guardianContact: guardianContact.trim(), method: method.trim() } });
       onDone();
     } catch (err) {
       setError((err as Error).message);
@@ -437,7 +408,7 @@ function ConsentModal({ student, onClose, onDone }: { student: Member; onClose: 
 }
 
 function PeopleCard() {
-  const { data, error, mutate } = useApi<MembersData>("/api/admin/members");
+  const { data, error, mutate } = useApi<MembersData>("/api/institution/members");
   const [filter, setFilter] = useState<"all" | "staff" | "students" | "consent">("all");
   const [query, setQuery] = useState("");
   const [consentFor, setConsentFor] = useState<Member | null>(null);
@@ -464,9 +435,9 @@ function PeopleCard() {
         <>
           <div className="mb-4 grid grid-cols-3 gap-2">
             {[
-              ["AI requests", fmt(data.usage.calls)],
-              ["Tokens in", fmt(data.usage.promptTokens)],
-              ["Tokens out", fmt(data.usage.completionTokens)],
+              ["AI requests", fmt(data.usage?.calls ?? 0)],
+              ["Tokens in", fmt(data.usage?.promptTokens ?? 0)],
+              ["Tokens out", fmt(data.usage?.completionTokens ?? 0)],
             ].map(([k, v]) => (
               <div key={k} className="rounded-xl bg-cream/80 px-3 py-2.5">
                 <div className="font-display text-[18px] font-extrabold leading-tight">{v}</div>
@@ -503,7 +474,7 @@ function PeopleCard() {
                       <div className="truncate text-[14px] font-semibold">{m.name}</div>
                       <div className="truncate text-[12px] text-muted">{m.email}</div>
                     </div>
-                    <Badge tone={m.role === "admin" ? "ink" : m.role === "lecturer" ? "lime" : "sage"}>{ROLE_LABEL[m.role]}</Badge>
+                    <Badge tone={m.role === "owner" || m.role === "admin" ? "ink" : m.role === "student" ? "sage" : "lime"}>{ROLE_LABEL[m.role]}</Badge>
                     {m.role === "student" && (
                       <span className="flex items-center gap-2">
                         {needs ? (
@@ -581,7 +552,6 @@ export default function SettingsPage() {
       </header>
       <AccountCard me={me} />
       {admin && <ProviderCard />}
-      {admin && institution && <StaffCodeCard code={me.institution.staffCode} />}
       {admin && institution && <PeopleCard />}
       <PrivacyCard />
     </div>
