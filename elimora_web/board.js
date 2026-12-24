@@ -92,7 +92,7 @@ export function plot(g, fnSrc, xmin, xmax, box, colors = {}) {
   const d = xs.map((x, k) => `${k ? 'L' : 'M'}${sx(x).toFixed(1)},${sy(ys[k]).toFixed(1)}`).join('');
   const path = el('path', { d, class: 'chalk-line', stroke: colors.curve || '#ffd77a' }, g);
   if (colors.curve) path.setAttribute('style', `stroke:${colors.curve}`);
-  const lbl = el('text', { x: box.x + 6, y: box.y + 18, 'font-size': 16 }, g);
+  const lbl = el('text', { x: box.x + box.w - 8, y: box.y + 18, 'font-size': 16, 'text-anchor': 'end' }, g);
   lbl.textContent = `y = ${fnSrc}`;
   if (colors.text) lbl.setAttribute('style', `fill:${colors.text}`);
   return { sx, sy, f, ymin, ymax, path };
