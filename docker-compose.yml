@@ -3,8 +3,8 @@
 name: elimora
 
 x-app: &app
-  build: .
   image: elimora:latest
+  pull_policy: never
   restart: unless-stopped
   env_file: .env
   environment:
@@ -34,12 +34,13 @@ services:
     shm_size: 256mb
 
   migrate:
-    image: elimora:latest
+    # Builds the shared image once; app and worker reuse it.
     build: .
+    image: elimora:latest
     env_file: .env
     environment:
       DATABASE_URL: postgres://elimora:${POSTGRES_PASSWORD}@db:5432/elimora
-    command: ["npx", "tsx", "scripts/migrate.ts"]
+    command: ["node_modules/.bin/tsx", "scripts/migrate.ts"]
     depends_on:
       db:
         condition: service_healthy
@@ -51,7 +52,7 @@ services:
 
   worker:
     <<: *app
-    command: ["npx", "tsx", "scripts/worker.ts"]
+    command: ["node_modules/.bin/tsx", "scripts/worker.ts"]
     healthcheck:
       disable: true
 
