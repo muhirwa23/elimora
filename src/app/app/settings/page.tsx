@@ -58,7 +58,7 @@ function AccountCard({ me }: { me: Me }) {
                 <div className="truncate text-[14px] font-semibold">{m.institutionName}</div>
                 <div className="truncate text-[12px] text-muted">{m.roleLabel} · {ACCESS_LABEL[m.accessSource] ?? m.accessSource}</div>
               </div>
-              {m.status === "active" ? <Badge tone="mint">Active</Badge> : <Badge tone="amber">{m.status === "institution_suspended" ? "Institution paused" : m.status === "suspended" ? "Suspended" : "Closed"}</Badge>}
+              {m.status === "active" ? <Badge tone="mint">Active</Badge> : <Badge tone="amber">{m.status === "institution_suspended" ? "Institution paused" : m.status === "licence_ended" ? "Licence ended" : m.status === "suspended" ? "Suspended" : "Closed"}</Badge>}
             </li>
           ))}
         </ul>

@@ -57,10 +57,12 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - Tests: `tests/api/courses.test.ts` (7). Full API suite 52/52, unit 75/75, smoke and AI smoke pass, browser walk-through steps 63–71.
 
 ## Step 6 — Licensing and monitoring
-- [ ] Licences and seats; enforced on every join path
-- [ ] Utilisation and licence status in the portal
-- [ ] Monitoring: code joins, enrolment dates, activity, progress, completion; exports
-- [ ] Platform admin: institutions, licences, suspension
+- [x] Licences and seats; enforced on every join path — code, course code, invitation (sending and accepting), reactivation; row lock on the institution. Closing an account frees a place. Lowering places never removes students
+- [x] Licence end — students keep access for a 14-day grace period (`LICENCE_GRACE_DAYS`), then lose course access (status `licence_ended`, notice on their home page); staff keep the portal to renew and export
+- [x] Utilisation and licence status in the portal — `/institution/licence`: state banner, places meter, licence history, places taken by codes, joins per month; owners/admins request more places (`licence_requests`, migration 0006), team notified by email
+- [x] Monitoring — `/institution/reports`: joins per week by source, per-code joins and retention, per-course completion (share of published material each student opened), opened-everything, active/inactive, exam average; courses CSV and students CSV (formula-injection guarded, shared `src/lib/csv.ts`). Teachers see their own courses; contributors have no reports
+- [x] Platform admin (Elimora team console) — `/platform` with its own sign-in: all institutions with licence state, places, requests; issue/change licences, answer/decline requests (emails the requester), pause/reactivate an institution (emails its admins). Rights granted only by `scripts/platform-admin.ts` on the server; `/admin/set-role` disabled over the web. Every action lands in the institution's activity log
+- Tests: `tests/api/licence.test.ts` (7). API 59/59, unit 75/75, smoke and AI smoke pass, browser walk-through steps 72–77 with no problems.
 
 ## Step 7 — UI/UX refinement
 - [ ] No placeholders; empty/loading/error states everywhere

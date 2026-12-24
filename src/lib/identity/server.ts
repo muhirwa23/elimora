@@ -46,6 +46,8 @@ const DISABLED = [
   "/organization/add-team-member", "/organization/remove-team-member", "/organization/list-team-members",
   "/organization/list-user-teams", "/organization/set-active-team",
   "/admin/impersonate-user", "/admin/stop-impersonating", "/admin/set-user-password", "/admin/create-user", "/admin/remove-user", "/admin/update-user",
+  // Platform-admin rights are granted only from the server (scripts/platform-admin.ts), never over the web.
+  "/admin/set-role",
 ];
 
 const ts = { createdAt: "created_at", updatedAt: "updated_at" };

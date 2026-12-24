@@ -66,7 +66,8 @@ export async function mePayload(user: Viewer) {
       institutionKind: m.institutionKind,
       role: m.role,
       roleLabel: ROLE_LABELS[m.role],
-      status: m.institutionStatus === "suspended" ? "institution_suspended" : m.status,
+      status: m.institutionStatus === "suspended" ? "institution_suspended"
+        : m.status === "active" && m.role === "student" && !m.institutionLicensed ? "licence_ended" : m.status,
       accessSource: m.accessSource,
     })),
     hasStaffRole: staff.length > 0,

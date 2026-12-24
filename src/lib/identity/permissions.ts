@@ -15,7 +15,7 @@ export const statements = {
   course: ["create", "manage_any"],
   material: ["manage_any", "publish_any"],
   report: ["view_all", "export"],
-  licence: ["view"],
+  licence: ["view", "request"],
   consent: ["record_any"],
 } as const;
 

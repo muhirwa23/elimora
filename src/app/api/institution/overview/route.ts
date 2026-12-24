@@ -23,6 +23,7 @@ export const GET = route(async () => {
       licence: can(m, { licence: ["view"] }),
       settings: can(m, { institution: ["update"] }),
       audit: can(m, { institution: ["audit"] }),
+      monitor: m.role !== "contributor",
     },
     seats: can(m, { licence: ["view"] }) ? await seatStatus(db(), m.institutionId) : null,
     institutions: user.memberships

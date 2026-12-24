@@ -6,6 +6,8 @@ import { roleCan, STAFF_ROLES, type InstitutionRole, type Permission } from "./i
 
 export type InstitutionKind = "university" | "school" | "organisation" | "programme";
 export type MembershipStatus = "active" | "suspended" | "deactivated";
+/** Days students keep access after an institution's licence ends, so a late renewal doesn't cut a class off. */
+export const LICENCE_GRACE_DAYS = 14;
 
 export interface Membership {
   id: string;
@@ -13,6 +15,8 @@ export interface Membership {
   institutionName: string;
   institutionKind: InstitutionKind;
   institutionStatus: "active" | "suspended";
+  /** A licence is active today, or ended less than LICENCE_GRACE_DAYS ago. Students need it; staff don't. */
+  institutionLicensed: boolean;
   role: InstitutionRole;
   status: MembershipStatus;
   accessSource: string;
@@ -50,6 +54,8 @@ export async function currentUser(): Promise<Viewer | null> {
   if (!u || (u as unknown as { banned: boolean }).banned || !u.emailVerified) return null;
   const memberships = await sql<Membership[]>`
     select m.id, m.institution_id, i.name as institution_name, i.kind as institution_kind, i.status as institution_status,
+           exists (select 1 from licences l where l.institution_id = i.id and l.status = 'active'
+                   and current_date between l.starts_on and l.ends_on + ${LICENCE_GRACE_DAYS}::int) as institution_licensed,
            m.role, m.status, m.access_source, m.created_at
     from memberships m join institutions i on i.id = m.institution_id
     where m.user_id = ${u.id} order by m.created_at`;
@@ -64,15 +70,21 @@ export async function requireUser(): Promise<Viewer> {
   return user;
 }
 
+/**
+ * A membership grants access when it is active, its institution is active, and, for students, the institution
+ * is licensed (or within the grace period). Staff keep the portal after a licence ends so they can renew and export.
+ */
+const grants = (m: Membership) => m.status === "active" && m.institutionStatus === "active" && (m.role !== "student" || m.institutionLicensed);
+
 /** Active membership in an active institution, or null. Suspended/deactivated memberships grant nothing. */
 export function membershipIn(user: Viewer, institutionId: string | null | undefined): Membership | null {
   if (!institutionId) return null;
   const m = user.memberships.find((x) => x.institutionId === institutionId);
-  return m && m.status === "active" && m.institutionStatus === "active" ? m : null;
+  return m && grants(m) ? m : null;
 }
 
 export function activeMemberships(user: Viewer): Membership[] {
-  return user.memberships.filter((m) => m.status === "active" && m.institutionStatus === "active");
+  return user.memberships.filter(grants);
 }
 
 export function isStaff(m: Membership | null): boolean {

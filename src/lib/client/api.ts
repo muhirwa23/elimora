@@ -65,7 +65,7 @@ export interface Me {
   };
   memberships: {
     id: string; institutionId: string; institutionName: string; institutionKind: string; role: string; roleLabel: string;
-    status: "active" | "suspended" | "deactivated" | "institution_suspended"; accessSource: string;
+    status: "active" | "suspended" | "deactivated" | "institution_suspended" | "licence_ended"; accessSource: string;
   }[];
   hasStaffRole: boolean;
   institution: { id: string | null; name: string; kind: "university" | "school" | "organisation" | "programme" | "personal"; staffCode: string | null };

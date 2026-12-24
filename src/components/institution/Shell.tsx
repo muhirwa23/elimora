@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { mutate as globalMutate } from "swr";
 import {
-  Activity, BookOpen, Building2, ChevronsUpDown, GraduationCap, KeyRound, LayoutDashboard, LogOut, Mail, Menu, Settings, ShieldCheck, UserCog, X } from "lucide-react";
+  Activity, BadgeCheck, BookOpen, ChartColumn, Building2, ChevronsUpDown, GraduationCap, KeyRound, LayoutDashboard, LogOut, Mail, Menu, Settings, ShieldCheck, UserCog, X } from "lucide-react";
 import { api } from "@/lib/client/api";
 import { useOverview, type Overview } from "@/lib/client/institution";
 import { Button, cn, ErrorNote, Logo, Spinner } from "@/components/ui";
@@ -16,8 +16,10 @@ const NAV: NavItem[] = [
   { href: "/institution/courses", label: "Courses", icon: <BookOpen className="size-[18px]" />, show: () => true },
   { href: "/institution/students", label: "Students", icon: <GraduationCap className="size-[18px]" />, show: (p) => p.reports },
   { href: "/institution/staff", label: "Staff", icon: <UserCog className="size-[18px]" />, show: (p) => p.manageStaff },
+  { href: "/institution/reports", label: "Reports", icon: <ChartColumn className="size-[18px]" />, show: (p) => p.monitor },
   { href: "/institution/codes", label: "Enrollment codes", icon: <KeyRound className="size-[18px]" />, show: (p) => p.codes },
   { href: "/institution/invitations", label: "Invitations", icon: <Mail className="size-[18px]" />, show: (p) => p.manageStaff || p.manageStudents },
+  { href: "/institution/licence", label: "Licence", icon: <BadgeCheck className="size-[18px]" />, show: (p) => p.licence },
   { href: "/institution/activity", label: "Activity log", icon: <Activity className="size-[18px]" />, show: (p) => p.audit },
   { href: "/institution/settings", label: "Settings", icon: <Settings className="size-[18px]" />, show: (p) => p.settings },
 ];

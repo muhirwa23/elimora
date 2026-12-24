@@ -2,12 +2,8 @@ import { db } from "@/lib/db";
 import { requirePermission, requireStaffInstitution, requireUser } from "@/lib/auth";
 import { audit } from "@/lib/access";
 import { route } from "@/lib/http";
+import { csvCell } from "@/lib/csv";
 
-const csvCell = (v: unknown) => {
-  let s = v == null ? "" : v instanceof Date ? v.toISOString() : String(v);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // stop spreadsheet formula injection
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
 
 /** CSV of the institution's students for spreadsheets. Needs report:export. */
 export const GET = route(async () => {

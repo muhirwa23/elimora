@@ -2,7 +2,7 @@
 // then each screen is opened and photographed at desktop and phone sizes.
 //   BASE=http://localhost:3000 OUT=/tmp/qa node tests/e2e/qa.mjs
 import fs from "node:fs";
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 const { chromium, devices } = await import(process.env.PW_MODULE || "playwright");
 import path from "node:path";
 
@@ -29,7 +29,8 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 function watch(page, label) {
   // Expected refusals: wrong passwords and bad codes on the forms, and a learner opening the institution portal.
-  const expected = (m) => (label === "forms" && /status of (401|400)/.test(m.text())) || (/status of 403/.test(m.text()) && /\/api\/institution\/overview/.test(m.location()?.url ?? ""));
+  const expected = (m) => (label === "forms" && /status of (401|400)/.test(m.text())) || (/status of 403/.test(m.text()) && /\/api\/institution\/overview/.test(m.location()?.url ?? ""))
+    || (/status of 404/.test(m.text()) && /\/api\/platform\//.test(m.location()?.url ?? ""));
   page.on("console", (m) => m.type() === "error" && !expected(m) && problems.push(`[${label}] console: ${m.text().slice(0, 300)}`));
   page.on("pageerror", (e) => problems.push(`[${label}] pageerror: ${e.message.slice(0, 300)}`));
   page.on("response", (r) => r.status() >= 500 && problems.push(`[${label}] ${r.status()} ${r.url()}`));
@@ -393,6 +394,52 @@ await step("courses: create, add a draft, publish to a group, enrol", async () =
   await shot(sp, "70-student-sees-published", 800);
   await ap.getByRole("button", { name: "Staff" }).click();
   await shot(ap, "71-portal-course-staff", 600);
+});
+
+await step("licence, reports and the Elimora team console", async () => {
+  await ap.goto(BASE + "/institution/reports");
+  await ap.getByRole("heading", { name: "Reports" }).waitFor();
+  await ap.getByText("Cell Biology").first().waitFor();
+  await shot(ap, "72-portal-reports", 1200);
+  await ap.goto(BASE + "/institution/licence");
+  await ap.getByRole("heading", { name: /licence and places/i }).waitFor();
+  await ap.getByLabel(/student places needed/i).fill("120");
+  await ap.getByLabel(/note for elimora/i).fill("Second intake in January");
+  await ap.getByRole("button", { name: /send request/i }).click();
+  await ap.getByText(/your request is with/i).waitFor();
+  await shot(ap, "73-portal-licence", 1000);
+  // An Elimora team member (granted on the server, never over the web) answers it.
+  const teamEmail = `qa-team-${stamp}@example.com`;
+  const team = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  team.setDefaultTimeout(10000);
+  await registerAndVerify(team.request, { mode: "personal", name: "Team Member", email: teamEmail, password: `QaPass-${stamp}t` });
+  execFileSync("psql", [DB, "-qc", `update users set platform_role = 'platform_admin' where email = '${teamEmail}'`]);
+  await team.clearCookies();
+  const tp = await team.newPage();
+  watch(tp, "console");
+  await tp.goto(BASE + "/platform");
+  await tp.waitForURL(/platform\/login/);
+  await tp.getByLabel("Email").fill(teamEmail);
+  await tp.getByLabel("Password").fill(`QaPass-${stamp}t`);
+  await tp.getByRole("button", { name: /sign in to the console/i }).click();
+  await tp.waitForURL(/\/platform$/);
+  await tp.getByRole("heading", { name: "Institutions" }).waitFor();
+  await shot(tp, "74-console-institutions", 800);
+  const instId = (await json(admin.request, "GET", "/api/institution/overview")).institution.id;
+  await tp.locator(`a[href="/platform/institutions/${instId}"]`).click();
+  await tp.getByText("Second intake in January").waitFor();
+  await shot(tp, "75-console-institution", 800);
+  await tp.getByRole("button", { name: /issue licence/i }).nth(1).click();
+  await tp.getByRole("dialog").getByRole("button", { name: /issue licence/i }).click();
+  await tp.getByText("Answered").waitFor();
+  await shot(tp, "76-console-licence-issued", 600);
+  await ap.reload();
+  await ap.getByText("Answered").waitFor();
+  await shot(ap, "77-portal-licence-answered", 600);
+  // A learner is turned away from the console.
+  await sp.goto(BASE + "/platform");
+  await sp.getByText(/for the elimora team/i).waitFor();
+  await team.close();
 });
 
 fs.writeFileSync(path.join(OUT, "problems.txt"), problems.join("\n") + "\n");

@@ -442,7 +442,9 @@ function HomeInner() {
                 <p key={m.id} className="rounded-xl bg-amber/15 px-3 py-2 text-[13px] text-[#7a4a1d]" role="status">
                   {m.status === "institution_suspended"
                     ? `${m.institutionName}'s account is paused, so its courses are hidden for now.`
-                    : m.status === "suspended"
+                    : m.status === "licence_ended"
+                      ? `${m.institutionName}'s Elimora licence has ended, so its courses are hidden until the institution renews it. Your own library still works.`
+                      : m.status === "suspended"
                       ? `Your access at ${m.institutionName} is suspended. Contact the institution if you think this is a mistake.`
                       : `Your account at ${m.institutionName} has been closed.`}
                 </p>
