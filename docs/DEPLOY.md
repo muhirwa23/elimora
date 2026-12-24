@@ -1,0 +1,60 @@
+# Running Elimora on your own server (Stretch Cloud or any Ubuntu VPS)
+
+Everything runs in Docker on one server: the database (Postgres with pgvector), the web app, a background worker that reads uploads and makes study sets, Caddy for HTTPS, and a nightly database backup.
+
+## 1. What to buy
+- A VPS with **2 vCPU, 4 GB RAM, 40 GB+ SSD**, Ubuntu 24.04 LTS. (Stretch Cloud's 2 CPU / 4 GB plan fits a pilot of a few hundred students.)
+- A domain or subdomain, for example `learn.elimora.rw`. Add a DNS **A record** pointing it at the server's public IP.
+
+## 2. Give access with an SSH key (no passwords)
+On the server provider's panel, add your SSH **public** key when creating the server. To let someone help you deploy, add their public key to `/home/<user>/.ssh/authorized_keys` and remove it afterwards. Never share a password or private key in chat.
+
+## 3. Install Docker (once)
+```bash
+sudo apt update && sudo apt -y upgrade
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER   # log out and in again
+sudo ufw allow OpenSSH && sudo ufw allow 80 && sudo ufw allow 443 && sudo ufw --force enable
+```
+
+## 4. Get the code and configure
+```bash
+git clone -b elimora-app https://github.com/muhirwa23/elimora.git
+cd elimora
+cp .env.example .env
+nano .env    # set DOMAIN, and generate POSTGRES_PASSWORD and APP_SECRET with: openssl rand -base64 32
+```
+Keep `.env` safe: `APP_SECRET` encrypts the saved AI key; if it changes, re-enter the key in Settings.
+
+## 5. Start
+```bash
+docker compose up -d --build
+docker compose ps          # all services "running"/"healthy"; migrate shows "exited (0)"
+docker compose logs -f app worker
+```
+Open `https://<your domain>` and choose **Get started > My school or university**. The first account becomes the admin.
+
+## 6. Connect the AI model
+In the app: **Settings > AI model**. Pick DeepSeek or OpenRouter, paste your API key, choose the default model, then **Test connection**. Without a model the app still works: answers quote the notes and study sets are built from the notes' own sentences.
+
+## Updating
+```bash
+cd elimora && git pull && docker compose up -d --build
+```
+Migrations run automatically before the app starts.
+
+## Backups
+`backups/` gets a compressed dump every night at 01:30 Kigali time (kept 14 days by default). Copy them off the server regularly (for example `scp` or `rclone` to another location). Restore:
+```bash
+gunzip -c backups/elimora-YYYY-MM-DD-0130.sql.gz | docker compose exec -T db psql -U elimora -d elimora
+```
+
+## Data protection notes (Rwanda)
+- Personal data stays on this server. Register as a data controller/processor with NCSA before the pilot.
+- Students under 16 need a parent's or guardian's consent: Elimora blocks its AI features for them until a lecturer or admin records the consent (Teach dashboard or Settings > People).
+- What goes to the AI provider: the student's question and the relevant passages of class notes, never names or emails. If notes leave Rwanda this way, check that the provider and transfer are covered under the law (adequacy or authorisation) or use a provider hosted in Rwanda.
+- Breaches must be reported within 48 hours; keep `docker compose logs` and the `audit_log` table for investigations.
+
+## Sizing and limits
+- Uploads up to 50 MB (`MAX_UPLOAD_MB`). Scanned PDFs without a text layer are not read yet (text recognition is planned).
+- One worker handles jobs one at a time; add more with `docker compose up -d --scale worker=2` if study sets queue up.
