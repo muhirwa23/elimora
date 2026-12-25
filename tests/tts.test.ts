@@ -8,12 +8,17 @@ import {
   TtsError,
   audioFromInteraction,
   cleanSpeechText,
+  encodeMp3,
+  pcmFromBytes,
   pcmToWav,
+  rateLimitInfo,
+  splitAtPauses,
   speechPath,
   speechSignatureOk,
   ttsProvider,
 } from "@/lib/ai/tts";
 import { startPoint } from "@/lib/client/voice";
+import { groupSteps } from "@/lib/ai/tts-store";
 
 const KEY = "AIzaTTStestKey_0123456789abcdefghijklm";
 
@@ -21,7 +26,7 @@ describe("choosing the voice", () => {
   it("uses Gemini with the existing key, a clear voice and the light TTS model by default", () => {
     const p = ttsProvider({ GEMINI_API_KEY: KEY })!;
     expect(p.id).toBe("gemini");
-    expect(p.voiceKey).toBe(`gemini:${GEMINI_TTS_DEFAULT_MODEL}:${GEMINI_TTS_DEFAULT_VOICE}:1`);
+    expect(p.voiceKey).toBe(`gemini:${GEMINI_TTS_DEFAULT_MODEL}:${GEMINI_TTS_DEFAULT_VOICE}:mp3-1`);
   });
 
   it("is off without a key, or when set to the device voice", () => {
@@ -30,7 +35,7 @@ describe("choosing the voice", () => {
   });
 
   it("reads the model and voice settings, and ignores a voice name it doesn't know", () => {
-    expect(ttsProvider({ GEMINI_API_KEY: KEY, GEMINI_TTS_MODEL: "gemini-3.8-flash-tts", GEMINI_TTS_VOICE: "charon" })!.voiceKey).toBe("gemini:gemini-3.8-flash-tts:Charon:1");
+    expect(ttsProvider({ GEMINI_API_KEY: KEY, GEMINI_TTS_MODEL: "gemini-3.8-flash-tts", GEMINI_TTS_VOICE: "charon" })!.voiceKey).toBe("gemini:gemini-3.8-flash-tts:Charon:mp3-1");
     expect(ttsProvider({ GEMINI_API_KEY: KEY, GEMINI_TTS_VOICE: "Robot<script>" })!.voiceKey).toContain(`:${GEMINI_TTS_DEFAULT_VOICE}:`);
   });
 
@@ -56,12 +61,88 @@ describe("signed audio addresses", () => {
     expect(path).not.toContain(KEY);
   });
 
-  it("caps the length of one request", () => {
-    expect(cleanSpeechText("a ".repeat(500)).length).toBeLessThanOrEqual(TTS_MAX_CHARS);
+  it("leaves a step too long for the server voice to the device voice", () => {
+    expect(cleanSpeechText("a ".repeat(TTS_MAX_CHARS))).toBe("");
+    expect(cleanSpeechText(" Cells  make\nATP. ")).toBe("Cells make ATP.");
+  });
+
+  it("puts several board steps in one request, kept short", () => {
+    const steps = ["a".repeat(400), "b".repeat(400), "c".repeat(400), "d".repeat(50)];
+    expect(groupSteps(steps).map((g) => g.length)).toEqual([2, 2]);
+    expect(groupSteps(["one", "two", "three"])).toEqual([["one", "two", "three"]]);
+  });
+});
+
+/** Speech-like test audio: a tone for each step, with pauses between words and a longer pause between steps. */
+function fakeSpeech(stepWords: number[], sampleRate = 24000) {
+  const parts: number[] = [];
+  const tone = (secs: number) => { for (let i = 0; i < secs * sampleRate; i++) parts.push(Math.round(Math.sin(i / 6) * 9000)); };
+  const quiet = (secs: number) => { for (let i = 0; i < secs * sampleRate; i++) parts.push(0); };
+  const ends: number[] = [];
+  stepWords.forEach((n, k) => {
+    for (let w = 0; w < n; w++) {
+      tone(0.28);
+      quiet(0.07); // short gaps between words (too short to cut at)
+    }
+    ends.push(parts.length);
+    if (k < stepWords.length - 1) quiet(0.55);
+  });
+  return { pcm: { samples: Int16Array.from(parts), sampleRate }, ends };
+}
+
+describe("cutting one request into board steps", () => {
+  it("cuts at the pauses between steps, even when the words' share is a bit off", () => {
+    const { pcm, ends } = fakeSpeech([6, 14, 9]);
+    // Character counts that don't match the audio exactly, as with real speech.
+    const pieces = splitAtPauses(pcm, [60, 120, 95]);
+    expect(pieces).toHaveLength(3);
+    expect(pieces.reduce((a, p) => a + p.length, 0)).toBe(pcm.samples.length);
+    let at = 0;
+    for (let k = 0; k < 2; k++) {
+      at += pieces[k].length;
+      // Each cut falls inside the 0.55 s pause after the step's last word.
+      expect(at).toBeGreaterThan(ends[k]);
+      expect(at).toBeLessThan(ends[k] + 0.55 * 24000);
+    }
+  });
+
+  it("keeps a single step whole", () => {
+    const { pcm } = fakeSpeech([4]);
+    expect(splitAtPauses(pcm, [40])).toEqual([pcm.samples]);
   });
 });
 
 describe("audio handling", () => {
+  it("encodes small MP3: about 4 KB a second", () => {
+    const { pcm } = fakeSpeech([10]); // 3.5 s
+    const mp3 = encodeMp3(pcm);
+    const secs = pcm.samples.length / pcm.sampleRate;
+    expect(mp3.length / secs).toBeLessThan(5000);
+    expect(mp3.length / secs).toBeGreaterThan(2500);
+    // MPEG audio frames start with 11 set bits.
+    expect(mp3[0]).toBe(0xff);
+    expect(mp3[1] & 0xe0).toBe(0xe0);
+  });
+
+  it("reads WAV and raw PCM", () => {
+    const raw = Buffer.alloc(960);
+    raw.writeInt16LE(1234, 0);
+    const a = pcmFromBytes(pcmToWav(raw, 16000));
+    expect(a.sampleRate).toBe(16000);
+    expect(a.samples.length).toBe(480);
+    expect(a.samples[0]).toBe(1234);
+    expect(pcmFromBytes(raw, 24000).samples.length).toBe(480);
+  });
+
+  it("reads how long Google asks us to wait, and whether the daily quota is used up", async () => {
+    const res = new Response(
+      JSON.stringify({ error: { code: 429, details: [{ "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations: [{ quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier" }] }, { "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "37s" }] } }),
+      { status: 429 },
+    );
+    expect(await rateLimitInfo(res)).toEqual({ retryAfterMs: 37000, daily: true });
+    expect(await rateLimitInfo(new Response("busy", { status: 429, headers: { "retry-after": "12" } }))).toEqual({ retryAfterMs: 12000, daily: false });
+  });
+
   it("finds the audio in an Interactions reply", () => {
     const body = { steps: [{ type: "user_input", content: [{ type: "text", text: "hi" }] }, { type: "model_output", content: [{ type: "audio", mime_type: "audio/wav", data: "QUJD" }] }] };
     expect(audioFromInteraction(body)).toEqual({ data: "QUJD", mime: "audio/wav" });
@@ -95,8 +176,8 @@ beforeAll(async () => {
         return res.end(JSON.stringify({ error: { message: `API key ${KEY} rejected` } }));
       }
       if (req.url?.startsWith("/v1/text-to-speech/")) {
-        res.writeHead(200, { "content-type": "audio/mpeg" });
-        return res.end(Buffer.from("ID3fake-mp3"));
+        res.writeHead(200, { "content-type": "audio/pcm" });
+        return res.end(Buffer.alloc(480));
       }
       const pcm = Buffer.alloc(480);
       const data = (reply === "wav" ? pcmToWav(pcm) : pcm).toString("base64");
@@ -118,11 +199,11 @@ beforeEach(() => {
 });
 
 describe("calling the voice providers", () => {
-  it("asks Gemini for one teacher voice, with the key in a header, and gets WAV back", async () => {
+  it("asks Gemini for one teacher voice, with the key in a header, and reads the speech", async () => {
     const p = ttsProvider({ GEMINI_API_KEY: KEY, GEMINI_TTS_BASE_URL: `${base}/v1beta` })!;
     const out = await p.synthesize("Cells make ATP.");
-    expect(out.mime).toBe("audio/wav");
-    expect(out.audio.subarray(0, 4).toString()).toBe("RIFF");
+    expect(out.sampleRate).toBe(24000);
+    expect(out.samples.length).toBe(240);
     expect(seen[0].path).toBe("/v1beta/interactions");
     expect(seen[0].headers["x-goog-api-key"]).toBe(KEY);
     expect(seen[0].body).toMatchObject({
@@ -135,10 +216,17 @@ describe("calling the voice providers", () => {
     expect(input[0].content[0].annotations[0].type).toBe("speech_metadata");
   });
 
-  it("turns raw PCM into WAV", async () => {
+  it("reads raw PCM too", async () => {
     reply = "pcm";
     const out = await ttsProvider({ GEMINI_API_KEY: KEY, GEMINI_TTS_BASE_URL: `${base}/v1beta` })!.synthesize("Hi there.");
-    expect(out.audio.subarray(0, 4).toString()).toBe("RIFF");
+    expect(out.samples.length).toBe(240);
+  });
+
+  it("passes on how long Google asks us to wait", async () => {
+    status = 429;
+    const err = await ttsProvider({ GEMINI_API_KEY: KEY, GEMINI_TTS_BASE_URL: `${base}/v1beta` })!.synthesize("Hi.").catch((e) => e);
+    expect(err).toMatchObject({ status: 429 });
+    expect(String(err.message)).not.toContain(KEY);
   });
 
   it("reports a failure by status only, never with the key", async () => {
@@ -149,11 +237,11 @@ describe("calling the voice providers", () => {
     expect(String(err.message)).not.toContain(KEY);
   });
 
-  it("asks ElevenLabs for MP3 with its own key header", async () => {
+  it("asks ElevenLabs for raw speech with its own key header", async () => {
     const p = ttsProvider({ TTS_PROVIDER: "elevenlabs", ELEVENLABS_API_KEY: "xi-key", ELEVENLABS_VOICE_ID: "21m00Tcm4TlvDq8ikWAM", ELEVENLABS_BASE_URL: `${base}/v1` })!;
     const out = await p.synthesize("Hello.");
-    expect(out.mime).toBe("audio/mpeg");
-    expect(seen[0].path).toMatch(/^\/v1\/text-to-speech\/21m00Tcm4TlvDq8ikWAM/);
+    expect(out.sampleRate).toBe(24000);
+    expect(seen[0].path).toMatch(/^\/v1\/text-to-speech\/21m00Tcm4TlvDq8ikWAM\?output_format=pcm_24000/);
     expect(seen[0].headers["xi-api-key"]).toBe("xi-key");
     expect(seen[0].body).toMatchObject({ text: "Hello.", model_id: "eleven_flash_v2_5" });
   });

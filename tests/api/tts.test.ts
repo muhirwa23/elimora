@@ -1,19 +1,41 @@
 import { describe, expect, it } from "vitest";
-import { Client, registerVerified } from "./helpers";
+import { BASE, Client, registerVerified } from "./helpers";
 
 // The test server runs without a voice key, so it must say so and leave the device voice in charge.
 describe("tutor voice endpoints", () => {
-  it("signing needs a signed-in user", async () => {
-    const r = await new Client().post("/api/tts/sign", { texts: ["Hello."] });
+  it("preparing the voice needs a signed-in user", async () => {
+    const r = await new Client().post("/api/tts/prepare", { texts: ["Hello."] });
     expect(r.status).toBe(401);
   });
 
-  it("says when no server voice is set up", async () => {
+  it.skipIf(!!process.env.EXPECT_AI)("says when no server voice is set up", async () => {
     const c = new Client();
     await registerVerified(c, { mode: "personal" });
-    const r = await c.post("/api/tts/sign", { texts: ["Cells make ATP."] });
+    const r = await c.post("/api/tts/prepare", { texts: ["Cells make ATP."] });
     expect(r.status).toBe(200);
     expect(r.body).toEqual({ enabled: false });
+  });
+
+  // EXPECT_AI=1: against a server with a voice (the demo model stands in for Gemini).
+  it.runIf(!!process.env.EXPECT_AI)("makes several steps in one go and serves each as small, cacheable MP3", async () => {
+    const c = new Client();
+    await registerVerified(c, { mode: "personal" });
+    const texts = [`Step one ${Date.now()}: cells need energy.`, "Step two: mitochondria release it from glucose.", "Step three: that is respiration."];
+    const r = await c.post("/api/tts/prepare", { texts });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ enabled: true, ready: [true, true, true] });
+    for (const u of r.body.urls) {
+      const res = await fetch(new URL(u, BASE));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("audio/mpeg");
+      expect(res.headers.get("cache-control")).toMatch(/immutable/);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      expect(bytes.length).toBeGreaterThan(500);
+      expect(bytes[0]).toBe(0xff);
+    }
+    // Asking again is answered from what is kept: ready at once.
+    const again = await c.post("/api/tts/prepare", { texts });
+    expect(again.body.ready).toEqual([true, true, true]);
   });
 
   it("refuses audio for text it didn't sign", async () => {

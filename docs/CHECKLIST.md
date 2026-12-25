@@ -98,4 +98,6 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [ ] Record a real how-it-works video with the live Gemini model (needs a recording run against a server with the key)
 - [x] Tutor voice (Dec 25): Gemini TTS on the server (Interactions API), signed and CDN-cached sentence audio, played sentence by sentence with captions in step, stops on Raise hand and restarts the sentence on Continue, prefetches the next step, device voice fallback (tested with the voice service down), ElevenLabs adapter behind TTS_PROVIDER, timing logs without content or keys, /api/health/ai deep check. tutor e2e 34/34 with the server voice, 30/30 without
 - [ ] Gemini TTS checked against Google's real API with the live key (deploy thread: /api/health/ai and a lesson)
+- [x] Voice fixes from the live test (Dec 25): about 3 steps per provider request cut at pauses (3 requests for 6 steps in the e2e), MP3 32 kbit/s (16-22 KB per step vs up to 500 KB WAV), step audio kept in tts_audio, shared pause on Google 429 with RetryInfo, device voice meanwhile (e2e with the provider refusing: 31/31), resumed steps seek inside the same audio, quick question carried over and live on both cards, chat greets only on the first message
+- [ ] Re-check on algojua.vercel.app with the real Gemini key (deploy thread)
 

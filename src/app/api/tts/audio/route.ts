@@ -1,15 +1,17 @@
 import { clientIp, rateLimit } from "@/lib/ratelimit";
 import { HttpError } from "@/lib/http";
-import { cleanSpeechText, speechSignatureOk, ttsProvider, TtsError } from "@/lib/ai/tts";
+import { cleanSpeechText, speechKey, speechSignatureOk, ttsProvider } from "@/lib/ai/tts";
+import { prepareSpeech, storedSpeech } from "@/lib/ai/tts-store";
 
 export const maxDuration = 60;
 
-const fail = (status: number, error: string) => Response.json({ error }, { status, headers: { "cache-control": "no-store" } });
+const fail = (status: number, error: string, extra: Record<string, string> = {}) =>
+  Response.json({ error }, { status, headers: { "cache-control": "no-store", ...extra } });
 
 /**
- * One sentence of the tutor's voice. The address is signed by /api/tts/sign, so it needs no sign-in and can be
- * cached by the browser and the CDN for a year: every student of a lesson shares the same audio, and the AI
- * provider is only asked once per sentence and voice.
+ * One board step of the tutor's voice, as MP3. The address is signed by /api/tts/prepare, so it needs no sign-in
+ * and can be cached by the browser and the CDN for a year. The audio is normally made already (by prepare) and kept
+ * in the database; if not, it is made here, on its own.
  */
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -21,27 +23,24 @@ export async function GET(req: Request) {
   // The voice was changed since the link was made: the page asks for new links (or uses the device voice).
   if (!provider || provider.voiceKey !== v) return fail(410, "The voice has changed.");
   try {
-    await rateLimit(`tts-audio:${clientIp(req)}`, 400, 10 * 60_000);
+    await rateLimit(`tts-audio:${clientIp(req)}`, 600, 10 * 60_000);
   } catch (err) {
     if (err instanceof HttpError) return fail(429, err.message);
     throw err;
   }
-  try {
-    const started = Date.now();
-    const speech = await provider.synthesize(text, AbortSignal.timeout(25_000));
-    // Timing and sizes only; never the text or the key. Each line is a cache miss (hits never reach the server).
-    console.info(JSON.stringify({ tts: "ok", provider: provider.id, ms: Date.now() - started, chars: text.length, bytes: speech.audio.length }));
-    return new Response(new Uint8Array(speech.audio), {
-      headers: {
-        "content-type": speech.mime,
-        "content-length": String(speech.audio.length),
-        "cache-control": "public, max-age=31536000, s-maxage=31536000, immutable",
-      },
-    });
-  } catch (err) {
-    // Status only: never the key, the request or the provider's raw reply.
-    const status = err instanceof TtsError ? err.status : 0;
-    console.error(`tts failed (${provider.id}, status ${status || (err instanceof Error ? err.name : "error")})`);
-    return fail(503, "The voice isn't available right now.");
+  const key = speechKey(v, text);
+  let speech = await storedSpeech(key);
+  if (!speech) {
+    const r = await prepareSpeech(provider, [text]);
+    if (r.pauseMs) return fail(429, "The voice is busy. Try again soon.", { "retry-after": String(Math.ceil(r.pauseMs / 1000)) });
+    speech = r.ready[0] ? await storedSpeech(key) : null;
   }
+  if (!speech) return fail(503, "The voice isn't available right now.");
+  return new Response(new Uint8Array(speech.bytes), {
+    headers: {
+      "content-type": speech.mime,
+      "content-length": String(speech.bytes.length),
+      "cache-control": "public, max-age=31536000, s-maxage=31536000, immutable",
+    },
+  });
 }

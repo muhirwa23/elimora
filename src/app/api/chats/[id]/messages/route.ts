@@ -13,6 +13,7 @@ import {
   splitFollowups,
   toSources,
   tutorSystemPrompt,
+  withoutIntro,
   validateCitations,
 } from "@/lib/tutor";
 
@@ -81,9 +82,10 @@ export const POST = route(async (req, ctx: RouteContext<"/api/chats/[id]/message
                 allowOutside: Boolean((space.settings as { allowOutsideKnowledge?: boolean }).allowOutsideKnowledge) || space.kind === "personal",
                 spaceName: space.name,
                 minor: access === "learn" && user.memberships.some((m) => m.institutionId === space.institutionId && m.institutionKind === "school"),
+                firstTurn: history.length === 0,
               }),
             },
-            ...history.map((m) => ({ role: m.role, content: m.content.slice(0, 3000) })),
+            ...history.map((m) => ({ role: m.role, content: (m.role === "assistant" ? withoutIntro(m.content) : m.content).slice(0, 3000) })),
             {
               role: "user",
               content: `SOURCES:\n${sourcesBlock(passages)}\n\n${input.selection ? `The student selected this text in the document:\n"""${input.selection}"""\n\n` : ""}QUESTION:\n${input.content}`,

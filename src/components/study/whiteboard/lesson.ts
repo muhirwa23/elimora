@@ -28,6 +28,8 @@ export interface Beat {
   check?: CheckQuestion | null;
   /** confirm beats: the question the answer was for (to explain it again more simply). */
   question?: string;
+  /** A check question asked again after a student's question: the key of the step that first asked it. */
+  checkOf?: string;
 }
 
 export type Status = "intro" | "playing" | "paused" | "asking" | "waiting" | "done";
@@ -347,7 +349,7 @@ export class LessonEngine {
   private writeElapsed = 0;
   private askAbort: AbortController | null = null;
   /** Where a question stopped the lesson: the rest of the sentence, or a check question still to answer. */
-  private interrupted: { section: number; rest: string; check: CheckQuestion | null } | null = null;
+  private interrupted: { section: number; rest: string; check: CheckQuestion | null; checkKey?: string } | null = null;
   private askSeq = 0;
   private readonly now: () => number;
   private readonly setTimer: (f: () => void, ms: number) => unknown;
@@ -600,7 +602,9 @@ export class LessonEngine {
     const fb: Beat = { key: `${beat.key}/fb`, section: beat.section, kind: "feedback", say: checkFeedback(beat.check, choice), board: [], mark: null, pages: beat.pages };
     const beats = [...this.state.beats];
     beats.splice(i + 1, 0, fb);
-    this.set({ beats, answers: { ...this.state.answers, [beat.key]: choice }, status: "playing", waiting: null });
+    // An answer to a question asked again also answers the step that first asked it, so both cards show it.
+    const answers = { ...this.state.answers, [beat.key]: choice, ...(beat.checkOf ? { [beat.checkOf]: choice } : {}) };
+    this.set({ beats, answers, status: "playing", waiting: null });
     this.go(i + 1, true);
   }
 
@@ -612,7 +616,8 @@ export class LessonEngine {
     const back: Beat[] = [];
     const it = this.interrupted;
     if (it?.rest) back.push({ key: `${w.key}/r`, section: it.section, kind: "resume", say: `So, back to where we were. ${it.rest}`, board: [], mark: null, pages: [] });
-    if (it?.check) back.push({ key: `${w.key}/c`, section: it.section, kind: "resume", say: back.length ? "" : "Now, back to my question.", board: [], mark: null, pages: [], check: it.check });
+    if (it?.check)
+      back.push({ key: `${w.key}/c`, section: it.section, kind: "resume", say: back.length ? "" : "Now, back to my question.", board: [], mark: null, pages: [], check: it.check, checkOf: it.checkKey });
     this.interrupted = null;
     const beats = [...this.state.beats];
     beats.splice(at + 1, 0, ...back);
@@ -642,9 +647,14 @@ export class LessonEngine {
     // Remember where the lesson was, so it can pick up from there after the answer.
     if (!opts.keepPlace) {
       const w = this.state.waiting;
-      const unanswered = w?.kind === "check" && cur0?.check ? cur0.check : null;
-      const midSentence = !wasIntro && !this.narrated && (cur0?.kind === "lesson" || cur0?.kind === "resume") ? restOfSpeech(cur0.say, this.resumeChar) : "";
-      this.interrupted = wasIntro ? null : { section: cur0?.section ?? 0, rest: unanswered ? "" : midSentence, check: unanswered };
+      const waitingOnCheck = w?.kind === "check" && !!cur0?.check;
+      // A step's quick question is still to come (or still waiting for its answer): ask it again after the answer.
+      const unanswered = cur0?.check && this.state.answers[cur0.key] === undefined ? cur0.check : null;
+      const midSentence =
+        !wasIntro && !waitingOnCheck && !this.narrated && (cur0?.kind === "lesson" || cur0?.kind === "resume") ? restOfSpeech(cur0.say, this.resumeChar) : "";
+      this.interrupted = wasIntro
+        ? null
+        : { section: cur0?.section ?? 0, rest: midSentence, check: unanswered, checkKey: unanswered ? (cur0?.checkOf ?? cur0?.key) : undefined };
     }
     this.stopNarration();
     this.pauseWriteClock();

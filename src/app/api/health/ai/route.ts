@@ -2,7 +2,8 @@ import { requireUser } from "@/lib/auth";
 import { route } from "@/lib/http";
 import { rateLimit } from "@/lib/ratelimit";
 import { complete, embed, envProvider, friendlyAiError } from "@/lib/ai/provider";
-import { ttsProvider } from "@/lib/ai/tts";
+import { encodeMp3, ttsProvider } from "@/lib/ai/tts";
+import { voicePauseMs } from "@/lib/ai/tts-store";
 
 export const maxDuration = 60;
 
@@ -42,8 +43,12 @@ export const GET = route(async () => {
   const voice: Check = !tts
     ? { ok: false, detail: "No server voice; the device voice is used." }
     : await timed(async () => {
-        const s = await tts.synthesize("Hello, I am your Algojua tutor.", AbortSignal.timeout(25_000));
-        return { ok: s.audio.length > 1000, model: tts.voiceKey, detail: `${s.mime}, ${Math.round(s.audio.length / 1024)} KB` };
+        const pause = await voicePauseMs();
+        if (pause > 0) return { ok: false, model: tts.voiceKey, detail: `The voice provider asked us to wait ${Math.ceil(pause / 1000)} s (too many requests).` };
+        const pcm = await tts.synthesize("Hello, I am your Algojua tutor.", AbortSignal.timeout(25_000));
+        const mp3 = encodeMp3(pcm);
+        const secs = pcm.samples.length / pcm.sampleRate;
+        return { ok: secs > 0.3 && mp3.length > 500, model: tts.voiceKey, detail: `${secs.toFixed(1)} s of speech, ${(mp3.length / 1024).toFixed(1)} KB as MP3` };
       });
   const ok = text.ok && voice.ok;
   return Response.json({ ok, text, embedding, voice }, { status: ok ? 200 : 503, headers: { "cache-control": "no-store" } });

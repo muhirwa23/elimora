@@ -79,8 +79,14 @@ async function lesson(name, ctxOpts) {
   });
   const page = await ctx.newPage();
   page.__voice = [];
+  page.__prepare = [];
   page.on("response", (r) => {
-    if (r.url().includes("/api/tts/audio")) page.__voice.push({ status: r.status(), type: r.headers()["content-type"] ?? "", cache: r.headers()["cache-control"] ?? "" });
+    if (r.url().includes("/api/tts/audio")) {
+      const v = { status: r.status(), type: r.headers()["content-type"] ?? "", cache: r.headers()["cache-control"] ?? "", bytes: 0 };
+      page.__voice.push(v);
+      r.body().then((b) => (v.bytes = b.length)).catch(() => undefined);
+    }
+    if (r.url().includes("/api/tts/prepare")) r.json().then((j) => page.__prepare.push(j)).catch(() => undefined);
   });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -114,10 +120,22 @@ const shot = (page, n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
   await shot(page, "01-fullscreen-start");
 
   // VOICE=1: the server has a voice set up (Gemini through the demo model), so the tutor speaks real audio.
-  if (process.env.VOICE) {
-    const heard = await until(async () => page.__voice.some((v) => v.status === 200 && /audio\/wav/.test(v.type)), 20000);
-    check("the tutor speaks with the server voice", heard, JSON.stringify(page.__voice.slice(0, 2)));
+  if (process.env.VOICE_LIMIT) {
+    // The provider refuses after its first request (like a free tier): the lesson goes on with the device voice.
+    const told = await until(async () => page.__prepare.some((p) => p.pauseMs > 0), 30000);
+    check("the app hears the provider's 'too many requests' and rests the server voice", told, JSON.stringify(page.__prepare.slice(0, 3)));
+  } else if (process.env.VOICE) {
+    const heard = await until(async () => page.__voice.some((v) => v.status === 200 && /audio\/mpeg/.test(v.type)), 20000);
+    check("the tutor speaks with the server voice, as MP3", heard, JSON.stringify(page.__voice.slice(0, 2)));
     check("the voice can be cached by the browser and the CDN", page.__voice.some((v) => /public/.test(v.cache) && /immutable/.test(v.cache)));
+    const perStep = page.__voice.filter((v) => v.status === 200).map((v) => v.bytes);
+    check("each step's audio is small MP3 (under 120 KB; WAV was up to 500 KB)", perStep.length > 0 && perStep.every((b) => b > 0 && b < 120_000), JSON.stringify(perStep));
+    if (process.env.DEMO_TTS_LOG) {
+      await sleep(4000);
+      const log = JSON.parse(fs.readFileSync(process.env.DEMO_TTS_LOG, "utf8"));
+      const steps = log.reduce((n, r) => n + r.text.split(/\n\n/).length, 0);
+      check("several board steps share one voice request", log.some((r) => r.text.includes("\n\n")) && log.length < steps, `${log.length} requests for ${steps} steps`);
+    }
     const playing = await until(async () => page.evaluate(() => window.__audios.some((a) => !a.paused && a.currentTime > 0 && !String(a.src).startsWith("data:"))), 15000);
     check("the voice audio is playing", playing);
   }

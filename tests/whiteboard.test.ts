@@ -411,6 +411,37 @@ describe("LessonEngine", () => {
     expect(n.last().text).toBe("That's right!");
   });
 
+  it("after a question asked while the tutor was saying a quick question, says the rest again and keeps that question answerable", async () => {
+    const n = fakeNarrator();
+    const quiz: WhiteboardContent = {
+      title: "T",
+      sections: [{ title: "A", steps: [
+        { say: "Plants need light. Which gas do they take in?", board: [], mark: null, pages: [], check: { prompt: "Which gas?", options: ["Oxygen", "Carbon dioxide"], answer: 1, explain: "" } },
+        { say: "Next.", board: [], mark: null, pages: [] },
+      ] }],
+    };
+    const e = new LessonEngine(quiz, { narrator: n.narrator, ask: async () => ({ steps: [{ say: "Light gives energy.", board: [], mark: null, pages: [] }] }) });
+    e.start();
+    n.last().boundary(25); // inside "Which gas do they take in?"
+    e.pause(); // raising a hand pauses first
+    await e.ask("Why light?");
+    n.last().end();
+    vi.advanceTimersByTime(5000);
+    n.last().end();
+    e.continueLesson();
+    expect(n.last().text).toBe("So, back to where we were. Which gas do they take in?");
+    n.last().end();
+    vi.advanceTimersByTime(5000);
+    const st = e.getState();
+    expect(st).toMatchObject({ status: "waiting", waiting: { kind: "check" } });
+    const copy = st.beats[st.idx];
+    expect(copy.check?.prompt).toBe("Which gas?");
+    expect(copy.checkOf).toBe("s0-0"); // the card that first asked it stays live too
+    e.answerCheck(1);
+    expect(e.getState().answers).toMatchObject({ "s0-0": 1, [copy.key]: 1 });
+    expect(n.last().text).toBe("That's right!");
+  });
+
   it("skips a check question with next", () => {
     const n = fakeNarrator();
     const quiz: WhiteboardContent = { title: "T", sections: [{ title: "A", steps: [{ say: "Q.", board: [], mark: null, pages: [], check: { prompt: "?", options: ["a", "b"], answer: 0, explain: "" } }, { say: "After.", board: [], mark: null, pages: [] }] }] };

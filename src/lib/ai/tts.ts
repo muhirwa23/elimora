@@ -7,7 +7,13 @@
  * - elevenlabs: ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID, ELEVENLABS_MODEL (default eleven_flash_v2_5).
  *   Commercial use needs a paid ElevenLabs plan.
  * TTS_PROVIDER=browser (or no key) turns server voices off; the app then uses the device's own voice.
+ *
+ * Providers return raw speech (16-bit PCM). The server cuts a request that spoke several board steps into one piece
+ * per step at the pauses between them, and sends each piece as small MP3 (about 4 KB a second), so a lesson costs
+ * few provider requests and little mobile data.
  */
+import { createHash } from "node:crypto";
+import { Mp3Encoder } from "@breezystack/lamejs";
 import { checkSignature, signValue } from "../crypto";
 
 export const GEMINI_TTS_DEFAULT_MODEL = "gemini-3.8-flash-lite-tts";
@@ -18,29 +24,162 @@ export const GEMINI_TTS_VOICES = [
   "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar",
   "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat",
 ] as const;
-const TEACHER_STYLE = "a patient, warm teacher speaking clearly at a steady pace to secondary school and university students";
+const TEACHER_STYLE =
+  "a patient, warm teacher speaking clearly at a steady pace to secondary school and university students, with a short pause between paragraphs";
 export const ELEVENLABS_DEFAULT_MODEL = "eleven_flash_v2_5";
-/** The longest piece of text one request may speak (lessons are sent a sentence at a time). */
-export const TTS_MAX_CHARS = 400;
+/** The longest text one board step may have for the server voice (longer steps use the device voice). */
+export const TTS_MAX_CHARS = 1500;
+/** Board steps spoken in one provider request are kept under this many characters, so a request stays quick. */
+export const TTS_GROUP_CHARS = 1100;
+/** Audio format version: part of every voice key, so a change of format never reuses old cached audio. */
+const FORMAT = "mp3-1";
 
-export interface Speech {
-  audio: Buffer;
-  mime: string;
+/** Raw speech: mono 16-bit samples. */
+export interface Pcm {
+  samples: Int16Array;
+  sampleRate: number;
 }
 
 export interface TtsProvider {
   id: "gemini" | "elevenlabs";
   /** Changes whenever the voice would sound different, so cached audio is never reused for another voice. */
   voiceKey: string;
-  synthesize(text: string, signal?: AbortSignal): Promise<Speech>;
+  synthesize(text: string, signal?: AbortSignal): Promise<Pcm>;
 }
 
 type Env = Record<string, string | undefined>;
 
 export class TtsError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(
+    public status: number,
+    message: string,
+    /** For "too many requests": how long the provider asks us to wait. */
+    public retryAfterMs?: number,
+    /** The provider's daily quota (not the per-minute one) is used up. */
+    public daily = false,
+  ) {
     super(message);
   }
+}
+
+/** Reads Retry-After and Google's RetryInfo / QuotaFailure from a refused request. Never keeps the body itself. */
+export async function rateLimitInfo(res: Response): Promise<{ retryAfterMs?: number; daily: boolean }> {
+  let retryAfterMs: number | undefined;
+  const header = res.headers.get("retry-after");
+  if (header && /^\d+(\.\d+)?$/.test(header.trim())) retryAfterMs = Number(header) * 1000;
+  let daily = false;
+  try {
+    const body = (await res.json()) as { error?: { details?: { ["@type"]?: string; retryDelay?: string; violations?: { quotaId?: string }[] }[] } };
+    for (const d of body?.error?.details ?? []) {
+      const delay = /^(\d+(?:\.\d+)?)s$/.exec(d?.retryDelay ?? "");
+      if (delay) retryAfterMs = Math.max(retryAfterMs ?? 0, Number(delay[1]) * 1000);
+      if (d?.violations?.some((v) => /per ?day/i.test(v?.quotaId ?? ""))) daily = true;
+    }
+  } catch {
+    /* no JSON body */
+  }
+  return { retryAfterMs, daily };
+}
+
+/* ------------------------------------------------------------------ audio */
+
+/** Reads a 16-bit PCM WAV (or headerless 16-bit PCM) into samples. */
+export function pcmFromBytes(bytes: Buffer, sampleRateHint = 24000): Pcm {
+  let data = bytes;
+  let sampleRate = sampleRateHint;
+  if (bytes.subarray(0, 4).toString() === "RIFF" && bytes.subarray(8, 12).toString() === "WAVE") {
+    let off = 12;
+    data = Buffer.alloc(0);
+    while (off + 8 <= bytes.length) {
+      const id = bytes.subarray(off, off + 4).toString();
+      const size = bytes.readUInt32LE(off + 4);
+      if (id === "fmt ") sampleRate = bytes.readUInt32LE(off + 12);
+      if (id === "data") {
+        data = bytes.subarray(off + 8, Math.min(bytes.length, off + 8 + size));
+        break;
+      }
+      off += 8 + size + (size % 2);
+    }
+  }
+  const n = Math.floor(data.length / 2);
+  const samples = new Int16Array(n);
+  for (let i = 0; i < n; i++) samples[i] = data.readInt16LE(i * 2);
+  return { samples, sampleRate };
+}
+
+/** Small MP3 for phones: mono, 32 kbit/s (about 4 KB a second of speech). */
+export function encodeMp3(pcm: Pcm, kbps = 32): Buffer {
+  const enc = new Mp3Encoder(1, pcm.sampleRate, kbps);
+  const parts: Uint8Array[] = [];
+  const block = 1152 * 20;
+  for (let i = 0; i < pcm.samples.length; i += block) {
+    const out = enc.encodeBuffer(pcm.samples.subarray(i, i + block));
+    if (out.length) parts.push(out);
+  }
+  const end = enc.flush();
+  if (end.length) parts.push(end);
+  return Buffer.concat(parts.map((p) => Buffer.from(p.buffer, p.byteOffset, p.length)));
+}
+
+/**
+ * Cuts speech of several board steps into one piece per step. Each cut goes in the middle of the pause nearest to
+ * where the step should end (judged by its share of the words), so the pieces line up with the steps.
+ * `weights` is each step's length in characters.
+ */
+export function splitAtPauses(pcm: Pcm, weights: number[]): Int16Array[] {
+  const { samples, sampleRate } = pcm;
+  if (weights.length <= 1) return [samples];
+  const frame = Math.max(1, Math.round(sampleRate / 100)); // 10 ms
+  const frames = Math.floor(samples.length / frame);
+  const energy = new Float64Array(frames);
+  for (let f = 0; f < frames; f++) {
+    let sum = 0;
+    for (let i = f * frame; i < (f + 1) * frame; i++) sum += samples[i] * samples[i];
+    energy[f] = Math.sqrt(sum / frame);
+  }
+  const sorted = Array.from(energy).sort((a, b) => a - b);
+  const loud = sorted[Math.floor(sorted.length * 0.9)] ?? 0;
+  const quiet = Math.max(150, loud * 0.06);
+  // Pauses: runs of at least 120 ms below the quiet level.
+  const pauses: { start: number; end: number }[] = [];
+  for (let f = 0; f < frames; ) {
+    if (energy[f] >= quiet) {
+      f++;
+      continue;
+    }
+    const start = f;
+    while (f < frames && energy[f] < quiet) f++;
+    if (f - start >= 12) pauses.push({ start, end: f });
+  }
+  const total = weights.reduce((a, b) => a + Math.max(1, b), 0);
+  const cuts: number[] = [];
+  let acc = 0;
+  let prev = 0;
+  for (let k = 0; k < weights.length - 1; k++) {
+    acc += Math.max(1, weights[k]);
+    const expected = (acc / total) * frames;
+    const seg = (Math.max(1, weights[k]) / total) * frames;
+    const window = Math.max(250, seg * 0.45);
+    let best: { at: number; score: number } | null = null;
+    for (const p of pauses) {
+      const mid = (p.start + p.end) / 2;
+      if (mid <= prev + 20 || Math.abs(mid - expected) > window) continue;
+      // Near the expected point, and longer pauses (between paragraphs) count for more.
+      const score = Math.abs(mid - expected) - Math.min(p.end - p.start, 80) * 2;
+      if (!best || score < best.score) best = { at: mid, score };
+    }
+    const at = Math.round(best ? best.at : Math.max(prev + 20, expected));
+    cuts.push(at);
+    prev = at;
+  }
+  const out: Int16Array[] = [];
+  let from = 0;
+  for (const c of [...cuts, frames]) {
+    const to = c === frames ? samples.length : Math.min(samples.length, c * frame);
+    out.push(samples.slice(from, Math.max(from, to)));
+    from = Math.max(from, to);
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------ Gemini */
@@ -90,7 +229,7 @@ function geminiProvider(env: Env): TtsProvider | null {
   const base = (env.GEMINI_TTS_BASE_URL?.trim() || "https://generativelanguage.googleapis.com/v1beta").replace(/\/$/, "");
   return {
     id: "gemini",
-    voiceKey: `gemini:${model}:${voice}:1`,
+    voiceKey: `gemini:${model}:${voice}:${FORMAT}`,
     async synthesize(text, signal) {
       const res = await fetch(`${base}/interactions`, {
         method: "POST",
@@ -103,16 +242,21 @@ function geminiProvider(env: Env): TtsProvider | null {
         }),
         signal,
       });
-      if (!res.ok) throw new TtsError(res.status, `Gemini TTS answered ${res.status}`);
+      if (res.status === 429) {
+        const info = await rateLimitInfo(res);
+        throw new TtsError(429, "Gemini TTS: too many requests", info.retryAfterMs, info.daily);
+      }
+      if (!res.ok) {
+        await res.text().catch(() => "");
+        throw new TtsError(res.status, `Gemini TTS answered ${res.status}`);
+      }
       const audio = audioFromInteraction(await res.json());
       if (!audio) throw new TtsError(502, "Gemini TTS sent no audio");
-      const bytes = Buffer.from(audio.data, "base64");
-      // Unary replies are WAV; raw PCM (audio/l16) is wrapped so every browser can play it.
-      if (/l16|pcm/i.test(audio.mime) || bytes.subarray(0, 4).toString() !== "RIFF") {
-        const rate = Number(/rate=(\d+)/i.exec(audio.mime)?.[1]) || 24000;
-        return { audio: pcmToWav(bytes, rate), mime: "audio/wav" };
-      }
-      return { audio: bytes, mime: "audio/wav" };
+      // Unary replies are WAV (24 kHz); streamed or raw replies (audio/l16) are headerless PCM.
+      const rate = Number(/rate=(\d+)/i.exec(audio.mime)?.[1]) || 24000;
+      const pcm = pcmFromBytes(Buffer.from(audio.data, "base64"), rate);
+      if (!pcm.samples.length) throw new TtsError(502, "Gemini TTS sent no audio");
+      return pcm;
     },
   };
 }
@@ -127,16 +271,21 @@ function elevenLabsProvider(env: Env): TtsProvider | null {
   const base = (env.ELEVENLABS_BASE_URL?.trim() || "https://api.elevenlabs.io/v1").replace(/\/$/, "");
   return {
     id: "elevenlabs",
-    voiceKey: `elevenlabs:${model}:${voice}:1`,
+    voiceKey: `elevenlabs:${model}:${voice}:${FORMAT}`,
     async synthesize(text, signal) {
-      const res = await fetch(`${base}/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_64`, {
+      // Raw 24 kHz PCM, so the server can cut it per board step and encode it like Gemini's.
+      const res = await fetch(`${base}/text-to-speech/${encodeURIComponent(voice)}?output_format=pcm_24000`, {
         method: "POST",
-        headers: { "content-type": "application/json", "xi-api-key": key, accept: "audio/mpeg" },
+        headers: { "content-type": "application/json", "xi-api-key": key },
         body: JSON.stringify({ text, model_id: model }),
         signal,
       });
-      if (!res.ok) throw new TtsError(res.status, `ElevenLabs answered ${res.status}`);
-      return { audio: Buffer.from(await res.arrayBuffer()), mime: "audio/mpeg" };
+      if (res.status === 429) throw new TtsError(429, "ElevenLabs: too many requests", (await rateLimitInfo(res)).retryAfterMs);
+      if (!res.ok) {
+        await res.text().catch(() => "");
+        throw new TtsError(res.status, `ElevenLabs answered ${res.status}`);
+      }
+      return pcmFromBytes(Buffer.from(await res.arrayBuffer()), 24000);
     },
   };
 }
@@ -152,13 +301,19 @@ export function ttsProvider(env: Env = process.env): TtsProvider | null {
   return geminiProvider(env) ?? elevenLabsProvider(env);
 }
 
-/** Speech text as it will be spoken: spaces tidied, length capped. */
+/** Speech text as it will be spoken: spaces tidied. Empty when too long for the server voice. */
 export function cleanSpeechText(text: string): string {
-  return String(text ?? "").replace(/\s+/g, " ").trim().slice(0, TTS_MAX_CHARS);
+  const t = String(text ?? "").replace(/\s+/g, " ").trim();
+  return t.length > TTS_MAX_CHARS ? "" : t;
+}
+
+/** The storage key of one step's audio for one voice. */
+export function speechKey(voiceKey: string, text: string): string {
+  return createHash("sha256").update(`${voiceKey}\n${cleanSpeechText(text)}`).digest("base64url");
 }
 
 /**
- * A signed address for one sentence's audio. The signature covers the voice and the text, so the address can be
+ * A signed address for one board step's audio. The signature covers the voice and the text, so the address can be
  * cached by the browser and the CDN and shared by every student of a lesson, but nobody can make the server
  * speak text it didn't sign.
  */

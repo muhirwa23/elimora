@@ -25,7 +25,7 @@ import {
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { z } from "zod";
 import { estimateSpeechMs, speechSupported, splitForSpeech, stopAll, unlockSpeech } from "@/lib/client/speech";
-import { prefetchVoice, speakWithVoice, unlockVoice } from "@/lib/client/voice";
+import { prepareVoiceAhead, speakWithVoice, unlockVoice } from "@/lib/client/voice";
 import { whiteboardStepSchema, type CheckQuestion, type whiteboardSchema } from "@/lib/study/schemas";
 import { Button, cn, ErrorNote, Pages } from "@/components/ui";
 import { Avatar } from "../Avatar";
@@ -196,12 +196,21 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
   }, [focus]);
 
   useEffect(() => engine.setReducedMotion(reduced), [engine, reduced]);
-  // Fetch the voice for the next step while this one plays, so the tutor doesn't pause between steps.
-  // Before the lesson starts, that is the first step, so the tutor speaks as soon as Start is pressed.
-  const nextSay = !st.sound ? "" : st.status === "intro" ? (st.beats[0]?.say ?? "") : (st.beats[st.idx + 1]?.say ?? "");
+  // Get the voice ready for the next steps while this one plays, a few at a time (one request for several steps),
+  // so the tutor doesn't pause between steps. Before the lesson starts that is the first step alone, so the tutor
+  // speaks as soon as Start is pressed; the steps after it follow straight away.
+  const upcoming = !st.sound
+    ? ""
+    : st.status === "intro"
+      ? (st.beats[0]?.say ?? "")
+      : st.beats
+          .slice(Math.max(0, st.idx) + (st.idx === 0 ? 0 : 1), st.idx + 7)
+          .map((b) => b.say)
+          .filter(Boolean)
+          .join("\u0000");
   useEffect(() => {
-    if (nextSay) prefetchVoice(nextSay);
-  }, [nextSay]);
+    if (upcoming) prepareVoiceAhead(upcoming.split("\u0000"));
+  }, [upcoming]);
   useEffect(() => {
     const onHide = () => {
       if (document.visibilityState === "hidden") engine.pause();
@@ -449,7 +458,9 @@ const LETTERS = ["A", "B", "C", "D"];
 function CheckCard({ beat, st, engine }: { beat: Beat; st: LessonState; engine: LessonEngine }) {
   const check = beat.check!;
   const picked = st.answers[beat.key];
-  const waitingHere = st.status === "waiting" && st.waiting?.kind === "check" && st.waiting.key === beat.key;
+  const waitingKey = st.status === "waiting" && st.waiting?.kind === "check" ? st.waiting.key : null;
+  // Also live when the tutor asks this card's question again after a student's question.
+  const waitingHere = !!waitingKey && (waitingKey === beat.key || st.beats.some((b) => b.key === waitingKey && b.checkOf === beat.key));
   const answered = picked !== undefined;
   return (
     <div className="wb-check mt-4 max-w-[36rem] animate-rise rounded-2xl border-2 border-dashed border-moss/40 bg-paper/95 p-4" role="group" aria-label="Quick question from your tutor">

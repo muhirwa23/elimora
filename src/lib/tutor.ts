@@ -44,10 +44,16 @@ export function toSources(passages: Passage[]): SourceRef[] {
   }));
 }
 
-export function tutorSystemPrompt(user: { name: string }, opts: { allowOutside: boolean; spaceName: string; minor: boolean }): string {
+export function tutorSystemPrompt(
+  user: { name: string },
+  opts: { allowOutside: boolean; spaceName: string; minor: boolean; firstTurn?: boolean },
+): string {
   const lines = [
     `You are Algojua, a patient and encouraging tutor for the class "${opts.spaceName}".`,
     "You help the student understand their class material. You explain step by step, check understanding, and give hints before full answers when the student is practising.",
+    opts.firstTurn
+      ? "This is the student's first message in this chat: you may open with one short friendly line (a few words, no introduction of yourself), then answer."
+      : "The chat is already under way: do not greet the student, introduce yourself or say who you are. Start straight with the answer.",
     "Grounding rules:",
     "- Base every factual statement on the numbered SOURCES provided with the question. After each sentence that uses a source, cite it like [1] or [2][3].",
     opts.allowOutside
@@ -67,6 +73,15 @@ export function tutorSystemPrompt(user: { name: string }, opts: { allowOutside: 
     `After your answer, write a line containing exactly ${FOLLOWUP_MARK} and then a JSON array of 2 or 3 short follow-up questions the student might ask next, in the student's language.`,
   );
   return lines.join("\n");
+}
+
+/**
+ * Takes a self-introduction off the start of an earlier answer ("Hello! I am Algojua, ...") before it goes back to
+ * the model as chat history, so the model doesn't copy the habit into every answer.
+ */
+export function withoutIntro(answer: string): string {
+  const m = /^\s*(?:(?:hello|hi|hey|greetings)\b[^\n]*?[.!]\s*)?(?:i am|i'm|i’m|my name is)\s+algojua\b[^\n]*?(?:[.!?](?=\s)|\n)\s*/i.exec(answer);
+  return m && answer.length - m[0].length > 20 ? answer.slice(m[0].length) : answer;
 }
 
 export function sourcesBlock(passages: Passage[]): string {

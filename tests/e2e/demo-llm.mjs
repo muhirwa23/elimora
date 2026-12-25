@@ -107,11 +107,21 @@ function answer(kind, prompt) {
 
 const ttsLog = [];
 /** A quiet 220 Hz tone as 16-bit mono WAV at 24 kHz. */
-function toneWav(secs) {
+/** Speech-like test audio: a quiet tone per word, short gaps between words, longer pauses between paragraphs. */
+function speechWav(text) {
   const rate = 24000;
-  const n = Math.round(secs * rate);
-  const pcm = Buffer.alloc(n * 2);
-  for (let i = 0; i < n; i++) pcm.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 220 * i) / rate) * 1200), i * 2);
+  const samples = [];
+  const tone = (secs) => { for (let i = 0; i < secs * rate; i++) samples.push(Math.round(Math.sin((2 * Math.PI * 220 * i) / rate) * 1200)); };
+  const quiet = (secs) => { for (let i = 0; i < secs * rate; i++) samples.push(0); };
+  const paras = String(text).split(/\n\s*\n/).filter((p) => p.trim());
+  paras.forEach((p, k) => {
+    const words = p.trim().split(/\s+/).length;
+    for (let w = 0; w < words; w++) { tone(0.26); quiet(0.06); }
+    if (k < paras.length - 1) quiet(0.6);
+  });
+  if (!samples.length) quiet(0.6);
+  const pcm = Buffer.alloc(samples.length * 2);
+  samples.forEach((v, i) => pcm.writeInt16LE(v, i * 2));
   const h = Buffer.alloc(44);
   h.write("RIFF", 0); h.writeUInt32LE(36 + pcm.length, 4); h.write("WAVE", 8); h.write("fmt ", 12);
   h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(rate, 24);
@@ -134,9 +144,14 @@ http
         const text = d?.input?.[0]?.content?.[0]?.text ?? "";
         ttsLog.push({ text, voice: d?.generation_config?.speech_config?.[0]?.voice, model: d.model });
         if (process.env.DEMO_TTS_LOG) fs.writeFileSync(process.env.DEMO_TTS_LOG, JSON.stringify(ttsLog));
-        const secs = Math.max(0.6, text.split(/\s+/).length * 0.32);
+        // DEMO_TTS_LIMIT=n: like a free tier, refuse after n requests with Google's "too many requests" reply.
+        const limit = Number(process.env.DEMO_TTS_LIMIT || 0);
+        if (limit && ttsLog.length > limit) {
+          res.writeHead(429, { "content-type": "application/json" });
+          return res.end(JSON.stringify({ error: { code: 429, status: "RESOURCE_EXHAUSTED", details: [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "40s" }] } }));
+        }
         res.writeHead(200, { "content-type": "application/json" });
-        return res.end(JSON.stringify({ steps: [{ type: "model_output", content: [{ type: "audio", mime_type: "audio/wav", data: toneWav(secs).toString("base64") }] }] }));
+        return res.end(JSON.stringify({ steps: [{ type: "model_output", content: [{ type: "audio", mime_type: "audio/wav", data: speechWav(text).toString("base64") }] }] }));
       }
       if (req.headers.authorization !== "Bearer demo-key") {
         res.writeHead(401, { "content-type": "application/json" });
