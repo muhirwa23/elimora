@@ -257,7 +257,10 @@ export default function Landing() {
                 ))}
               </ul>
             </div>
-            <div className="pt-6 lg:pt-0"><HeroScene /></div>
+            <div className="pt-6 lg:pt-0">
+              <HeroScene />
+              <p className="mt-3 text-center text-[12px] text-muted">Illustration of the app, with example notes.</p>
+            </div>
           </div>
         </section>
 
@@ -338,7 +341,7 @@ export default function Landing() {
                     <circle cx="32" cy="32" r="26" stroke="#e5eddf" strokeWidth="7" fill="none" />
                     <circle cx="32" cy="32" r="26" stroke="#4f784f" strokeWidth="7" fill="none" strokeLinecap="round" pathLength={100} className="lp-draw lp-on-reveal" style={{ ...draw(100, 300, 1.4), strokeDasharray: "78 100" }} />
                   </svg>
-                  <div><div className="font-display text-[28px] font-extrabold leading-none">39<span className="text-[16px] text-muted">/50</span></div><div className="mt-1 text-[12px] text-muted">Marked with feedback</div></div>
+                  <div><div className="font-display text-[18px] font-extrabold leading-tight">Marked on hand-in</div><div className="mt-1 text-[12px] text-muted">With feedback on every answer</div></div>
                 </div>
               </Tile>
               <Tile className="md:col-span-2" delay={100}>
@@ -353,14 +356,16 @@ export default function Landing() {
               <Tile className="md:col-span-2" delay={200}>
                 <TileHead icon={<BarChart3 className="size-5" />} title="Know what's mastered" text="A mastery map shows each student which topics are solid and which need work." />
                 <div className="mt-5 space-y-2" aria-hidden>
-                  {([["Cell structure", 86], ["Respiration", 64], ["Genetics", 38]] as const).map(([t, v], i) => (
+                  {/* Words, not made-up scores: the real map shows each student's own topics. */}
+                  {([["Cell structure", "Solid", "w-[88%]"], ["Respiration", "Getting there", "w-[62%]"], ["Genetics", "Needs work", "w-[34%]"]] as const).map(([t, level, width], i) => (
                     <div key={t}>
-                      <div className="mb-1 flex justify-between text-[11.5px] font-semibold text-ink-3"><span>{t}</span><span>{v}%</span></div>
-                      <div className="h-2 overflow-hidden rounded-full bg-sage"><div className="lp-bar lp-on-reveal h-full rounded-full bg-moss" style={{ width: `${v}%`, ...d(300 + i * 150) }} /></div>
+                      <div className="mb-1 flex justify-between text-[11.5px] font-semibold text-ink-3"><span>{t}</span><span>{level}</span></div>
+                      <div className="h-2 overflow-hidden rounded-full bg-sage"><div className={`lp-bar lp-on-reveal h-full rounded-full bg-moss ${width}`} style={d(300 + i * 150)} /></div>
                     </div>
                   ))}
                 </div>
               </Tile>
+              <p className="text-[12.5px] text-muted md:col-span-6">The pictures in these cards are illustrations of the app, with example topics.</p>
               <Tile className="md:col-span-6 md:flex md:items-center md:gap-10">
                 <div className="md:w-1/2">
                   <TileHead icon={<Smartphone className="size-5" />} title="Made for everyday phones and slow connections" text="Light pages that open fast on an ordinary Android phone, so every student can use it, not only those with a laptop." />

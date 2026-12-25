@@ -27,6 +27,24 @@ describe("no dummy content in the app", () => {
     expect(hits).toEqual([]);
   });
 
+  it("shows no made-up scores, percentages or counts on the landing page, and labels its illustrations", () => {
+    const page = fs.readFileSync(path.resolve(__dirname, "../src/app/page.tsx"), "utf8");
+    // Only what a visitor reads: drop class names, inline styles and SVG drawing numbers.
+    const shown = page
+      .replace(/className=("[^"]*"|\{`[^`]*`\})/g, "")
+      .replace(/style=\{[^}]*\}\}?/g, "")
+      .replace(/<svg[\s\S]*?<\/svg>/g, "");
+    const fakes: [RegExp, string][] = [
+      [/>\s*\d+\s*<span[^>]*>\s*\/\s*\d+/, "a score like 39/50"],
+      [/\d+\s*%\s*</, "a percentage"],
+      [/\{\s*\w+\s*\}%/, "a percentage from a list of example values"],
+      [/\[\s*"[^"]+",\s*\d+\s*\]/, "an example figure in a list"],
+      [/\d{1,3},\d{3}/, "a count like 1,240"],
+    ];
+    expect(fakes.filter(([re]) => re.test(shown)).map(([, why]) => why)).toEqual([]);
+    expect((page.match(/Illustration/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  });
+
   it("has no landing-page video recorded with the test model", () => {
     expect(fs.existsSync(path.resolve(__dirname, "../public/media/how-it-works.mp4"))).toBe(false);
   });
