@@ -88,3 +88,13 @@ Set either one address or separate settings. Without either, emails are kept in 
 - `MAIL_FROM`: the sender, e.g. `Algojua <you@gmail.com>`. Gmail sends from the signed-in address.
 
 None of these values are ever written to logs, errors or the database; a failed send records only a cleaned message.
+
+## YouTube videos
+
+Students and lecturers can add a YouTube link as material. The video plays in YouTube's privacy-enhanced embedded
+player (youtube-nocookie.com); nothing is downloaded or stored but the transcript. The transcript comes from a pasted
+copy of YouTube's "Show transcript" panel, or, with `GEMINI_API_KEY` set, from Gemini watching the public video by
+its link (Gemini API video understanding; public videos only; Google's free tier allows 8 hours of video a day).
+Optional: `GEMINI_VIDEO_MODEL` (default: `GEMINI_MODEL`, then `gemini-3.8-flash`). Migration 0008 adds the `video`
+kind; a host that hasn't run it gets the same change from the app the first time someone adds a video.
+

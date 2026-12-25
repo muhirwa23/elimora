@@ -106,6 +106,7 @@ function answer(kind, prompt) {
 }
 
 const ttsLog = [];
+const videoLog = [];
 /** A quiet 220 Hz tone as 16-bit mono WAV at 24 kHz. */
 /** Speech-like test audio: a quiet tone per word, short gaps between words, longer pauses between paragraphs. */
 function speechWav(text) {
@@ -141,6 +142,32 @@ http
           return res.end(JSON.stringify({ error: { message: "API key not valid" } }));
         }
         const d = JSON.parse(body || "{}");
+        // Video understanding: "watches" a YouTube video and writes its transcript, chapters and summary.
+        const video = (d?.input ?? []).find((p) => p?.type === "video");
+        if (video) {
+          if (!/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(video.uri)) {
+            res.writeHead(400, { "content-type": "application/json" });
+            return res.end(JSON.stringify({ error: { message: "bad video" } }));
+          }
+          const out = {
+            title: "How plants make food",
+            summary: "The video explains photosynthesis: plants use light energy to turn carbon dioxide and water into glucose and oxygen, in the chloroplasts of their leaves.",
+            chapters: [{ start: "00:00", title: "What photosynthesis is" }, { start: "01:10", title: "Inside the chloroplast" }, { start: "02:30", title: "The equation" }],
+            transcript: [
+              { start: "00:00", text: "Plants make their own food through a process called photosynthesis." },
+              { start: "00:20", text: "They take in carbon dioxide from the air through tiny holes in their leaves called stomata." },
+              { start: "00:45", text: "Water travels up from the roots through the xylem to reach the leaves." },
+              { start: "01:10", text: "Photosynthesis happens inside chloroplasts, which contain the green pigment chlorophyll." },
+              { start: "01:40", text: "Chlorophyll absorbs light energy, mostly red and blue light, and reflects green light." },
+              { start: "02:05", text: "The light energy is used to split water and to build glucose from carbon dioxide." },
+              { start: "02:30", text: "The word equation is: carbon dioxide plus water gives glucose plus oxygen, using light energy." },
+              { start: "02:55", text: "The oxygen is released into the air, and the glucose is used for energy or stored as starch." },
+            ],
+          };
+          videoLog.push(video.uri);
+          res.writeHead(200, { "content-type": "application/json" });
+          return res.end(JSON.stringify({ steps: [{ type: "model_output", content: [{ type: "text", text: "```json\n" + JSON.stringify(out) + "\n```" }] }] }));
+        }
         const text = d?.input?.[0]?.content?.[0]?.text ?? "";
         ttsLog.push({ text, voice: d?.generation_config?.speech_config?.[0]?.voice, model: d.model });
         if (process.env.DEMO_TTS_LOG) fs.writeFileSync(process.env.DEMO_TTS_LOG, JSON.stringify(ttsLog));

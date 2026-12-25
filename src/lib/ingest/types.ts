@@ -3,6 +3,8 @@ export interface Rect {
   y: number; // 0..1 from top
   w: number;
   h: number;
+  /** Videos: the paragraph's start, in seconds from the start of the video (the box itself is empty). */
+  t?: number;
 }
 
 export interface Paragraph {

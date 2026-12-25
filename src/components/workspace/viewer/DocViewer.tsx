@@ -18,11 +18,12 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/client/api";
 import { cn, Spinner } from "@/components/ui";
-import { collapseSpace, currentPageFrom, groupRectsByPage, textHighlightRange, type Box } from "../lib";
+import { chunkTime, collapseSpace, currentPageFrom, groupRectsByPage, textHighlightRange, type Box } from "../lib";
 import type { Chunk, DocumentInfo, Highlight, JumpTarget, PageInfo, Rect } from "../types";
 import { PdfPage, usePdf } from "./PdfPages";
 import { TextPage, WebSourceBar, type TextPageGroup } from "./TextPages";
 import { useReadAloud } from "./useReadAloud";
+import { VideoPlayer, videoIdFrom, type VideoMeta, type VideoPlayerHandle } from "./VideoPlayer";
 
 const NO_HL: Highlight[] = [];
 const prefersReducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -70,6 +71,35 @@ export function DocViewer({ doc, pages, chunks, highlights, refreshHighlights, j
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const { pdf, error: pdfError } = usePdf(isPdf ? `/api/documents/${doc.id}/file` : null);
+
+  /* ---------- video ---------- */
+  const videoId = doc.kind === "video" ? videoIdFrom(doc.sourceUrl) : null;
+  const player = useRef<VideoPlayerHandle>(null);
+  const [videoMeta, setVideoMeta] = useState<VideoMeta | null>(null);
+  const [videoNow, setVideoNow] = useState<number | null>(null);
+  useEffect(() => {
+    if (!videoId || doc.status !== "ready") return;
+    let gone = false;
+    fetch(`/api/documents/${doc.id}/file`, { credentials: "same-origin" })
+      .then((r) => (r.ok && /json/.test(r.headers.get("content-type") ?? "") ? r.json() : null))
+      .then((m) => !gone && m && setVideoMeta(m as VideoMeta))
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [videoId, doc.id, doc.status]);
+  const timedChunks = useMemo(
+    () => (videoId ? chunks.map((c) => ({ id: String(c.id), t: chunkTime(c) })).filter((x): x is { id: string; t: number } => x.t !== undefined).sort((a, b) => a.t - b.t) : []),
+    [videoId, chunks],
+  );
+  // The paragraph being said now, so the transcript follows the video.
+  const nowChunk = useMemo(() => {
+    if (videoNow == null || !timedChunks.length) return null;
+    let cur: string | null = null;
+    for (const c of timedChunks) if (c.t <= videoNow + 0.5) cur = c.id;
+    return cur;
+  }, [videoNow, timedChunks]);
+  const onSeek = useCallback((t: number) => player.current?.seek(t), []);
 
   const setScrollNode = useCallback((el: HTMLDivElement | null) => {
     scrollRef.current = el;
@@ -225,12 +255,19 @@ export function DocViewer({ doc, pages, chunks, highlights, refreshHighlights, j
           if (el) el.scrollIntoView({ block: "center", behavior: prefersReducedMotion() ? "auto" : "smooth" });
           else scrollToPage(chunk.pageNo);
           showFlash({ pageNo: chunk.pageNo, chunkId: String(chunk.id), rects: [] });
+          // A cited moment of a video plays from there.
+          const t = chunkTime(chunk);
+          if (videoId && t !== undefined) player.current?.seek(t);
           return;
         }
       }
       scrollToPage(pageNo);
+      if (videoId) {
+        const first = chunks.filter((c) => c.pageNo === pageNo).map(chunkTime).find((t) => t !== undefined);
+        if (first !== undefined) player.current?.seek(first);
+      }
     },
-    [chunkById, isPdf, scrollToPage, showFlash],
+    [chunkById, isPdf, scrollToPage, showFlash, videoId, chunks],
   );
 
   useEffect(() => {
@@ -382,7 +419,7 @@ export function DocViewer({ doc, pages, chunks, highlights, refreshHighlights, j
   };
 
   const readingId = readingChunk ? String(readingChunk.id) : null;
-  const label = doc.kind === "pptx" ? "Slide" : "Page";
+  const label = doc.kind === "pptx" ? "Slide" : doc.kind === "video" ? "Part" : "Page";
 
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-cream/60">
@@ -514,6 +551,7 @@ export function DocViewer({ doc, pages, chunks, highlights, refreshHighlights, j
         ) : (
           <div className="flex flex-col gap-4 px-3 py-4 sm:px-6 sm:py-6">
             {doc.kind === "web" && doc.sourceUrl && <WebSourceBar url={doc.sourceUrl} />}
+            {videoId && doc.sourceUrl && <VideoPlayer ref={player} videoId={videoId} title={doc.title} sourceUrl={doc.sourceUrl} meta={videoMeta} onTime={setVideoNow} />}
             {textGroups.length === 0 && <p className="p-8 text-center text-sm text-muted">We found no text in this document.</p>}
             {textGroups.map((g) => (
               <TextPage
@@ -525,6 +563,8 @@ export function DocViewer({ doc, pages, chunks, highlights, refreshHighlights, j
                 flashChunk={flash?.pageNo === g.pageNo ? flash.chunkId : undefined}
                 flashKey={flash?.pageNo === g.pageNo ? flash.key : undefined}
                 readingChunk={readingChunk?.pageNo === g.pageNo ? readingId : undefined}
+                nowChunk={videoId ? nowChunk : undefined}
+                onSeek={videoId ? onSeek : undefined}
               />
             ))}
           </div>

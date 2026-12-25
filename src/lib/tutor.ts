@@ -8,6 +8,21 @@ export interface SourceRef {
   pageNo: number;
   paraNo: number;
   snippet: string;
+  /** Videos: where the cited words start, in seconds. */
+  time?: number;
+}
+
+/** A video paragraph's start in seconds (kept in its highlight box), or undefined for other material. */
+export function passageTime(p: Pick<Passage, "rects">): number | undefined {
+  const ts = (p.rects ?? []).map((r) => (r as { t?: unknown }).t).filter((t): t is number => typeof t === "number" && t >= 0);
+  return ts.length ? Math.min(...ts) : undefined;
+}
+
+function clockText(secs: number): string {
+  const s = Math.floor(secs);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return `${h ? `${h}:${String(m).padStart(2, "0")}` : m}:${String(s % 60).padStart(2, "0")}`;
 }
 
 export const FOLLOWUP_MARK = "<<<next>>>";
@@ -41,6 +56,7 @@ export function toSources(passages: Passage[]): SourceRef[] {
     pageNo: p.pageNo,
     paraNo: p.paraNo,
     snippet: p.text.slice(0, 220),
+    ...(passageTime(p) !== undefined ? { time: passageTime(p) } : {}),
   }));
 }
 
@@ -86,7 +102,11 @@ export function withoutIntro(answer: string): string {
 
 export function sourcesBlock(passages: Passage[]): string {
   return passages
-    .map((p, i) => `[${i + 1}] (${p.documentTitle}, page ${p.pageNo}${p.heading ? `, section "${p.heading}"` : ""})\n${p.text}`)
+    .map((p, i) => {
+      const t = passageTime(p);
+      const where = t !== undefined ? `video, at ${clockText(t)}` : `page ${p.pageNo}`;
+      return `[${i + 1}] (${p.documentTitle}, ${where}${p.heading ? `, section "${p.heading}"` : ""})\n${p.text}`;
+    })
     .join("\n\n");
 }
 

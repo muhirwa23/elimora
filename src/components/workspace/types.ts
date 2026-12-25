@@ -1,7 +1,7 @@
 import type { Citation, Rect } from "./lib";
 import type { StudyKind } from "@/lib/study/schemas";
 
-export type DocKind = "pdf" | "docx" | "pptx" | "text" | "web";
+export type DocKind = "pdf" | "docx" | "pptx" | "text" | "web" | "video";
 
 export interface DocumentInfo {
   id: string;

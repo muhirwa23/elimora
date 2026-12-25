@@ -19,6 +19,7 @@ import {
   Settings2,
   Trash2,
   Users,
+  Clapperboard,
 } from "lucide-react";
 import { api, useApi, useMe } from "@/lib/client/api";
 import { AddMaterial, type MaterialPurpose } from "@/components/AddMaterial";
@@ -30,7 +31,7 @@ type DocStatus = "queued" | "processing" | "ready" | "failed";
 interface SpaceDoc {
   id: string;
   title: string;
-  kind: "pdf" | "docx" | "pptx" | "text" | "web";
+  kind: "pdf" | "docx" | "pptx" | "text" | "web" | "video";
   purpose: MaterialPurpose;
   status: DocStatus;
   error: string | null;
@@ -69,11 +70,12 @@ const KIND_ICON: Record<SpaceDoc["kind"], ReactNode> = {
   pdf: <FileText className="size-5" />,
   docx: <FileText className="size-5" />,
   pptx: <Presentation className="size-5" />,
+  video: <Clapperboard className="size-5" />,
   text: <AlignLeft className="size-5" />,
   web: <Globe className="size-5" />,
 };
 
-const KIND_LABEL: Record<SpaceDoc["kind"], string> = { pdf: "PDF", docx: "Word", pptx: "Slides", text: "Text", web: "Web page" };
+const KIND_LABEL: Record<SpaceDoc["kind"], string> = { pdf: "PDF", docx: "Word", pptx: "Slides", text: "Text", web: "Web page", video: "Video" };
 
 function isPending(s: string) {
   return s === "queued" || s === "processing" || s === "running";
@@ -128,7 +130,7 @@ function DocCard({ doc, manage, onChange }: { doc: SpaceDoc; manage: boolean; on
           </Link>
           <div className="mt-0.5 text-[12px] text-muted">
             {KIND_LABEL[doc.kind]}
-            {doc.pageCount ? ` · ${doc.pageCount} ${doc.pageCount === 1 ? "page" : "pages"}` : ""}
+            {doc.pageCount ? ` · ${doc.pageCount} ${doc.kind === "video" ? "part" : "page"}${doc.pageCount === 1 ? "" : "s"}` : ""}
           </div>
         </div>
         {manage && (

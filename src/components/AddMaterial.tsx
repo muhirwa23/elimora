@@ -1,12 +1,15 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { FileUp, Link2, Type, UploadCloud, X } from "lucide-react";
+import { Clapperboard, FileUp, Link2, Type, UploadCloud, X } from "lucide-react";
 import { useApi } from "@/lib/client/api";
 import { Button, cn, ErrorNote, Input, Label, Modal, Segmented, Textarea } from "./ui";
 
 export type MaterialPurpose = "material" | "past_paper" | "syllabus";
-export type MaterialTab = "upload" | "link" | "text";
+export type MaterialTab = "upload" | "link" | "video" | "text";
+
+/** A YouTube video link (watch, youtu.be, shorts, embed or live), so it is added as a video rather than a web page. */
+export const isYouTubeLink = (s: string) => /^(https?:\/\/)?((www|m|music)\.)?(youtube\.com\/(watch\?.*v=|shorts\/|embed\/|live\/)|youtu\.be\/)[A-Za-z0-9_-]{11}/.test(s.trim());
 
 export const MAX_UPLOAD_MB = 50;
 const ACCEPT_ATTR = ".pdf,.docx,.pptx,.txt,.md,application/pdf,text/plain";
@@ -102,6 +105,8 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [url, setUrl] = useState("");
+  const [videoUrl, setVideoUrl] = useState("");
+  const [transcript, setTranscript] = useState("");
   const [text, setText] = useState("");
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -181,6 +186,10 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
     if (tab === "upload") {
       if (!file) return setError("Choose a file first.");
       send = () => uploadFile(targetId, file);
+    } else if (tab === "video" || (tab === "link" && isYouTubeLink(url))) {
+      const link = (tab === "video" ? videoUrl : url).trim();
+      if (!isYouTubeLink(link)) return setError("Paste a YouTube video link, like https://www.youtube.com/watch?v=… or https://youtu.be/…");
+      send = () => postJson(targetId, { kind: "video", url: /^https?:/.test(link) ? link : `https://${link}`, transcript: tab === "video" && transcript.trim() ? transcript : undefined, purpose: effectivePurpose });
     } else if (tab === "link") {
       const clean = normaliseUrl(url);
       if (!clean) return setError("Paste a full web address, like https://example.org/notes.");
@@ -224,6 +233,7 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
         options={[
           { value: "upload", label: <span className="inline-flex items-center gap-1.5"><FileUp className="size-3.5" />Upload</span> },
           { value: "link", label: <span className="inline-flex items-center gap-1.5"><Link2 className="size-3.5" />Link</span> },
+          { value: "video", label: <span className="inline-flex items-center gap-1.5"><Clapperboard className="size-3.5" />Video</span> },
           { value: "text", label: <span className="inline-flex items-center gap-1.5"><Type className="size-3.5" />Paste text</span> },
         ]}
       />
@@ -360,8 +370,31 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
         <label className="block">
           <Label>Web page address</Label>
           <Input type="url" inputMode="url" placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} disabled={busy} />
-          <p className="mt-1.5 text-[12px] text-muted">Algojua reads the main text of the page. Pages behind a sign-in can&apos;t be read.</p>
+          <p className="mt-1.5 text-[12px] text-muted">
+            {isYouTubeLink(url) ? "That's a YouTube video: it will be added as a video, with its transcript." : "Algojua reads the main text of the page. Pages behind a sign-in can't be read."}
+          </p>
         </label>
+      )}
+
+      {tab === "video" && (
+        <div className="space-y-3">
+          <label className="block">
+            <Label>YouTube video link</Label>
+            <Input type="url" inputMode="url" placeholder="https://www.youtube.com/watch?v=…" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} disabled={busy} />
+            <p className="mt-1.5 text-[12px] text-muted">The video plays from YouTube; Algojua keeps its transcript with times, so answers can jump to the moment.</p>
+          </label>
+          <label className="block">
+            <Label hint="optional">Transcript</Label>
+            <Textarea
+              rows={5}
+              value={transcript}
+              onChange={(e) => setTranscript(e.target.value)}
+              placeholder={"Leave empty and the AI watches the video (public videos only).\nOr paste YouTube's transcript: under the video, open the description, choose Show transcript, select it all and copy."}
+              maxLength={400000}
+              disabled={busy}
+            />
+          </label>
+        </div>
       )}
 
       {tab === "text" && (

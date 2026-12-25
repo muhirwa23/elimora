@@ -63,6 +63,7 @@ export interface ChatTabProps {
   active: boolean;
   docId: string;
   docTitle: string;
+  docKind?: string;
   spaceId: string;
   spaceKind: "class" | "personal";
   me: Me | undefined;
@@ -75,7 +76,7 @@ export interface ChatTabProps {
 }
 
 export function ChatTab(props: ChatTabProps) {
-  const { tabKey, chatId, active, docId, docTitle, spaceId, spaceKind, me, suggestions, readyKinds, incoming, onChatCreated, onOpenTool, onCite } = props;
+  const { tabKey, chatId, active, docId, docTitle, docKind, spaceId, spaceKind, me, suggestions, readyKinds, incoming, onChatCreated, onOpenTool, onCite } = props;
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [selection, setSelection] = useState<string | null>(null);
@@ -277,7 +278,7 @@ export function ChatTab(props: ChatTabProps) {
                 {firstName ? `Hi ${firstName}, ready to learn?` : "Ready to learn?"}
               </h2>
               <p className="mt-1 text-[14px] leading-relaxed text-muted">
-                Ask anything about <span className="font-semibold text-ink-3">{docTitle}</span>. Every answer points to the page it came from.
+                Ask anything about <span className="font-semibold text-ink-3">{docTitle}</span>. {docKind === "video" ? "Every answer points to the moment in the video it came from." : "Every answer points to the page it came from."}
               </p>
             </div>
             <div className="flex flex-col gap-1.5">

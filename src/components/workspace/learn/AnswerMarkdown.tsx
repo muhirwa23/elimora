@@ -5,8 +5,8 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
-import { FileText } from "lucide-react";
-import { linkCitations, resolveCitation, shortTitle, type Citation } from "../lib";
+import { FileText, PlayCircle } from "lucide-react";
+import { clock, linkCitations, resolveCitation, shortTitle, type Citation } from "../lib";
 
 const chipClass =
   "mx-0.5 inline-flex h-5 translate-y-[-1px] items-center gap-0.5 rounded-md bg-sage px-1.5 align-middle text-[11px] font-bold text-moss no-underline transition hover:bg-lime hover:text-ink";
@@ -32,15 +32,31 @@ export const AnswerMarkdown = memo(function AnswerMarkdown({
           if (!c) return null;
           if (c.documentId && c.documentId !== docId) {
             return (
-              <Link href={`/app/docs/${c.documentId}?page=${c.pageNo}${c.chunkId != null ? `&chunk=${c.chunkId}` : ""}`} className={chipClass} title={`Open ${c.documentTitle ?? "the other document"}, page ${c.pageNo}`}>
-                <FileText className="size-3" aria-hidden />
-                {shortTitle(c.documentTitle ?? "Doc", 14)} p.&nbsp;{c.pageNo}
+              <Link
+                href={`/app/docs/${c.documentId}?page=${c.pageNo}${c.chunkId != null ? `&chunk=${c.chunkId}` : ""}`}
+                className={chipClass}
+                title={c.time != null ? `Open ${c.documentTitle ?? "the video"} at ${clock(c.time)}` : `Open ${c.documentTitle ?? "the other document"}, page ${c.pageNo}`}
+              >
+                {c.time != null ? <PlayCircle className="size-3" aria-hidden /> : <FileText className="size-3" aria-hidden />}
+                {shortTitle(c.documentTitle ?? "Doc", 14)} {c.time != null ? clock(c.time) : <>p.&nbsp;{c.pageNo}</>}
               </Link>
             );
           }
           return (
-            <button type="button" onClick={() => onCite(c)} className={chipClass} title={c.snippet ? `Page ${c.pageNo}: ${c.snippet}` : `Open page ${c.pageNo}`}>
-              p.&nbsp;{c.pageNo}
+            <button
+              type="button"
+              onClick={() => onCite(c)}
+              className={chipClass}
+              title={c.time != null ? `Play from ${clock(c.time)}${c.snippet ? `: ${c.snippet}` : ""}` : c.snippet ? `Page ${c.pageNo}: ${c.snippet}` : `Open page ${c.pageNo}`}
+            >
+              {c.time != null ? (
+                <>
+                  <PlayCircle className="size-3" aria-hidden />
+                  {clock(c.time)}
+                </>
+              ) : (
+                <>p.&nbsp;{c.pageNo}</>
+              )}
             </button>
           );
         }

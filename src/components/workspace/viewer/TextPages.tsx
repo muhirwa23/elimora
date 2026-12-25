@@ -2,7 +2,7 @@
 import { memo, useMemo } from "react";
 import { ExternalLink } from "lucide-react";
 import { cn } from "@/components/ui";
-import { collapseSpace, mergeRanges, textHighlightRange } from "../lib";
+import { chunkTime, clock, collapseSpace, mergeRanges, textHighlightRange } from "../lib";
 import type { Chunk, DocKind, Highlight } from "../types";
 import { HL_COLOR } from "./Overlay";
 
@@ -20,6 +20,8 @@ export const TextPage = memo(function TextPage({
   flashChunk,
   flashKey,
   readingChunk,
+  nowChunk,
+  onSeek,
 }: {
   group: TextPageGroup;
   kind: DocKind;
@@ -28,8 +30,14 @@ export const TextPage = memo(function TextPage({
   flashChunk?: string | null;
   flashKey?: number;
   readingChunk?: string | null;
+  /** Videos: the paragraph being said in the video right now. */
+  nowChunk?: string | null;
+  /** Videos: play from a paragraph's moment. */
+  onSeek?: (t: number) => void;
 }) {
-  const label = kind === "pptx" ? `Slide ${group.pageNo}` : `Page ${group.pageNo}`;
+  const startT = kind === "video" ? group.chunks.map(chunkTime).find((t) => t !== undefined) : undefined;
+  const label =
+    kind === "pptx" ? `Slide ${group.pageNo}` : kind === "video" ? `Part ${group.pageNo}${startT !== undefined ? ` · from ${clock(startT)}` : ""}` : `Page ${group.pageNo}`;
   return (
     <section
       data-page={group.pageNo}
@@ -51,13 +59,32 @@ export const TextPage = memo(function TextPage({
           flash={flashChunk === String(c.id)}
           flashKey={flashKey}
           reading={readingChunk === String(c.id)}
+          now={nowChunk === String(c.id)}
+          onSeek={onSeek}
         />
       ))}
     </section>
   );
 });
 
-function Paragraph({ chunk, highlights, flash, flashKey, reading }: { chunk: Chunk; highlights: Highlight[]; flash: boolean; flashKey?: number; reading: boolean }) {
+function Paragraph({
+  chunk,
+  highlights,
+  flash,
+  flashKey,
+  reading,
+  now,
+  onSeek,
+}: {
+  chunk: Chunk;
+  highlights: Highlight[];
+  flash: boolean;
+  flashKey?: number;
+  reading: boolean;
+  now?: boolean;
+  onSeek?: (t: number) => void;
+}) {
+  const t = onSeek ? chunkTime(chunk) : undefined;
   const text = useMemo(() => collapseSpace(chunk.text), [chunk.text]);
   const segments = useMemo(() => {
     const ranges: { r: [number, number]; color: Highlight["color"] }[] = [];
@@ -91,8 +118,21 @@ function Paragraph({ chunk, highlights, flash, flashKey, reading }: { chunk: Chu
         isHeading ? "mb-2 mt-4 font-display text-[1.15em] font-bold leading-snug first:mt-0" : "mb-3 text-[1em] leading-[1.7] text-ink-2",
         flash && "cite-highlight",
         reading && "bg-sky/30 ring-1 ring-sky/60",
+        now && "bg-lime/30",
       )}
+      data-now={now ? "true" : undefined}
     >
+      {t !== undefined && (
+        <button
+          type="button"
+          onClick={() => onSeek?.(t)}
+          data-seek={t}
+          aria-label={`Play from ${clock(t)}`}
+          className="mr-2 inline-flex select-none items-center rounded-md bg-sage px-1.5 py-0.5 align-[0.1em] text-[0.75em] font-bold tabular-nums text-moss hover:bg-lime"
+        >
+          {clock(t)}
+        </button>
+      )}
       {segments
         ? segments.map((s, i) =>
             s.mark ? (

@@ -11,6 +11,8 @@ export interface Rect {
   y: number;
   w: number;
   h: number;
+  /** Videos: the paragraph's start, in seconds from the start of the video (the box itself is empty). */
+  t?: number;
 }
 
 export interface Citation {
@@ -21,6 +23,22 @@ export interface Citation {
   pageNo: number;
   paraNo?: number;
   snippet?: string;
+  /** Videos: where the cited words start, in seconds. */
+  time?: number;
+}
+
+/** Seconds as a video clock: 75 -> "1:15", 3725 -> "1:02:05". */
+export function clock(secs: number): string {
+  const s = Math.max(0, Math.floor(secs));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return `${h ? `${h}:${String(m).padStart(2, "0")}` : m}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** A video paragraph's start in seconds (kept in its highlight boxes), or undefined. */
+export function chunkTime(c: { rects?: Rect[] | null }): number | undefined {
+  const ts = (c.rects ?? []).map((r) => r.t).filter((t): t is number => typeof t === "number" && t >= 0);
+  return ts.length ? Math.min(...ts) : undefined;
 }
 
 /** Text to show while an answer streams: everything before the follow-up marker, and no half-typed marker at the end. */

@@ -121,7 +121,7 @@ export function Workspace({ id }: { id: string }) {
       </h1>
       <span className="hidden shrink-0 text-[12px] text-muted md:inline">
         {KIND_NAME[doc.kind] ?? doc.kind}
-        {doc.pageCount ? ` · ${doc.pageCount} ${doc.kind === "pptx" ? "slides" : doc.pageCount === 1 ? "page" : "pages"}` : ""}
+        {doc.pageCount ? ` · ${doc.pageCount} ${doc.kind === "pptx" ? "slides" : doc.kind === "video" ? (doc.pageCount === 1 ? "part" : "parts") : doc.pageCount === 1 ? "page" : "pages"}` : ""}
       </span>
       {doc.status !== "ready" && <Badge tone={doc.status === "failed" ? "coral" : "amber"}>{doc.status === "failed" ? "Couldn't read" : "Reading…"}</Badge>}
     </header>

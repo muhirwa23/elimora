@@ -21,6 +21,7 @@ import {
   UploadCloud,
   Users,
   X,
+  Clapperboard,
 } from "lucide-react";
 import { api, useApi, useMe, type Me } from "@/lib/client/api";
 import { AddMaterial, type MaterialTab } from "@/components/AddMaterial";
@@ -42,7 +43,7 @@ interface HomeSpace {
 interface RecentDoc {
   id: string;
   title: string;
-  kind: "pdf" | "docx" | "pptx" | "text" | "web";
+  kind: "pdf" | "docx" | "pptx" | "text" | "web" | "video";
   status: "queued" | "processing" | "ready" | "failed";
   pageCount: number | null;
   spaceName: string;
@@ -59,6 +60,7 @@ const KIND_ICON: Record<RecentDoc["kind"], ReactNode> = {
   pdf: <FileText className="size-5" />,
   docx: <FileText className="size-5" />,
   pptx: <Presentation className="size-5" />,
+  video: <Clapperboard className="size-5" />,
   text: <AlignLeft className="size-5" />,
   web: <Globe className="size-5" />,
 };
@@ -361,11 +363,12 @@ function HomeInner() {
       <Card className="mt-6 overflow-hidden border-0 bg-ink p-5 text-paper sm:p-7">
         <h2 className="text-[22px] font-extrabold leading-tight sm:text-[26px]">What do you want to learn today?</h2>
         <p className="mt-1 text-[14px] text-paper/70">
-          {isStaff ? "Add material to a class and your students can learn from it right away." : "Add a book, notes or a web page and start asking questions."}
+          {isStaff ? "Add material to a class and your students can learn from it right away." : "Add a book, notes, a web page or a YouTube video and start asking questions."}
         </p>
-        <div className={cn("mt-5 grid gap-2.5 text-ink", isStudent ? "sm:grid-cols-4" : "sm:grid-cols-3")}>
+        <div className={cn("mt-5 grid gap-2.5 text-ink", isStudent ? "sm:grid-cols-3 lg:grid-cols-5" : "sm:grid-cols-2 lg:grid-cols-4")}>
           <ActionTile icon={<UploadCloud className="size-5" />} label="Upload a file" hint="PDF, Word, PowerPoint" onClick={() => setAddTab("upload")} />
           <ActionTile icon={<Link2 className="size-5" />} label="Paste a link" hint="A web page or article" onClick={() => setAddTab("link")} />
+          <ActionTile icon={<Clapperboard className="size-5" />} label="YouTube video" hint="Learn from a video" onClick={() => setAddTab("video")} />
           <ActionTile icon={<Type className="size-5" />} label="Paste text" hint="Notes from anywhere" onClick={() => setAddTab("text")} />
           {isStudent && <ActionTile icon={<KeyRound className="size-5" />} label="Join with a code" hint="From your school or sponsor" onClick={() => setJoinOpen(true)} />}
         </div>
@@ -409,7 +412,7 @@ function HomeInner() {
                 <span className="mt-3 line-clamp-2 text-[15px] font-bold leading-snug">{d.title}</span>
                 <span className="mt-1 truncate text-[12px] text-muted">
                   {d.spaceName}
-                  {d.pageCount ? ` · ${d.pageCount} ${d.pageCount === 1 ? "page" : "pages"}` : ""}
+                  {d.pageCount ? ` · ${d.pageCount} ${d.kind === "video" ? "part" : "page"}${d.pageCount === 1 ? "" : "s"}` : ""}
                 </span>
                 <span className="mt-3 flex items-center justify-between">
                   <StatusChip status={d.status} />

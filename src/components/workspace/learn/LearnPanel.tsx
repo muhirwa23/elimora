@@ -228,6 +228,7 @@ export function LearnPanel({ data, me, suggestions, ask, initialSetId, onCite, o
               active={t.key === active}
               docId={docId}
               docTitle={data.document.title}
+              docKind={data.document.kind}
               spaceId={data.space.id}
               spaceKind={data.space.kind}
               me={me}

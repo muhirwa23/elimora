@@ -30,22 +30,69 @@ async function parse(kind: string, bytes: Uint8Array | null, sourceUrl: string |
   }
 }
 
+/** The kept form of a video's transcript (replaces a pasted transcript once read), so a retry needs no new AI call. */
+interface VideoFile {
+  videoId: string;
+  author?: string;
+  summary?: string;
+  source: "pasted" | "gemini";
+  chapters: { start: number; title: string }[];
+  segments: { start: number; text: string }[];
+}
+
+/** Reads a YouTube video's words: from a pasted transcript, a kept one, or by having Gemini watch it. */
+async function parseVideo(documentId: string, sourceUrl: string | null, file: { mime: string; bytes: Uint8Array } | null, title: string): Promise<ParsedDocument> {
+  const yt = await import("./youtube");
+  const id = sourceUrl ? yt.youTubeId(sourceUrl) : null;
+  if (!id) throw new Error("This isn't a YouTube video link.");
+  let kept: VideoFile | null = null;
+  if (file?.mime === VIDEO_MIME) kept = JSON.parse(Buffer.from(file.bytes).toString("utf8")) as VideoFile;
+  const info = kept?.author ? null : await yt.videoInfo(id);
+  if (!kept) {
+    const pasted = file ? yt.parsePastedTranscript(Buffer.from(file.bytes).toString("utf8")) : [];
+    if (pasted.length) kept = { videoId: id, source: "pasted", chapters: [], segments: pasted };
+    else {
+      if (!yt.canWatchVideos()) {
+        throw new Error(
+          "To learn from a video here, paste its transcript: on YouTube, open the description, choose Show transcript, then copy it. (Reading videos by link needs the Gemini AI model.)",
+        );
+      }
+      const t = await yt.geminiTranscript(id);
+      if (!t.segments.length) throw new Error("The AI model couldn't write a transcript for this video. You can paste the transcript instead.");
+      kept = { videoId: id, source: "gemini", summary: t.summary, chapters: t.chapters, segments: t.segments };
+      if (t.title && !info) title = t.title;
+    }
+    kept.author = info?.author;
+    await db()`
+      insert into document_files (document_id, mime, bytes) values (${documentId}, ${VIDEO_MIME}, ${Buffer.from(JSON.stringify(kept))})
+      on conflict (document_id) do update set mime = excluded.mime, bytes = excluded.bytes`;
+  }
+  return { title: info?.title ?? title, pages: yt.transcriptToPages(kept) };
+}
+
+export const VIDEO_MIME = "application/vnd.algojua.video+json";
+
 export async function runIngest(documentId: string): Promise<void> {
   const sql = db();
   const [doc] = await sql<{ id: string; spaceId: string; kind: string; sourceUrl: string | null; title: string }[]>`
     update documents set status = 'processing', error = null where id = ${documentId}
     returning id, space_id, kind, source_url, title`;
   if (!doc) return;
-  const [file] = await sql<{ bytes: Uint8Array }[]>`select bytes from document_files where document_id = ${documentId}`;
+  const [file] = await sql<{ mime: string; bytes: Uint8Array }[]>`select mime, bytes from document_files where document_id = ${documentId}`;
   const bytes = file ? new Uint8Array(file.bytes.buffer.slice(file.bytes.byteOffset, file.bytes.byteOffset + file.bytes.byteLength)) : null;
-  const parsed = await parse(doc.kind, bytes, doc.sourceUrl);
+  const parsed =
+    doc.kind === "video"
+      ? await parseVideo(documentId, doc.sourceUrl, bytes ? { mime: file.mime, bytes } : null, doc.title)
+      : await parse(doc.kind, bytes, doc.sourceUrl);
   const chunks = chunkPages(parsed.pages);
   const textChars = chunks.reduce((n, c) => n + c.text.length, 0);
   if (textChars < 40) {
     throw new Error(
       doc.kind === "pdf"
         ? "No text could be read from this PDF. It looks like a scan, and Algojua can't read scanned pages yet. Upload a PDF with selectable text, or paste the text instead."
-        : "No readable text was found in this file.",
+        : doc.kind === "video"
+          ? "The transcript is too short to study from."
+          : "No readable text was found in this file.",
     );
   }
 
@@ -71,7 +118,8 @@ export async function runIngest(documentId: string): Promise<void> {
     }
     // rects arrive as JSON text; store them as real JSON arrays
     await tx`update chunks set rects = (rects #>> '{}')::jsonb where document_id = ${documentId} and jsonb_typeof(rects) = 'string'`;
-    const betterTitle = /\.(pdf|docx|pptx|txt|md)$/i.test(doc.title) && parsed.title ? parsed.title.slice(0, 160) : doc.title;
+    const betterTitle =
+      (doc.kind === "video" || /\.(pdf|docx|pptx|txt|md)$/i.test(doc.title)) && parsed.title ? parsed.title.slice(0, 160) : doc.title;
     await tx`update documents set status = 'ready', page_count = ${parsed.pages.length}, title = ${betterTitle} where id = ${documentId}`;
   });
 
