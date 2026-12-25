@@ -3,7 +3,8 @@
  * narration, keeps time for the writing animations and handles questions asked mid-lesson.
  * It has no React in it so it can be tested in node; the view subscribes with useSyncExternalStore.
  */
-import type { BoardElement, WhiteboardStep } from "@/lib/study/schemas";
+import type { BoardElement, CheckQuestion, WhiteboardStep } from "@/lib/study/schemas";
+import { isKnownModel } from "@/lib/models3d/catalog";
 
 export interface WhiteboardContent {
   title: string;
@@ -16,14 +17,23 @@ export type BoardEl = BoardElement & { key: string };
 export interface Beat {
   key: string;
   section: number;
-  kind: "lesson" | "question" | "answer";
+  /** lesson: from the lesson; question/answer: a student's question and the tutor's answer; feedback: the tutor's
+   * reply to a check question; confirm: "Does that make sense?" after an answer; resume: picking the lesson back up. */
+  kind: "lesson" | "question" | "answer" | "feedback" | "confirm" | "resume";
   say: string;
   board: BoardEl[];
   mark: { target: string; style: "underline" | "circle" } | null;
   pages: number[];
+  /** A quick question the tutor waits on before carrying on. */
+  check?: CheckQuestion | null;
+  /** confirm beats: the question the answer was for (to explain it again more simply). */
+  question?: string;
 }
 
-export type Status = "intro" | "playing" | "paused" | "asking" | "done";
+export type Status = "intro" | "playing" | "paused" | "asking" | "waiting" | "done";
+
+/** What the tutor is waiting for while status is "waiting". */
+export type Waiting = { kind: "check"; key: string } | { kind: "confirm"; key: string; question: string };
 
 export interface ElementTiming {
   key: string;
@@ -54,6 +64,9 @@ export interface LessonState {
   rate: number;
   sound: boolean;
   reducedMotion: boolean;
+  waiting: Waiting | null;
+  /** Option picked for each check, by beat key. */
+  answers: Record<string, number>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -62,7 +75,11 @@ export interface LessonState {
 
 function keyElements(beatKey: string, board: BoardElement[]): BoardEl[] {
   const seen = new Set<string>();
-  return board.map((el, i) => {
+  // Only models from Algojua's own library are drawn; anything else the AI names becomes a plain note.
+  const safe = board.map((el): BoardElement =>
+    el.type === "model3d" && !isKnownModel(el.model ?? "") ? { id: el.id, type: "note", text: el.text || `3D model: ${el.model ?? ""}` } : el,
+  );
+  return safe.map((el, i) => {
     let k = `${beatKey}/${el.id || `x${i}`}`;
     if (seen.has(k)) k += `~${i}`;
     seen.add(k);
@@ -84,6 +101,7 @@ export function buildBeats(content: WhiteboardContent): Beat[] {
         board: keyElements(key, st.board ?? []),
         mark: st.mark ? { target: String(st.mark.target), style: st.mark.style === "circle" ? "circle" : "underline" } : null,
         pages: st.pages ?? [],
+        check: st.check ?? null,
       });
     });
   });
@@ -112,6 +130,8 @@ export function inkWeight(el: BoardElement): number {
       return (el.rows ?? []).reduce((a, r) => a + r.join("").length * 0.55 + 10, 0);
     case "diagram":
       return (el.nodes?.length ?? 0) * 26 + (el.edges?.length ?? 0) * 16 + 10;
+    case "model3d":
+      return 30;
     default:
       return (el.text?.length ?? 10) + 4;
   }
@@ -136,7 +156,7 @@ export function planBeat(beat: Pick<Beat, "board" | "mark">, narrationMs: number
   const k = sum > 0 ? Math.min(1.25, budget / sum) : 1;
   let t = 150 + lead;
   const elements = beat.board.map((e, i) => {
-    const min = e.type === "diagram" || e.type === "table" ? 1200 : 450;
+    const min = e.type === "diagram" || e.type === "table" || e.type === "model3d" ? 1200 : 450;
     const duration = Math.round(Math.min(9000, Math.max(min, natural[i] * k)));
     const out = { key: e.key, delay: Math.round(t), duration };
     t += duration + GAP;
@@ -185,6 +205,8 @@ export function recentBoardText(beats: Beat[], idx: number, count = 6, max = 280
           return (e.items ?? []).map((t) => `- ${t}`).join("\n");
         case "table":
           return (e.rows ?? []).map((r) => r.join(" | ")).join("\n");
+        case "model3d":
+          return `3D model: ${e.model ?? ""}`;
         case "diagram":
           return [
             (e.nodes ?? []).map((n) => n.label).join(", "),
@@ -212,6 +234,23 @@ export function wordAt(words: { start: number; end: number }[], charIndex: numbe
     } else hi = mid - 1;
   }
   return ans;
+}
+
+/** The rest of `say` from the start of the sentence that was being spoken at `charIndex` ("" when it was finished). */
+export function restOfSpeech(say: string, charIndex: number): string {
+  if (charIndex <= 0 || charIndex >= say.trim().length) return charIndex <= 0 ? say : "";
+  let start = 0;
+  const re = /[.!?]\s+/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(say)) && m.index + m[0].length <= charIndex) start = m.index + m[0].length;
+  return say.slice(start).trim();
+}
+
+/** What the tutor says after a check question is answered. */
+export function checkFeedback(check: CheckQuestion, picked: number): string {
+  const right = picked === check.answer;
+  const why = check.explain ? ` ${check.explain}` : "";
+  return right ? `That's right!${why}` : `Not quite. The answer is "${check.options[check.answer]}".${why}`;
 }
 
 export function splitWords(text: string): { text: string; start: number; end: number }[] {
@@ -261,6 +300,8 @@ export class LessonEngine {
   private writeStartedAt = 0;
   private writeElapsed = 0;
   private askAbort: AbortController | null = null;
+  /** Where a question stopped the lesson: the rest of the sentence, or a check question still to answer. */
+  private interrupted: { section: number; rest: string; check: CheckQuestion | null } | null = null;
   private askSeq = 0;
   private readonly now: () => number;
   private readonly setTimer: (f: () => void, ms: number) => unknown;
@@ -285,6 +326,8 @@ export class LessonEngine {
       rate: 1,
       sound: true,
       reducedMotion: false,
+      waiting: null,
+      answers: {},
     };
   }
 
@@ -334,7 +377,7 @@ export class LessonEngine {
     const text = beat.say.slice(from);
     if (!text.trim()) {
       this.narrated = true;
-      this.scheduleAdvance(Math.max(400, this.writeRemaining() + 300));
+      if (!this.waitIfNeeded()) this.scheduleAdvance(Math.max(400, this.writeRemaining() + 300));
       return;
     }
     this.handle = this.deps.narrator.speak(text, {
@@ -350,9 +393,26 @@ export class LessonEngine {
         this.narrated = true;
         this.resumeChar = beat.say.length;
         this.set({ speaking: false, charIndex: beat.say.length });
-        this.scheduleAdvance(Math.max(STEP_GAP_MS, this.writeRemaining() + 250));
+        if (!this.waitIfNeeded()) this.scheduleAdvance(Math.max(STEP_GAP_MS, this.writeRemaining() + 250));
       },
     });
+  }
+
+  /** At the end of a step with a check question or a "Does that make sense?", stop and wait for the student. */
+  private waitIfNeeded(): boolean {
+    const beat = this.state.beats[this.state.idx];
+    if (!beat || this.state.status !== "playing") return false;
+    if (beat.check && this.state.answers[beat.key] === undefined) {
+      this.pauseWriteClock();
+      this.set({ status: "waiting", waiting: { kind: "check", key: beat.key } });
+      return true;
+    }
+    if (beat.kind === "confirm") {
+      this.pauseWriteClock();
+      this.set({ status: "waiting", waiting: { kind: "confirm", key: beat.key, question: beat.question ?? "" } });
+      return true;
+    }
+    return false;
   }
 
   private scheduleAdvance(ms: number) {
@@ -390,13 +450,20 @@ export class LessonEngine {
       animRun: this.state.animRun + 1,
       charIndex: 0,
       speaking: false,
+      waiting: null,
     });
     if (this.state.status === "playing") this.narrate();
   }
 
+  /** Leaves a waiting state the way a pause would, so the step buttons work from there. */
+  private unwait() {
+    if (this.state.status === "waiting") this.set({ status: "paused", waiting: null });
+  }
+
   /* public controls */
   start() {
-    this.set({ status: "playing" });
+    this.interrupted = null;
+    this.set({ status: "playing", answers: {}, waiting: null, beats: buildBeats(this.content) });
     this.go(0, true);
   }
 
@@ -425,6 +492,7 @@ export class LessonEngine {
 
   next() {
     if (this.state.status === "asking") return;
+    if (this.state.status === "waiting") this.set({ status: "playing", waiting: null }); // skipping the question
     if (this.state.idx >= this.state.beats.length - 1) {
       if (this.state.status !== "intro") this.finish();
       return;
@@ -435,6 +503,7 @@ export class LessonEngine {
 
   prev() {
     if (this.state.status === "asking") return;
+    this.unwait();
     if (this.state.status === "done" || this.state.status === "intro") this.set({ status: "paused" });
     // Like a music player: first go back to the start of this step, then to the one before.
     const back = this.state.charIndex > 12 && this.state.status === "playing" ? this.state.idx : this.state.idx - 1;
@@ -443,6 +512,7 @@ export class LessonEngine {
 
   goTo(i: number) {
     if (this.state.status === "asking") return;
+    if (this.state.status === "waiting") this.set({ status: "playing", waiting: null });
     if (this.state.status === "done" || this.state.status === "intro") this.set({ status: "playing" });
     this.go(i, this.state.status === "playing");
   }
@@ -471,15 +541,62 @@ export class LessonEngine {
     if (reducedMotion !== this.state.reducedMotion) this.set({ reducedMotion });
   }
 
+  /** The student's answer to the check question the tutor is waiting on. */
+  answerCheck(choice: number) {
+    const w = this.state.waiting;
+    if (this.state.status !== "waiting" || w?.kind !== "check") return;
+    const i = this.state.beats.findIndex((b) => b.key === w.key);
+    const beat = this.state.beats[i];
+    if (!beat?.check || choice < 0 || choice >= beat.check.options.length) return;
+    const fb: Beat = { key: `${beat.key}/fb`, section: beat.section, kind: "feedback", say: checkFeedback(beat.check, choice), board: [], mark: null, pages: beat.pages };
+    const beats = [...this.state.beats];
+    beats.splice(i + 1, 0, fb);
+    this.set({ beats, answers: { ...this.state.answers, [beat.key]: choice }, status: "playing", waiting: null });
+    this.go(i + 1, true);
+  }
+
+  /** "Yes, carry on" after an answer: the tutor picks the lesson up where the question stopped it. */
+  continueLesson() {
+    const w = this.state.waiting;
+    if (this.state.status !== "waiting" || w?.kind !== "confirm") return;
+    const at = this.state.beats.findIndex((b) => b.key === w.key);
+    const back: Beat[] = [];
+    const it = this.interrupted;
+    if (it?.rest) back.push({ key: `${w.key}/r`, section: it.section, kind: "resume", say: `So, back to where we were. ${it.rest}`, board: [], mark: null, pages: [] });
+    if (it?.check) back.push({ key: `${w.key}/c`, section: it.section, kind: "resume", say: back.length ? "" : "Now, back to my question.", board: [], mark: null, pages: [], check: it.check });
+    this.interrupted = null;
+    const beats = [...this.state.beats];
+    beats.splice(at + 1, 0, ...back);
+    this.set({ beats, status: "playing", waiting: null });
+    if (at + 1 < beats.length) this.go(at + 1, true);
+    else this.finish();
+  }
+
+  /** "Explain it more simply" after an answer. */
+  explainSimpler() {
+    const w = this.state.waiting;
+    if (this.state.status !== "waiting" || w?.kind !== "confirm") return Promise.resolve(false);
+    return this.ask(`Please explain that again more simply: ${w.question}`, { shown: "Can you explain that more simply?", keepPlace: true });
+  }
+
   /**
-   * Pauses the lesson, writes the student's question on the board, asks the tutor and plays the
-   * answer right after it. Resolves true when the answer is playing, false when the question was
-   * cancelled; throws (after undoing the question note) if the request fails.
+   * Stops the lesson (mid-sentence if need be), writes the student's question on the board, asks the tutor and
+   * plays the answer, then asks "Does that make sense?". Resolves true when the answer is playing, false when the
+   * question was cancelled; throws (after undoing the question note) if the request fails.
    */
-  async ask(question: string): Promise<boolean> {
+  async ask(question: string, opts: { shown?: string; keepPlace?: boolean } = {}): Promise<boolean> {
     const q = question.trim();
     if (!q || !this.deps.ask || this.state.status === "asking") return false;
     const wasIntro = this.state.status === "intro" || this.state.status === "done";
+    const at0 = this.state.idx;
+    const cur0 = this.state.beats[at0];
+    // Remember where the lesson was, so it can pick up from there after the answer.
+    if (!opts.keepPlace) {
+      const w = this.state.waiting;
+      const unanswered = w?.kind === "check" && cur0?.check ? cur0.check : null;
+      const midSentence = !wasIntro && !this.narrated && (cur0?.kind === "lesson" || cur0?.kind === "resume") ? restOfSpeech(cur0.say, this.resumeChar) : "";
+      this.interrupted = wasIntro ? null : { section: cur0?.section ?? 0, rest: unanswered ? "" : midSentence, check: unanswered };
+    }
     this.stopNarration();
     this.pauseWriteClock();
     const seq = ++this.askSeq;
@@ -490,7 +607,7 @@ export class LessonEngine {
       section: cur?.section ?? 0,
       kind: "question",
       say: "",
-      board: [{ key: `q${seq}/note`, id: `q${seq}`, type: "note", text: q }],
+      board: [{ key: `q${seq}/note`, id: `q${seq}`, type: "note", text: opts.shown ?? q }],
       mark: null,
       pages: [],
     };
@@ -501,11 +618,13 @@ export class LessonEngine {
     beats.splice(insertAt, 0, qBeat);
     const savedIdx = this.state.idx;
     const savedStatus = this.state.status;
+    const savedWaiting = this.state.waiting;
     this.resumeChar = 0;
     this.set({
       beats,
       idx: insertAt,
       status: "asking",
+      waiting: null,
       animIdx: insertAt,
       plan: planBeat(qBeat, 0, 1, this.state.reducedMotion),
       animRun: this.state.animRun + 1,
@@ -531,6 +650,8 @@ export class LessonEngine {
           pages: st.pages ?? [],
         };
       });
+      // A real tutor checks the answer landed before going on.
+      answers.push({ key: `c${seq}`, section: qBeat.section, kind: "confirm", say: "Does that make sense?", board: [], mark: null, pages: [], question: q });
       const b2 = [...this.state.beats];
       const qi = b2.findIndex((b) => b.key === qBeat.key);
       b2.splice(qi + 1, 0, ...answers);
@@ -541,7 +662,10 @@ export class LessonEngine {
     } catch (e) {
       if (ctrl.signal.aborted || seq !== this.askSeq) return false;
       this.askAbort = null;
-      this.removeBeat(qBeat.key, savedIdx, savedStatus === "intro" ? "intro" : "paused");
+      if (savedStatus === "waiting") {
+        this.removeBeat(qBeat.key, savedIdx, "waiting");
+        this.set({ waiting: savedWaiting });
+      } else this.removeBeat(qBeat.key, savedIdx, savedStatus === "intro" ? "intro" : "paused");
       throw e;
     }
   }
@@ -552,6 +676,7 @@ export class LessonEngine {
     this.askAbort?.abort();
     this.askAbort = null;
     this.askSeq++;
+    this.interrupted = null;
     const q = this.state.beats[this.state.idx];
     this.removeBeat(q?.key ?? "", Math.max(0, this.state.idx - 1), "paused");
   }
@@ -560,7 +685,7 @@ export class LessonEngine {
     const beats = this.state.beats.filter((b) => b.key !== key);
     this.resumeChar = 0;
     this.narrated = false;
-    this.set({ beats, idx: Math.max(0, Math.min(beats.length - 1, idx)), status, animIdx: -1, plan: null, animRun: this.state.animRun + 1, charIndex: 0, speaking: false });
+    this.set({ beats, idx: Math.max(0, Math.min(beats.length - 1, idx)), status, waiting: null, animIdx: -1, plan: null, animRun: this.state.animRun + 1, charIndex: 0, speaking: false });
   }
 
   /** Stops sound and timers (on unmount). Safe to call more than once; the engine can be used again. */

@@ -1,4 +1,5 @@
 "use client";
+import { Model3D } from "./Model3D";
 import katex from "katex";
 import { MessageCircleQuestion, StickyNote } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
@@ -349,6 +350,16 @@ export const BoardItem = memo(function BoardItem({
           <Diagram el={el} timing={timing} narrow={narrow} />
         </Frame>
       );
+    case "model3d": {
+      const a = anim(timing ? { delay: timing.delay, duration: 500 } : null, "wb-pop");
+      return (
+        <Frame el={el} marks={marks} block>
+          <div className={cn("max-w-[40rem]", a.className)} style={a.style}>
+            <Model3D model={el.model ?? ""} caption={el.text} />
+          </div>
+        </Frame>
+      );
+    }
     case "note": {
       const a = anim(timing ? { delay: timing.delay, duration: Math.min(420, timing.duration * 0.3) } : null, "wb-pop");
       const text = timing ? { delay: timing.delay + Math.min(300, timing.duration * 0.2), duration: timing.duration * 0.8 } : null;

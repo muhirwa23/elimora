@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { estimateSpeechMs, planTimedWords, scoreVoice, speak, splitForSpeech } from "../src/lib/client/speech";
-import { buildBeats, LessonEngine, planBeat, recentBoardText, resolveMarkTarget, sectionStarts, splitWords, wordAt, type Narrator, type WhiteboardContent } from "../src/components/study/whiteboard/lesson";
+import { buildBeats, LessonEngine, planBeat, restOfSpeech, recentBoardText, resolveMarkTarget, sectionStarts, splitWords, wordAt, type Narrator, type WhiteboardContent } from "../src/components/study/whiteboard/lesson";
 import { layers, layoutDiagram, wrapLabel } from "../src/components/study/whiteboard/diagram";
 
 describe("splitForSpeech", () => {
@@ -297,7 +297,52 @@ describe("LessonEngine", () => {
     expect(n.last().text).toBe("Chlorophyll is green.");
     n.last().end();
     vi.advanceTimersByTime(5000);
-    expect(e.getState().beats[e.getState().idx].key).toBe("s1-0"); // back to the lesson
+    // The tutor checks the answer landed and waits.
+    expect(n.last().text).toBe("Does that make sense?");
+    n.last().end();
+    expect(e.getState()).toMatchObject({ status: "waiting", waiting: { kind: "confirm", question: "Why are leaves green?" } });
+    vi.advanceTimersByTime(20000);
+    expect(e.getState().status).toBe("waiting"); // waits as long as it takes
+    e.continueLesson();
+    // It picks up the sentence the question interrupted, then carries on with the lesson.
+    expect(n.last().text).toBe("So, back to where we were. Plants make food from light.");
+    n.last().end();
+    vi.advanceTimersByTime(5000);
+    expect(e.getState().beats[e.getState().idx].key).toBe("s1-0");
+  });
+
+  it("resumes from the sentence it was saying when interrupted", async () => {
+    const n = fakeNarrator();
+    const long: WhiteboardContent = { title: "T", sections: [{ title: "A", steps: [{ say: "First idea here. Second idea now. Third idea last.", board: [], mark: null, pages: [] }, { say: "Next step.", board: [], mark: null, pages: [] }] }] };
+    const e = new LessonEngine(long, { narrator: n.narrator, ask: async () => ({ steps: [{ say: "Answer.", board: [], mark: null, pages: [] }] }) });
+    e.start();
+    n.last().boundary(24); // inside "Second idea now."
+    await e.ask("Why?");
+    n.last().end(); // answer
+    vi.advanceTimersByTime(5000);
+    n.last().end(); // does that make sense
+    e.continueLesson();
+    expect(n.last().text).toBe("So, back to where we were. Second idea now. Third idea last.");
+  });
+
+  it("explains again more simply when asked", async () => {
+    const n = fakeNarrator();
+    const ask = vi.fn(async () => ({ steps: [{ say: "Answer.", board: [], mark: null, pages: [] }] }));
+    const e = new LessonEngine(lesson, { narrator: n.narrator, ask });
+    e.start();
+    await e.ask("What is light?");
+    n.last().end();
+    vi.advanceTimersByTime(5000);
+    n.last().end();
+    await e.explainSimpler();
+    expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ question: "Please explain that again more simply: What is light?" }), expect.anything());
+    const notes = e.getState().beats.filter((b) => b.kind === "question").map((b) => b.board[0].text);
+    expect(notes).toEqual(["What is light?", "Can you explain that more simply?"]);
+    n.last().end();
+    vi.advanceTimersByTime(5000);
+    n.last().end();
+    e.continueLesson();
+    expect(n.last().text).toBe("So, back to where we were. Let's start."); // still remembers the original place
   });
 
   it("takes the question off the board when asking fails", async () => {
@@ -319,5 +364,77 @@ describe("LessonEngine", () => {
     e.cancelAsk();
     expect(e.getState()).toMatchObject({ status: "paused", idx: 0 });
     expect(e.getState().beats).toHaveLength(3);
+  });
+
+  it("waits for the answer to a check question, then gives feedback and carries on", () => {
+    const n = fakeNarrator();
+    const quiz: WhiteboardContent = {
+      title: "T",
+      sections: [{ title: "A", steps: [
+        { say: "Which gas do plants take in?", board: [], mark: null, pages: [], check: { prompt: "Which gas?", options: ["Oxygen", "Carbon dioxide"], answer: 1, explain: "They use it to make glucose." } },
+        { say: "Good. Next.", board: [], mark: null, pages: [] },
+      ] }],
+    };
+    const e = new LessonEngine(quiz, { narrator: n.narrator });
+    e.start();
+    n.last().end();
+    expect(e.getState()).toMatchObject({ status: "waiting", waiting: { kind: "check", key: "s0-0" } });
+    vi.advanceTimersByTime(30000);
+    expect(e.getState().idx).toBe(0);
+    e.answerCheck(0);
+    expect(e.getState().answers).toEqual({ "s0-0": 0 });
+    expect(n.last().text).toBe('Not quite. The answer is "Carbon dioxide". They use it to make glucose.');
+    expect(e.getState().beats[e.getState().idx].kind).toBe("feedback");
+    n.last().end();
+    vi.advanceTimersByTime(5000);
+    expect(n.last().text).toBe("Good. Next.");
+  });
+
+  it("says so when the check answer is right, and comes back to the check after a question", async () => {
+    const n = fakeNarrator();
+    const quiz: WhiteboardContent = { title: "T", sections: [{ title: "A", steps: [{ say: "Quick question.", board: [], mark: null, pages: [], check: { prompt: "2+2?", options: ["3", "4"], answer: 1, explain: "" } }] }] };
+    const e = new LessonEngine(quiz, { narrator: n.narrator, ask: async () => ({ steps: [{ say: "Count on your fingers.", board: [], mark: null, pages: [] }] }) });
+    e.start();
+    n.last().end();
+    expect(e.getState().status).toBe("waiting");
+    await e.ask("I don't get it");
+    n.last().end();
+    vi.advanceTimersByTime(5000);
+    n.last().end();
+    e.continueLesson();
+    expect(n.last().text).toBe("Now, back to my question.");
+    n.last().end();
+    const st = e.getState();
+    expect(st.status).toBe("waiting");
+    expect(st.beats[st.idx].check?.prompt).toBe("2+2?");
+    e.answerCheck(1);
+    expect(n.last().text).toBe("That's right!");
+  });
+
+  it("skips a check question with next", () => {
+    const n = fakeNarrator();
+    const quiz: WhiteboardContent = { title: "T", sections: [{ title: "A", steps: [{ say: "Q.", board: [], mark: null, pages: [], check: { prompt: "?", options: ["a", "b"], answer: 0, explain: "" } }, { say: "After.", board: [], mark: null, pages: [] }] }] };
+    const e = new LessonEngine(quiz, { narrator: n.narrator });
+    e.start();
+    n.last().end();
+    e.next();
+    expect(e.getState()).toMatchObject({ status: "playing", idx: 1, waiting: null });
+  });
+});
+
+describe("3D models on the board", () => {
+  it("keeps library models and turns unknown ones into a note", () => {
+    const beats = buildBeats({ title: "T", sections: [{ title: "A", steps: [{ say: "", board: [{ id: "m1", type: "model3d", model: "atom:O" }, { id: "m2", type: "model3d", model: "dragon", text: "A dragon" }], mark: null, pages: [] }] }] });
+    expect(beats[0].board[0]).toMatchObject({ type: "model3d", model: "atom:O" });
+    expect(beats[0].board[1]).toMatchObject({ type: "note", text: "A dragon" });
+  });
+});
+
+describe("restOfSpeech", () => {
+  it("returns the sentence being spoken and what follows", () => {
+    const say = "One. Two three. Four.";
+    expect(restOfSpeech(say, 0)).toBe(say);
+    expect(restOfSpeech(say, 7)).toBe("Two three. Four.");
+    expect(restOfSpeech(say, say.length)).toBe("");
   });
 });

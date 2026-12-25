@@ -1,3 +1,4 @@
+import { modelMenu } from "@/lib/models3d/catalog";
 import type { StudyKind } from "./schemas";
 
 export interface StudyOptions {
@@ -50,11 +51,13 @@ const SHAPES: Record<StudyKind, string> = {
   {"say": what the teacher says aloud while writing (1-3 sentences, spoken style),
    "board": [Element] (what appears on the board during this step; 1-3 elements),
    "mark": {"target": id of an element already on the board, "style":"underline"|"circle"} or null,
-   "pages": number[]}
-  Element is {"id": unique string like "e7", "type": "heading"|"text"|"math"|"list"|"table"|"diagram"|"note", and the field for its type:
+   "pages": number[],
+   "check": null, or a quick question the teacher asks and waits for: {"prompt": string, "options": [2-4 short strings], "answer": index of the correct option, "explain": one sentence on why}}
+  Element is {"id": unique string like "e7", "type": "heading"|"text"|"math"|"list"|"table"|"diagram"|"note"|"model3d", and the field for its type:
    heading/text/note: "text"; math: "latex" (KaTeX syntax); list: "items": string[]; table: "rows": string[][] (first row is the header);
-   diagram: "nodes": [{"id","label"}], "edges": [{"from","to","label"?}] (a simple flow or relationship diagram, at most 6 nodes)}
-  Teach like a good teacher at a board: start with why the topic matters, build up step by step, write key words and formulas, use one diagram or table where it helps, check understanding with a quick question, and end with a 3-point recap. 4-6 sections, 2-4 steps each.`,
+   diagram: "nodes": [{"id","label"}], "edges": [{"from","to","label"?}] (a simple flow or relationship diagram, at most 6 nodes);
+   model3d: "model": one of ${modelMenu()}, and "text": a one-line caption. Use a 3D model only when seeing the shape in 3D helps (structures, molecules, 3D graphs); never invent other model names}
+  Teach like a good teacher at a board: start with why the topic matters, build up step by step, write key words and formulas, use one diagram or table where it helps, check understanding with 1-3 "check" questions spread through the lesson (put a check on the last step of a section, not on every step), and end with a 3-point recap. 4-6 sections, 2-4 steps each.`,
 };
 
 export function studyUserPrompt(kind: StudyKind, material: string, opts: StudyOptions, title: string): string {

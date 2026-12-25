@@ -6,6 +6,7 @@ import { forbidden, notFound, readJson, route } from "@/lib/http";
 import { providerFor, completeJson } from "@/lib/ai/provider";
 import { searchPassages } from "@/lib/retrieval";
 import { whiteboardStepSchema } from "@/lib/study/schemas";
+import { modelMenu } from "@/lib/models3d/catalog";
 
 export const maxDuration = 60;
 
@@ -47,7 +48,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/as
       },
       {
         role: "user",
-        content: `Current section: ${input.sectionTitle ?? ""}\nWhat was just on the board: ${input.recent ?? ""}\nStudent question: ${input.question}\n\nMATERIAL:\n${passages.map((p) => `[p.${p.pageNo}] ${p.text}`).join("\n\n")}\n\nReturn {"steps":[{"say": spoken answer (1-3 sentences), "board": [elements as in the lesson: {"id","type":"text"|"math"|"list"|"note"|"diagram"|"table",...}], "mark": null, "pages": number[]}]}. Use ids starting with "q".`,
+        content: `Current section: ${input.sectionTitle ?? ""}\nWhat was just on the board: ${input.recent ?? ""}\nStudent question: ${input.question}\n\nMATERIAL:\n${passages.map((p) => `[p.${p.pageNo}] ${p.text}`).join("\n\n")}\n\nReturn {"steps":[{"say": spoken answer (1-3 sentences), "board": [elements as in the lesson: {"id","type":"text"|"math"|"list"|"note"|"diagram"|"table"|"model3d",...}], "mark": null, "pages": number[]}]}. Use ids starting with "q". A model3d element has "model": one of ${modelMenu()}, and "text": a caption; use one only if a 3D view really helps answer the question. Explain simply, like a patient tutor, and connect the answer back to what was on the board.`,
       },
     ],
     answerSchema,

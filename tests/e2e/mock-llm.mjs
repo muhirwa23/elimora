@@ -22,7 +22,7 @@ const sample = {
   whiteboard: {
     title: "Cells",
     sections: [
-      { title: "What is a cell", steps: [{ say: "Every living thing is made of cells.", board: [{ id: "e1", type: "heading", text: "Cells" }, { id: "e2", type: "text", text: "Smallest unit of life" }], mark: { target: "e2", style: "underline" }, pages: [1] }] },
+      { title: "What is a cell", steps: [{ say: "Every living thing is made of cells.", board: [{ id: "e1", type: "heading", text: "Cells" }, { id: "e2", type: "text", text: "Smallest unit of life" }], mark: { target: "e2", style: "underline" }, pages: [1] }, { say: "Turn this cell around to see its parts.", board: [{ id: "m1", type: "model3d", model: "cell", text: "An animal cell" }], mark: null, pages: [1], check: { prompt: "Which part holds the DNA?", options: ["Nucleus", "Cell membrane", "Ribosome"], answer: 0, explain: "The nucleus holds the DNA." } }] },
       { title: "Respiration", steps: [{ say: "Mitochondria turn glucose into energy.", board: [{ id: "e3", type: "math", latex: "C_6H_{12}O_6 + 6O_2 \\rightarrow 6CO_2 + 6H_2O" }, { id: "e4", type: "diagram", nodes: [{ id: "a", label: "Glucose" }, { id: "b", label: "Mitochondria" }, { id: "c", label: "Energy" }], edges: [{ from: "a", to: "b" }, { from: "b", to: "c" }] }], mark: null, pages: [2] }] },
     ],
   },

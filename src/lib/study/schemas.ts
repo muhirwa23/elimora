@@ -86,21 +86,35 @@ export const podcastSchema = z.object({
 
 export const boardElementSchema = z.object({
   id: str,
-  type: z.enum(["heading", "text", "math", "list", "table", "diagram", "note"]).catch("text"),
+  type: z.enum(["heading", "text", "math", "list", "table", "diagram", "note", "model3d"]).catch("text"),
   text: str.optional(),
   latex: str.optional(),
   items: z.array(str).optional(),
   rows: z.array(z.array(str)).optional(),
   nodes: z.array(z.object({ id: str, label: str })).optional(),
   edges: z.array(z.object({ from: str, to: str, label: str.optional() })).optional(),
+  /** model3d: a name from Algojua's own model library (see src/lib/models3d), e.g. "atom:O" or "molecule:water". */
+  model: str.optional(),
 });
 export type BoardElement = z.infer<typeof boardElementSchema>;
+
+/** A quick multiple-choice question the tutor asks during the lesson; the lesson waits for the answer. */
+export const checkSchema = z
+  .object({
+    prompt: str,
+    options: z.array(str).min(2).max(4),
+    answer: z.coerce.number().int(),
+    explain: str.catch(""),
+  })
+  .refine((c) => c.answer >= 0 && c.answer < c.options.length, "answer must point at an option");
+export type CheckQuestion = z.infer<typeof checkSchema>;
 
 export const whiteboardStepSchema = z.object({
   say: str,
   board: z.array(boardElementSchema).catch([]).default([]),
   mark: z.object({ target: str, style: z.enum(["underline", "circle"]).catch("underline") }).nullish(),
   pages,
+  check: checkSchema.nullish().catch(null),
 });
 export type WhiteboardStep = z.infer<typeof whiteboardStepSchema>;
 
