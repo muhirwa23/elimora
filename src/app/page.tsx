@@ -11,7 +11,6 @@ import {
   Check,
   FileSearch,
   Headphones,
-  KeyRound,
   Layers,
   ListChecks,
   Lock,
@@ -20,12 +19,12 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
-  UploadCloud,
   UserCheck,
   Users,
 } from "lucide-react";
 import { Logo, LogoMark } from "@/components/ui";
 import { ScrollReveal } from "@/components/landing/ScrollReveal";
+import { HowItWorksVideo } from "@/components/landing/HowItWorksVideo";
 import "./landing.css";
 
 export const metadata: Metadata = {
@@ -132,10 +131,12 @@ function HeroScene() {
 
 const subjects = ["Human anatomy", "Financial accounting", "Calculus", "Programming", "Microbiology", "Economics", "Nursing practice", "Chemistry S5", "Physics S6", "Business law", "Statistics", "Pharmacology", "Biology S4", "Data structures"];
 
-const steps = [
-  { icon: <UploadCloud className="size-5" />, title: "Lecturers upload what they already teach", text: "Notes, slides, readings and past papers. Drafts stay private until the lecturer publishes them to a course or a group." },
-  { icon: <KeyRound className="size-5" />, title: "Students join with a code", text: "One short code per course or intake. Students sign up on their own phone in about a minute." },
-  { icon: <PenLine className="size-5" />, title: "Everyone learns from the same material", text: "Students ask, revise and practise. Lecturers and admins see who is active and how each course is scoring." },
+// Where each step starts in public/media/how-it-works.mp4 (printed by scripts/demo/encode.py).
+const videoSteps = [
+  { start: 0, title: "Upload once", text: "A lecturer adds the notes, slides and past papers they already teach from." },
+  { start: 6.65, title: "Ask anything", text: "Students ask in their own words. Every answer links to the page it came from." },
+  { start: 16.39, title: "Watch the lesson", text: "The canvas teacher explains out loud while it writes and draws." },
+  { start: 33.25, title: "Practise for the exam", text: "Practice exams are marked the moment students hand in." },
 ];
 
 const smallFeatures: { icon: ReactNode; title: string; text: string }[] = [
@@ -279,22 +280,13 @@ export default function Landing() {
           <div className="mx-auto max-w-6xl px-4 py-24 sm:px-6 lg:py-32">
             <div data-reveal className="max-w-2xl">
               <p className="text-[13px] font-bold uppercase tracking-[0.14em] text-moss">How it works</p>
-              <h2 className="mt-3 text-[34px] font-extrabold leading-tight tracking-[-0.03em] sm:text-[44px]">No new content to write.</h2>
-              <p className="mt-4 text-[17px] leading-relaxed text-ink-3">Algojua works with the material your lecturers already teach from, so students practise what they will really be examined on.</p>
+              <h2 className="mt-3 text-[34px] font-extrabold leading-tight tracking-[-0.03em] sm:text-[44px]">From your notes to a lesson, in four steps.</h2>
+              <p className="mt-4 text-[17px] leading-relaxed text-ink-3">No new content to write. Algojua works with the material your lecturers already teach from, so students practise what they will really be examined on.</p>
             </div>
-            <ol className="relative mt-14 grid gap-5 md:grid-cols-3">
-              <svg className="pointer-events-none absolute left-[16%] top-[54px] hidden h-2 w-[68%] md:block" viewBox="0 0 600 8" preserveAspectRatio="none" aria-hidden>
-                <path d="M0 4h600" stroke="#c4e35e" strokeWidth="2" className="lp-dash" />
-              </svg>
-              {steps.map((s, i) => (
-                <li key={s.title} data-reveal style={d(i * 140)} className="relative rounded-3xl border border-line bg-paper p-7">
-                  <span className="relative grid size-[52px] place-items-center rounded-2xl bg-ink text-lime shadow-[0_12px_30px_-14px_rgb(16_43_43/0.8)]" aria-hidden>{s.icon}</span>
-                  <span className="absolute right-7 top-7 font-display text-[44px] font-extrabold leading-none text-sage" aria-hidden>{String(i + 1).padStart(2, "0")}</span>
-                  <h3 className="mt-6 text-[19px] font-extrabold tracking-tight">{s.title}</h3>
-                  <p className="mt-2 text-[15px] leading-relaxed text-ink-3">{s.text}</p>
-                </li>
-              ))}
-            </ol>
+            <div data-reveal className="mt-12">
+              <HowItWorksVideo src="/media/how-it-works.mp4" poster="/media/how-it-works-poster.webp" steps={videoSteps} duration={42.38} />
+              <p className="mt-4 text-[13px] text-muted">Recorded in the Algojua app with sample notes and answers, and sped up. Students join with a short course code.</p>
+            </div>
           </div>
         </section>
 

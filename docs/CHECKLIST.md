@@ -81,6 +81,7 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [x] New mark, wordmark, favicon, Apple and Android icons, web manifest — `docs/BRAND.md`
 - [x] Landing page rebuilt with CSS motion and reduced-motion support; claims checked against the code (removed "data stays in Rwanda" and "you approve study sets"); 317 KB on first load, largest paint about 1.8 s on throttled slow 4G with a 4× slower CPU, no layout shift
 - [x] Regression after the change: tsc, eslint (src, tests), unit 83/83, API 62/62, smoke and AI smoke, walk-through 85 screens with no problems, UAT 11/11, production build
+- [x] "How it works" video on the landing page: real app recording (upload, cited answer, whiteboard lesson, practice exam), 42 s, 0.9 MB, step labels synced to the clip; loads only when scrolled to, no autoplay for reduced motion or Save-Data, play/pause and full screen; first page load unchanged (319 KB)
 
 ## Blocked / open
 - Real AI model never tested (needs Muhirwa's key) — not blocking.

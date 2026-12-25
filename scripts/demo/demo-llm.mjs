@@ -1,0 +1,139 @@
+// A scripted OpenAI-compatible model for recording the landing-page video of the canvas teacher.
+// It answers with prepared content about the sample notes (notes.html), so the recording shows the real app
+// screens without needing a paid model key. Citations point at whichever retrieved passage really holds the fact.
+import fs from "node:fs";
+import http from "node:http";
+
+const PORT = Number(process.env.DEMO_PORT || 4020);
+
+/** Finds the number of the retrieved passage (sources are written as "[n] (title, page p...)") containing `needle`. */
+function cite(prompt, needle) {
+  const re = /\[(\d+)\] \([^)]*\)\n([\s\S]*?)(?=\n\[\d+\] \(|$)/g;
+  let m;
+  while ((m = re.exec(prompt))) if (m[2].toLowerCase().includes(needle.toLowerCase())) return m[1];
+  return "1";
+}
+
+const lesson = {
+  title: "Cell respiration",
+  sections: [
+    {
+      title: "Why cells respire",
+      steps: [
+        { say: "Every cell needs energy to stay alive. It gets that energy by respiring.", board: [{ id: "h1", type: "heading", text: "Cell respiration" }, { id: "t1", type: "text", text: "Releases energy from glucose, stored as ATP" }], mark: { target: "t1", style: "underline" }, pages: [1] },
+        { say: "Aerobic respiration uses oxygen. Here is the equation you need for the exam.", board: [{ id: "m1", type: "math", latex: "C_6H_{12}O_6 + 6O_2 \\rightarrow 6CO_2 + 6H_2O + \\text{ATP}" }], mark: { target: "m1", style: "circle" }, pages: [1] },
+      ],
+    },
+    {
+      title: "Inside the mitochondrion",
+      steps: [
+        { say: "It happens in the mitochondria. Follow the energy from glucose all the way to ATP.", board: [{ id: "d1", type: "diagram", nodes: [{ id: "g", label: "Glucose" }, { id: "mi", label: "Mitochondrion" }, { id: "a", label: "ATP" }], edges: [{ from: "g", to: "mi", label: "+ oxygen" }, { from: "mi", to: "a", label: "up to 38" }] }], mark: null, pages: [1, 2] },
+        { say: "So cells that use a lot of energy, like muscle cells, are packed with mitochondria.", board: [{ id: "n1", type: "note", text: "More energy used → more mitochondria" }], mark: { target: "n1", style: "underline" }, pages: [2] },
+      ],
+    },
+    {
+      title: "Aerobic or anaerobic",
+      steps: [
+        { say: "Without oxygen, cells respire anaerobically and get far less energy: just two ATP per glucose.", board: [{ id: "tb", type: "table", rows: [["", "Aerobic", "Anaerobic"], ["Oxygen", "Yes", "No"], ["Where", "Mitochondria", "Cytoplasm"], ["ATP per glucose", "Up to 38", "2"]] }], mark: null, pages: [3] },
+      ],
+    },
+  ],
+};
+
+const quiz = {
+  questions: [
+    { type: "mcq", prompt: "Where does aerobic respiration mainly take place?", options: ["Nucleus", "Mitochondria", "Ribosomes", "Cell membrane"], answer: 1, explanation: "The notes say mitochondria are where aerobic respiration happens.", concept: "Mitochondria", pages: [2], difficulty: "easy" },
+    { type: "tf", prompt: "Anaerobic respiration releases more energy than aerobic respiration.", answer: false, explanation: "Anaerobic gives 2 ATP per glucose; aerobic gives up to 38.", concept: "Anaerobic respiration", pages: [2], difficulty: "easy" },
+    { type: "mcq", prompt: "How many ATP does anaerobic respiration make from one glucose?", options: ["2", "6", "38", "None"], answer: 0, explanation: "Only 2 ATP per glucose.", concept: "Anaerobic respiration", pages: [2], difficulty: "medium" },
+    { type: "fill", prompt: "In yeast, anaerobic respiration makes ethanol and carbon ____.", answer: "dioxide", accept: ["dioxide", "CO2"], explanation: "Fermentation makes ethanol and carbon dioxide.", concept: "Fermentation", pages: [2], difficulty: "medium" },
+    { type: "tf", prompt: "Muscle cells contain many mitochondria.", answer: true, explanation: "They use a lot of energy, so they need a lot of ATP.", concept: "Mitochondria", pages: [2], difficulty: "easy" },
+    { type: "free", prompt: "Explain why muscle cells contain many mitochondria.", modelAnswer: "Muscle cells use a lot of energy to contract; aerobic respiration in mitochondria releases that energy as ATP, so they need many mitochondria.", keyPoints: ["use a lot of energy", "respiration happens in mitochondria"], marks: 2, explanation: "Page 2.", concept: "Mitochondria", pages: [2], difficulty: "hard" },
+  ],
+};
+
+const other = {
+  summary: { overview: "Cell respiration releases energy from glucose as ATP, mostly in the mitochondria.", takeaways: [{ text: "Aerobic respiration needs oxygen and makes up to 38 ATP.", pages: [1] }, { text: "Active cells have many mitochondria.", pages: [2] }, { text: "Anaerobic respiration makes only 2 ATP.", pages: [2] }] },
+  notes: { sections: [{ heading: "Aerobic respiration", points: [{ text: "Glucose + oxygen → carbon dioxide + water + ATP.", pages: [1] }] }, { heading: "Anaerobic respiration", points: [{ text: "Lactic acid in muscles; ethanol and CO₂ in yeast.", pages: [2] }] }] },
+  chapters: { chapters: [{ title: "Why cells respire", startPage: 1, endPage: 1, summary: "Energy and ATP.", concepts: ["ATP"] }, { title: "Mitochondria and anaerobic respiration", startPage: 2, endPage: 3, summary: "Where and how.", concepts: ["Mitochondria", "Fermentation"] }] },
+  flashcards: { cards: [{ front: "What does ATP store?", back: "Energy the cell can use right away.", concept: "ATP", pages: [1] }, { front: "Where does aerobic respiration happen?", back: "In the mitochondria.", concept: "Mitochondria", pages: [2] }, { front: "ATP per glucose without oxygen?", back: "2", concept: "Anaerobic respiration", pages: [2] }] },
+  lesson_plan: { goal: "Know cell respiration before the test.", days: [{ day: 1, title: "Aerobic respiration", minutes: 25, tasks: [{ kind: "read", text: "Read 3.1 to 3.3", pages: [1, 2] }] }, { day: 2, title: "Practice", minutes: 20, tasks: [{ kind: "quiz", text: "Take the quiz", pages: [] }] }] },
+  podcast: { title: "Cell respiration in three minutes", lines: [{ speaker: "host", text: "Why do cells respire?" }, { speaker: "guest", text: "To release energy from glucose as ATP." }, { speaker: "host", text: "And where does it happen?" }, { speaker: "guest", text: "Mostly in the mitochondria." }] },
+};
+
+/** Hashed bag of words, so passages that share words with the question rank first (good enough for the demo). */
+function embed(text) {
+  const v = new Array(128).fill(0);
+  for (const w of String(text).toLowerCase().match(/[a-z]{3,}/g) || []) {
+    const stem = w.replace(/(es|s)$/, "");
+    let h = 0;
+    for (const ch of stem) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    v[h % 128] += 1;
+  }
+  const n = Math.hypot(...v) || 1;
+  return v.map((x) => x / n);
+}
+
+function kindFor(text) {
+  if (text.includes('"overview"')) return "summary";
+  if (text.includes('"sections": [{"heading"')) return "notes";
+  if (text.includes('"chapters"')) return "chapters";
+  if (text.includes('"cards"')) return "flashcards";
+  if (text.includes('"goal"')) return "lesson_plan";
+  if (text.includes('"lines"')) return "podcast";
+  if (text.includes('"say"') && text.includes("interrupted")) return "ask";
+  if (text.includes('"say"')) return "whiteboard";
+  if (text.includes('"questions"')) return "quiz";
+  if (text.includes('"pointsMet"')) return "grade";
+  return "chat";
+}
+
+function answer(kind, prompt) {
+  if (kind === "whiteboard") return JSON.stringify(lesson);
+  if (kind === "quiz") return JSON.stringify(quiz);
+  if (kind === "grade") return JSON.stringify({ score: 2, pointsMet: [0, 1], feedback: "Good: you linked energy use to respiration in the mitochondria." });
+  if (kind === "ask") return JSON.stringify({ steps: [{ say: "Good question. Without oxygen, muscles make lactic acid instead.", board: [{ id: "q1", type: "note", text: "No oxygen → lactic acid + 2 ATP" }], mark: null, pages: [2] }] });
+  if (kind !== "chat") return JSON.stringify(other[kind]);
+  const a = cite(prompt, "Muscle cells");
+  const b = cite(prompt, "cristae");
+  return `Muscle cells use a lot of energy to contract, and that energy comes from **aerobic respiration**, which happens in the mitochondria [${a}]. Each mitochondrion has a folded inner membrane that gives a large surface for making **ATP** [${b}], so the more energy a cell uses, the more mitochondria it needs [${a}].\n<<<next>>>\n["What happens when muscles run out of oxygen?", "How much ATP does one glucose make?"]`;
+}
+
+http
+  .createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      if (req.headers.authorization !== "Bearer demo-key") {
+        res.writeHead(401, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ error: { message: "Invalid API key" } }));
+      }
+      const data = body ? JSON.parse(body) : {};
+      if (req.url.endsWith("/embeddings")) {
+        const input = Array.isArray(data.input) ? data.input : [data.input];
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ data: input.map((t, i) => ({ index: i, embedding: embed(t) })), usage: { prompt_tokens: 5 } }));
+      }
+      const prompt = (data.messages || []).map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
+      if (process.env.DEMO_DEBUG) fs.writeFileSync(`/tmp/demo-prompt-${kindFor(prompt)}.txt`, prompt);
+      const content = answer(kindFor(prompt), prompt);
+      if (data.stream) {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        const parts = content.match(/.{1,6}/gs) || [];
+        let i = 0;
+        // Stream at a readable pace, like a real model.
+        const tick = setInterval(() => {
+          if (i < parts.length) {
+            res.write(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 0, model: data.model, choices: [{ index: 0, delta: { content: parts[i++] }, finish_reason: null }] })}\n\n`);
+            return;
+          }
+          clearInterval(tick);
+          res.write(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 0, model: data.model, choices: [], usage: { prompt_tokens: 100, completion_tokens: 40, total_tokens: 140 } })}\n\n`);
+          res.end("data: [DONE]\n\n");
+        }, 28);
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ id: "x", object: "chat.completion", created: 0, model: data.model, choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }], usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 } }));
+    });
+  })
+  .listen(PORT, () => console.log(`demo model on ${PORT}`));
