@@ -75,3 +75,14 @@ docker compose run --rm migrate node_modules/.bin/tsx scripts/platform-admin.ts 
 ```
 
 The person must have signed up and confirmed their email first. They then sign in at `/platform/login`.
+
+## Email (sign-up confirmations, invitations, password resets)
+Set either one address or separate settings. Without either, emails are kept in the `mail_outbox` table and not sent.
+
+- `SMTP_URL`: for example `smtps://you%40gmail.com:APP_PASSWORD@smtp.gmail.com:465` (write `@` in the user name as `%40`).
+- Or, used when `SMTP_URL` is empty or not a valid `smtp://`/`smtps://` address:
+  `SMTP_HOST` (e.g. `smtp.gmail.com`), `SMTP_PORT` (`465` or `587`), `SMTP_SECURE` (`true` for 465, `false` for 587; defaults from the port),
+  `SMTP_USER` (the full email address), `SMTP_PASSWORD` (for Gmail, a 16-character app password; spaces are fine).
+- `MAIL_FROM`: the sender, e.g. `Algojua <you@gmail.com>`. Gmail sends from the signed-in address.
+
+None of these values are ever written to logs, errors or the database; a failed send records only a cleaned message.
