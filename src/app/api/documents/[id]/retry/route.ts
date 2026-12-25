@@ -5,6 +5,9 @@ import { forbidden, route } from "@/lib/http";
 import { enqueue } from "@/lib/jobs";
 import { kickJobs } from "@/lib/background";
 
+// Reading runs right after the answer, in this function: give it time (the AI may watch a whole video).
+export const maxDuration = 300;
+
 export const POST = route(async (_req, ctx: RouteContext<"/api/documents/[id]/retry">) => {
   const user = await requireUser();
   const { id } = await ctx.params;

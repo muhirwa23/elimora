@@ -116,3 +116,19 @@ describe("a video as pages and paragraphs", () => {
     expect(toSources([{ ...passage, rects: [] }])[0].time).toBeUndefined();
   });
 });
+
+describe("the embedded player", async () => {
+  const { embedSrc, playErrorText } = await import("@/components/workspace/viewer/VideoPlayer");
+  it("uses the privacy-enhanced domain, the JS API and our origin, and starts at a moment when asked", () => {
+    const u = new URL(embedSrc("dQw4w9WgXcQ", 70.6, true, "https://algojua.vercel.app"));
+    expect(u.origin).toBe("https://www.youtube-nocookie.com");
+    expect(u.pathname).toBe("/embed/dQw4w9WgXcQ");
+    expect(Object.fromEntries(u.searchParams)).toMatchObject({ enablejsapi: "1", origin: "https://algojua.vercel.app", start: "70", autoplay: "1", playsinline: "1" });
+    expect(new URL(embedSrc("dQw4w9WgXcQ", 0, false, "https://x.example")).searchParams.has("start")).toBe(false);
+  });
+  it("explains YouTube's refusals in plain words", () => {
+    expect(playErrorText(150)).toMatch(/inside other sites/);
+    expect(playErrorText(100)).toMatch(/removed or made private/);
+    expect(playErrorText(5)).toMatch(/couldn't play/);
+  });
+});

@@ -83,6 +83,8 @@ if (process.env.SERVER_MODEL) {
 const second = page.locator("[data-seek]").last();
 const t = Number(await second.getAttribute("data-seek"));
 await second.click();
+// Here the player never answers (YouTube can't be reached), so after a moment it is reloaded at that time.
+await sleep(2200);
 check("clicking a time plays the video from there", (await frame.getAttribute("data-last-seek")) === String(t) && /start=\d+/.test((await frame.getAttribute("src")) ?? ""), `seek ${t}`);
 
 // Ask about the video: the answer cites moments, and a citation jumps there.

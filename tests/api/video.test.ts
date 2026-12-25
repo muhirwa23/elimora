@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Client, registerVerified } from "./helpers";
+import { Client, registerVerified, sql } from "./helpers";
 
 async function myLibrary(c: Client): Promise<string> {
   const spaces = (await c.get("/api/spaces")).body.spaces as { id: string; kind: string }[];
@@ -91,5 +91,67 @@ describe("YouTube videos as material", { timeout: 120_000 }, () => {
     const r = await c.post(`/api/spaces/${lib}/documents`, { kind: "video", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" });
     expect(r.status).toBe(400);
     expect(r.body.error).toMatch(/transcript/);
+  });
+});
+
+// EXPECT_AI=1 with the demo model: how a refusing or failing AI is handled.
+const demo = (videoMode: string) => fetch("http://localhost:4020/__control", { method: "POST", body: JSON.stringify({ videoMode }) });
+
+describe.runIf(!!process.env.EXPECT_AI)("when the AI can't read the video", { timeout: 150_000 }, () => {
+  it("a used-up daily limit ends at once, says so, and the transcript can be pasted instead", async () => {
+    await demo("daily");
+    const c = new Client();
+    await registerVerified(c, { mode: "personal" });
+    const lib = await myLibrary(c);
+    const r = await c.post(`/api/spaces/${lib}/documents`, { kind: "video", url: "https://www.youtube.com/watch?v=Zq0dailyLim" });
+    const started = Date.now();
+    const doc = await waitReady(c, r.body.id);
+    await demo("");
+    expect(doc.status).toBe("failed");
+    expect(Date.now() - started).toBeLessThan(20_000); // no minutes of "Reading…"
+    expect(doc.error).toMatch(/free daily limit/);
+    expect(doc.error).toMatch(/paste the video's transcript/);
+    expect(doc.error).not.toMatch(/couldn't use/);
+    const pasted = await c.post(`/api/documents/${r.body.id}/transcript`, { transcript: PASTED });
+    expect(pasted.status).toBe(200);
+    expect((await waitReady(c, r.body.id)).status).toBe("ready");
+  });
+
+  it("a per-minute limit waits as long as Google asks and reads the video", async () => {
+    await demo("minute");
+    const c = new Client();
+    await registerVerified(c, { mode: "personal" });
+    const lib = await myLibrary(c);
+    const r = await c.post(`/api/spaces/${lib}/documents`, { kind: "video", url: "https://www.youtube.com/watch?v=Zq0minuteLm" });
+    expect((await waitReady(c, r.body.id)).status).toBe("ready");
+  });
+
+  it("a passing failure is tried again on its own, without anyone touching the app", async () => {
+    await demo("fail-once");
+    const c = new Client();
+    await registerVerified(c, { mode: "personal" });
+    const lib = await myLibrary(c);
+    const r = await c.post(`/api/spaces/${lib}/documents`, { kind: "video", url: "https://www.youtube.com/watch?v=Zq0failOnce" });
+    // Watch the database, not the app, so no request of ours kicks the job runner.
+    let row = { status: "", error: null as string | null };
+    let sawWaiting = false;
+    for (let i = 0; i < 90 && row.status !== "ready" && row.status !== "failed"; i++) {
+      await new Promise((res) => setTimeout(res, 500));
+      [row] = await sql<{ status: string; error: string | null }[]>`select status, error from documents where id = ${r.body.id}`;
+      if (/Trying again/.test(row.error ?? "")) sawWaiting = true;
+    }
+    expect(row.status).toBe("ready");
+    expect(sawWaiting).toBe(true);
+  });
+
+  it("refuses a transcript for something that isn't a video, and from someone who can't change it", async () => {
+    const c = new Client();
+    await registerVerified(c, { mode: "personal" });
+    const lib = await myLibrary(c);
+    const text = (await c.post(`/api/spaces/${lib}/documents`, { kind: "text", title: "Notes", text: "Cells are the basic unit of life. ".repeat(3) })).body.id;
+    expect((await c.post(`/api/documents/${text}/transcript`, { transcript: PASTED })).status).toBe(400);
+    const other = new Client();
+    await registerVerified(other, { mode: "personal" });
+    expect([403, 404]).toContain((await other.post(`/api/documents/${text}/transcript`, { transcript: PASTED })).status);
   });
 });

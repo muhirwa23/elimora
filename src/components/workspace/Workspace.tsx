@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, BookOpen, FileText, GraduationCap, RefreshCw, TriangleAlert } from "lucide-react";
 import { api, useApi, useMe } from "@/lib/client/api";
-import { Badge, Button, cn, Spinner } from "@/components/ui";
+import { Badge, Button, cn, Spinner, Textarea } from "@/components/ui";
 import { clampLearnWidth, LEARN_WIDTH, suggestedQuestions, type Citation } from "./lib";
 import type { AskRequest, DocResponse, Highlight, JumpTarget, PagesResponse } from "./types";
 import { DocViewer } from "./viewer/DocViewer";
@@ -139,8 +139,11 @@ export function Workspace({ id }: { id: string }) {
             </div>
             <h2 className="font-display text-[19px] font-bold">We&apos;re reading this document</h2>
             <p className="mt-1.5 text-[14px] leading-relaxed text-muted">
-              We&apos;re finding its pages, headings and paragraphs so the tutor can point you to the right place. This usually takes less than a minute, and the page opens by itself.
+              {doc.kind === "video"
+                ? "We're getting the video's transcript, with times, so the tutor can point you to the right moment. The AI may need a few minutes for a long video, and the page opens by itself."
+                : "We're finding its pages, headings and paragraphs so the tutor can point you to the right place. This usually takes less than a minute, and the page opens by itself."}
             </p>
+            {doc.error && <p className="mt-2 text-[13px] font-medium text-ink-3">{doc.error}</p>}
           </div>
         </div>
       </Frame>
@@ -159,7 +162,10 @@ export function Workspace({ id }: { id: string }) {
             <h2 className="font-display text-[18px] font-bold">We couldn&apos;t read this document</h2>
             <p className="mt-1.5 text-[14px] text-muted">{doc.error || "Something went wrong while reading the file."}</p>
             {access === "manage" ? (
-              <RetryButton docId={doc.id} onDone={refreshDoc} />
+              <>
+                {doc.kind === "video" && <PasteTranscript docId={doc.id} onDone={refreshDoc} />}
+                <RetryButton docId={doc.id} onDone={refreshDoc} />
+              </>
             ) : (
               <p className="mt-3 text-[13px] text-muted">Your lecturer can upload it again.</p>
             )}
@@ -290,6 +296,41 @@ function MobileTab({ on, onClick, icon, children }: { on: boolean; onClick: () =
       <span className={on ? "text-lime" : "text-moss"}>{icon}</span>
       {children}
     </button>
+  );
+}
+
+/** A video the AI couldn't read: paste its transcript from YouTube and it is read from that instead. */
+function PasteTranscript({ docId, onDone }: { docId: string; onDone: () => void }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <form
+      className="mt-4 space-y-2 text-left"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!text.trim()) return setErr("Paste the transcript first.");
+        setBusy(true);
+        setErr(null);
+        try {
+          await api(`/api/documents/${docId}/transcript`, { method: "POST", body: { transcript: text } });
+          onDone();
+        } catch (e2) {
+          setErr(e2 instanceof Error ? e2.message : "Could not use that transcript.");
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <label className="block">
+        <span className="mb-1 block text-[13px] font-semibold text-ink-3">Paste the transcript</span>
+        <Textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder="On YouTube: open the description, choose Show transcript, select it all and copy." maxLength={400000} />
+      </label>
+      <Button type="submit" variant="lime" loading={busy} className="w-full">
+        Use this transcript
+      </Button>
+      {err && <p className="text-[13px] text-coral">{err}</p>}
+    </form>
   );
 }
 

@@ -10,6 +10,17 @@
  * YouTube's own caption files aren't fetched: YouTube blocks that from cloud servers and its terms don't allow it.
  */
 import type { Paragraph, ParsedDocument, ParsedPage } from "./types";
+import { rateLimitInfo } from "../ai/tts";
+
+/**
+ * A reason the video can't be read that trying again soon won't fix (a used-up quota, a private video). The job
+ * ends at once with this message, which is written for the student.
+ */
+export class VideoReadError extends Error {
+  readonly final = true;
+}
+
+export const PASTE_HINT = "You can paste the video's transcript instead: on YouTube, open the description, choose Show transcript, and copy it.";
 
 const ID = /^[A-Za-z0-9_-]{11}$/;
 
@@ -166,21 +177,40 @@ export async function geminiTranscript(id: string, env: Env = process.env, signa
   if (!key) throw new Error("No AI model can watch videos here.");
   const base = (env.GEMINI_VIDEO_BASE_URL?.trim() || env.GEMINI_TTS_BASE_URL?.trim() || "https://generativelanguage.googleapis.com/v1beta").replace(/\/$/, "");
   const model = env.GEMINI_VIDEO_MODEL?.trim() || env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
-  const started = Date.now();
-  const res = await fetch(`${base}/interactions`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({ model, input: [{ type: "video", uri: watchUrl(id) }, { type: "text", text: PROMPT }] }),
-    signal: signal ?? AbortSignal.timeout(240_000),
-  });
-  // Status and timing only: never the key or the reply.
-  console.info(JSON.stringify({ video: res.ok ? "ok" : "failed", status: res.status, model, ms: Date.now() - started }));
+  const ask = async () => {
+    const started = Date.now();
+    const r = await fetch(`${base}/interactions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({ model, input: [{ type: "video", uri: watchUrl(id) }, { type: "text", text: PROMPT }] }),
+      signal: signal ?? AbortSignal.timeout(200_000),
+    });
+    // Status and timing only: never the key or the reply.
+    console.info(JSON.stringify({ video: r.ok ? "ok" : "failed", status: r.status, model, ms: Date.now() - started }));
+    return r;
+  };
+  let res = await ask();
+  if (res.status === 429) {
+    const { retryAfterMs, daily } = await rateLimitInfo(res);
+    // A per-minute limit clears soon: wait as long as Google asks (up to 45 s) and try once more, here.
+    if (!daily && (retryAfterMs ?? 20_000) <= 45_000) {
+      await new Promise((r) => setTimeout(r, retryAfterMs ?? 20_000));
+      res = await ask();
+    }
+    if (res.status === 429) {
+      if (!res.bodyUsed) await res.text().catch(() => "");
+      throw new VideoReadError(
+        daily
+          ? `The AI's free daily limit for reading videos is used up, so this video couldn't be read today. ${PASTE_HINT} Or try again tomorrow.`
+          : `The AI model is busy right now and couldn't read this video. ${PASTE_HINT} Or try again in a few minutes.`,
+      );
+    }
+  }
   if (!res.ok) {
     await res.text().catch(() => "");
-    if (res.status === 429) throw new Error("The AI model is busy or its free daily limit for videos is used up. Try again later, or paste the transcript.");
     if (res.status === 400 || res.status === 403 || res.status === 404)
-      throw new Error("The AI model couldn't open this video. It only works with public videos (not private or unlisted ones). You can paste the transcript instead.");
-    throw new Error(`The AI model couldn't read this video (${res.status}). Try again, or paste the transcript.`);
+      throw new VideoReadError(`The AI model couldn't open this video. It only reads public videos (not private or unlisted ones). ${PASTE_HINT}`);
+    throw new Error(`The AI model couldn't read this video (${res.status}). ${PASTE_HINT}`);
   }
   const body = (await res.json()) as { steps?: { type?: string; content?: { type?: string; text?: string }[] }[]; output_text?: string };
   const text =

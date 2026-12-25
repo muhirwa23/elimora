@@ -107,6 +107,7 @@ function answer(kind, prompt) {
 
 const ttsLog = [];
 const videoLog = [];
+let videoMode = "";
 /** A quiet 220 Hz tone as 16-bit mono WAV at 24 kHz. */
 /** Speech-like test audio: a quiet tone per word, short gaps between words, longer pauses between paragraphs. */
 function speechWav(text) {
@@ -135,6 +136,11 @@ http
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
+      if (req.url === "/__control") {
+        videoMode = JSON.parse(body || "{}").videoMode ?? "";
+        res.writeHead(204);
+        return res.end();
+      }
       // Text to speech in the shape of Gemini's Interactions API: a quiet tone, about as long as the words take to say.
       if (req.url.endsWith("/interactions")) {
         if (req.headers["x-goog-api-key"] !== "demo-key") {
@@ -144,6 +150,18 @@ http
         const d = JSON.parse(body || "{}");
         // Video understanding: "watches" a YouTube video and writes its transcript, chapters and summary.
         const video = (d?.input ?? []).find((p) => p?.type === "video");
+        // Test switch (POST /__control {"videoMode": ...}): "daily" refuses like a used-up daily quota, "minute" like a
+        // per-minute limit with a 1 s wait, "fail-once" answers 500 once, then works.
+        if (video && videoMode === "daily") {
+          res.writeHead(429, { "content-type": "application/json" });
+          return res.end(JSON.stringify({ error: { code: 429, details: [{ "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations: [{ quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier" }] }, { "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "30s" }] } }));
+        }
+        if (video && (videoMode === "minute" || videoMode === "fail-once")) {
+          const mode = videoMode;
+          videoMode = "";
+          res.writeHead(mode === "minute" ? 429 : 500, { "content-type": "application/json" });
+          return res.end(JSON.stringify({ error: { code: 429, details: [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "1s" }] } }));
+        }
         if (video) {
           if (!/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(video.uri)) {
             res.writeHead(400, { "content-type": "application/json" });

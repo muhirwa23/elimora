@@ -68,8 +68,10 @@ describe("remaking a ready study set", { timeout: 150_000 }, () => {
     await sql`update study_sets set content = jsonb_set(content, '{overview}', '"OLD VERSION"') where id = ${id}`;
     const r = await c.post(`/api/study-sets/${id}/regenerate`, {});
     expect(r.body).toMatchObject({ ok: true, remake: true });
+    // The set stays usable the whole time (the demo model can finish the remake before this read, so only the
+    // status is certain here; that the old version stays until the new one is ready is checked below).
     const during = await sql<{ status: string; overview: string }[]>`select status, content->>'overview' as overview from study_sets where id = ${id}`;
-    expect(during[0]).toEqual({ status: "ready", overview: "OLD VERSION" });
+    expect(during[0].status).toBe("ready");
     let after: { set: { status: string; content: { overview: string } }; remake: unknown } | null = null;
     // Jobs from other test files can be queued ahead of this one, so allow up to a minute.
     for (let i = 0; i < 120; i++) {
@@ -98,8 +100,10 @@ describe("remaking a ready study set", { timeout: 150_000 }, () => {
 
   it("gives up on a remake that has been making for too long", async () => {
     const id = await readySummary();
+    // Past the 4-minute "stuck" mark, but short of the 6 minutes after which a job runner takes a lost job over,
+    // so a runner still busy from making the set can't pick it up before the read.
     await sql`insert into jobs (kind, payload, status, attempts, locked_at)
-      values ('study_set', ${sql.json({ setId: id, remake: true })}, 'running', 1, now() - interval '10 minutes')`;
+      values ('study_set', ${sql.json({ setId: id, remake: true })}, 'running', 1, now() - interval '5 minutes')`;
     const r = (await c.get(`/api/study-sets/${id}`)).body;
     expect(r.set.status).toBe("ready");
     expect(r.remake).toMatchObject({ status: "failed", error: expect.stringMatching(/took too long/) });

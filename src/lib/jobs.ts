@@ -58,10 +58,17 @@ async function onFailure(job: JobRow, err: unknown) {
   console.error(`job ${job.id} (${job.kind}) failed:`, err);
   // A busy or failing AI model is already retried (and a backup model tried) inside the call. Retrying the whole
   // job again would keep the student waiting for minutes, so AI failures end the job and show Try again.
-  const final = job.attempts >= MAX_ATTEMPTS || (job.kind !== "ingest" && (isAiError(err) || /^The AI model/.test(msg)));
+  // Some failures say themselves that trying again soon won't help (a used-up daily quota, a private video).
+  const giveUp = (err as { final?: unknown })?.final === true;
+  const final = giveUp || job.attempts >= MAX_ATTEMPTS || (job.kind !== "ingest" && (isAiError(err) || /^The AI model/.test(msg)));
   if (final) {
-    // Learners see this message, so AI failures are put in plain words (and never carry a key).
-    const shown = isAiError(err) ? friendlyAiError(err) : /^The AI model/.test(msg) ? "The AI model returned something we couldn't use. Please try again." : msg;
+    // Learners see this message, so AI failures are put in plain words (and never carry a key). Reading a
+    // document writes its own messages for students, so those are shown as they are.
+    const shown = isAiError(err)
+      ? friendlyAiError(err)
+      : giveUp || job.kind === "ingest" || !/^The AI model/.test(msg)
+        ? msg
+        : "The AI model returned something we couldn't use. Please try again.";
     if (job.payload.remake === true) {
       // A failed remake leaves the set's current version alone; the job keeps the message to show.
       await db()`update jobs set status = 'failed', last_error = ${shown.slice(0, 500)} where id = ${job.id}`;
@@ -71,8 +78,11 @@ async function onFailure(job: JobRow, err: unknown) {
     const { markFailed } = await import("./study/failures");
     await markFailed(job.kind, job.payload, shown);
   } else {
+    const wait = job.attempts * 20;
     await db()`update jobs set status = 'queued', last_error = ${msg},
-      run_after = now() + (${job.attempts * 20} || ' seconds')::interval where id = ${job.id}`;
+      run_after = now() + (${wait} || ' seconds')::interval where id = ${job.id}`;
+    // The document says what's happening while it waits (the reader shows it under "Reading…").
+    if (job.kind === "ingest") await db()`update documents set status = 'queued', error = ${`Trying again in ${wait} seconds (attempt ${job.attempts + 1} of ${MAX_ATTEMPTS}).`} where id = ${String(job.payload.documentId)}`;
   }
 }
 
@@ -82,7 +92,15 @@ export async function runJobs(budgetMs = 240_000): Promise<number> {
   let count = 0;
   while (Date.now() - started < budgetMs) {
     const job = await claim();
-    if (!job) break;
+    if (!job) {
+      // A job waiting to be tried again soon is run here, on its own, rather than when someone next uses the app.
+      const [next] = await db()<{ ms: number }[]>`
+        select greatest(0, extract(epoch from (min(run_after) - now())) * 1000)::int as ms from jobs where status = 'queued'`;
+      const waitMs = next?.ms;
+      if (waitMs == null || Date.now() - started + waitMs + 5_000 > budgetMs) break;
+      await new Promise((r) => setTimeout(r, waitMs + 250));
+      continue;
+    }
     try {
       await handle(job);
       await db()`update jobs set status = 'done', last_error = null where id = ${job.id}`;
