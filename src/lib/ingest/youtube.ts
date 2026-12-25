@@ -199,11 +199,8 @@ export async function geminiTranscript(id: string, env: Env = process.env, signa
     }
     if (res.status === 429) {
       if (!res.bodyUsed) await res.text().catch(() => "");
-      throw new VideoReadError(
-        daily
-          ? `The AI's free daily limit for reading videos is used up, so this video couldn't be read today. ${PASTE_HINT} Or try again tomorrow.`
-          : `The AI model is busy right now and couldn't read this video. ${PASTE_HINT} Or try again in a few minutes.`,
-      );
+      // Still refused after waiting: Google's free limit for reading videos is counted per day, so say that.
+      throw new VideoReadError(`The AI's free daily limit for reading videos is used up, so this video couldn't be read today. ${PASTE_HINT} Or try again tomorrow.`);
     }
   }
   if (!res.ok) {
