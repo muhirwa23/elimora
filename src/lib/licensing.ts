@@ -32,7 +32,7 @@ export async function licenceSummary(institutionId: string) {
   return { state, seats, licences, endsOn, daysLeft, graceUntil: g.graceUntil, nextStarts: g.nextStarts, graceDays: LICENCE_GRACE_DAYS };
 }
 
-/** Tells Elimora's platform admins about something they need to act on. Never fails the caller. */
+/** Tells Algojua's platform admins about something they need to act on. Never fails the caller. */
 export async function notifyPlatformAdmins(subject: string, text: string) {
   const admins = await db()<{ email: string }[]>`select email from users where platform_role = 'platform_admin' and not banned`;
   for (const a of admins) await sendMail(a.email, subject, `${text}\n\nOpen the platform console: ${appUrl("/platform")}\n`, "notice").catch(() => {});

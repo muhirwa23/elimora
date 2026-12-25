@@ -1,4 +1,4 @@
-# Elimora on one server: database, web app, background worker, HTTPS proxy and nightly backups.
+# Algojua on one server: database, web app, background worker, HTTPS proxy and nightly backups.
 # Usage: copy .env.example to .env, fill it in, then: docker compose up -d --build
 name: elimora
 

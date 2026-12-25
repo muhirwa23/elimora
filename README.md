@@ -1,6 +1,6 @@
-# Elimora
+# Algojua
 
-Elimora turns a class's own material into a study companion. Lecturers upload notes, slides, readings and past papers once; every student gets:
+Algojua turns a class's own material into a study companion. Lecturers upload notes, slides, readings and past papers once; every student gets:
 
 - **A tutor that cites the page**: answers come from the class material, each claim links to the page and the paragraph lights up in the document.
 - **Whiteboard lessons**: a narrated lesson written step by step on a board, with a teacher avatar, captions, and questions mid-lesson.

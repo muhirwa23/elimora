@@ -36,7 +36,7 @@ export default function InvitePage() {
   }
   return (
     <AuthCard title={`Join ${data.institutionName}`}>
-      <p>You&apos;re invited to join <strong className="text-ink">{data.institutionName}</strong> on Elimora as {ROLE[data.role] ?? data.role}. The invitation was sent to <strong className="text-ink">{data.email}</strong>.</p>
+      <p>You&apos;re invited to join <strong className="text-ink">{data.institutionName}</strong> on Algojua as {ROLE[data.role] ?? data.role}. The invitation was sent to <strong className="text-ink">{data.email}</strong>.</p>
       {!data.signedIn ? (
         <div className="space-y-2">
           <p>Sign in with that email to accept, or create an account with it first.</p>

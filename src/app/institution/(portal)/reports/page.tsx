@@ -109,7 +109,7 @@ export default function ReportsPage() {
               </tbody>
             </table>
           </div>
-          <p className="border-t border-line px-5 py-3 text-[12px] text-muted">&quot;Still active&quot; counts students who joined with the code and used Elimora in the last 14 days.</p>
+          <p className="border-t border-line px-5 py-3 text-[12px] text-muted">&quot;Still active&quot; counts students who joined with the code and used Algojua in the last 14 days.</p>
         </Card>
       )}
     </div>

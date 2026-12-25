@@ -32,7 +32,7 @@ function secret(): string {
   return s;
 }
 
-/** Endpoints Elimora does not expose: membership changes go through Elimora's own services, which apply seat, role and status rules. */
+/** Endpoints Algojua does not expose: membership changes go through Algojua's own services, which apply seat, role and status rules. */
 const DISABLED = [
   // Sign-up goes through /api/register, which validates the path (code, institution) and rate-limits.
   "/sign-up/email",
@@ -54,7 +54,7 @@ const ts = { createdAt: "created_at", updatedAt: "updated_at" };
 
 function build() {
   return betterAuth({
-    appName: "Elimora",
+    appName: "Algojua",
     baseURL: appUrl(),
     secret: secret(),
     database: pool(),
@@ -135,7 +135,7 @@ function build() {
         verify: async ({ hash, password }) => verifyPassword(password, hash),
       },
       sendResetPassword: async ({ user, url }) => {
-        await sendMail(user.email, "Reset your Elimora password",
+        await sendMail(user.email, "Reset your Algojua password",
           `Hello ${user.name},\n\nUse this link to choose a new password. It works once and expires in one hour:\n${url}\n\nIf you didn't ask for this, you can ignore this email.`,
           "reset_password");
       },
@@ -146,8 +146,8 @@ function build() {
       autoSignInAfterVerification: true,
       expiresIn: 24 * 3600,
       sendVerificationEmail: async ({ user, url }) => {
-        await sendMail(user.email, "Confirm your email for Elimora",
-          `Hello ${user.name},\n\nConfirm your email address to start using Elimora:\n${url}\n\nThe link expires in 24 hours.`,
+        await sendMail(user.email, "Confirm your email for Algojua",
+          `Hello ${user.name},\n\nConfirm your email address to start using Algojua:\n${url}\n\nThe link expires in 24 hours.`,
           "verify_email");
       },
     },

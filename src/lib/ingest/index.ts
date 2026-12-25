@@ -44,7 +44,7 @@ export async function runIngest(documentId: string): Promise<void> {
   if (textChars < 40) {
     throw new Error(
       doc.kind === "pdf"
-        ? "No text could be read from this PDF. It looks like a scan, and Elimora can't read scanned pages yet. Upload a PDF with selectable text, or paste the text instead."
+        ? "No text could be read from this PDF. It looks like a scan, and Algojua can't read scanned pages yet. Upload a PDF with selectable text, or paste the text instead."
         : "No readable text was found in this file.",
     );
   }

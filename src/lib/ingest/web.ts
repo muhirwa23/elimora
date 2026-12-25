@@ -52,7 +52,7 @@ interface SimpleResponse { status: number; ok: boolean; headers: { get(name: str
 export function getOnce(url: URL, lookup: LookupFunction = publicLookup): Promise<SimpleResponse> {
   return new Promise((resolve, reject) => {
     const mod = url.protocol === "https:" ? https : http;
-    const req = mod.get(url, { lookup, headers: { "user-agent": "ElimoraBot/1.0 (+study material import)", accept: "text/html,text/plain;q=0.9" }, timeout: 15000 }, (res) => {
+    const req = mod.get(url, { lookup, headers: { "user-agent": "AlgojuaBot/1.0 (+study material import)", accept: "text/html,text/plain;q=0.9" }, timeout: 15000 }, (res) => {
       const chunks: Buffer[] = [];
       let size = 0;
       res.on("data", (c: Buffer) => {

@@ -106,7 +106,7 @@ export default function LicencePage() {
                       <Badge tone={r.status === "open" ? "amber" : r.status === "done" ? "mint" : "coral"}>{r.status === "open" ? "Waiting" : r.status === "done" ? "Answered" : "Declined"}</Badge>
                     </div>
                     <div className="text-[12px] text-muted">{fmtDate(r.createdAt)}{r.requestedBy ? ` by ${r.requestedBy}` : ""}</div>
-                    {r.response && <p className="mt-1 text-[13px]">Elimora: {r.response}</p>}
+                    {r.response && <p className="mt-1 text-[13px]">Algojua: {r.response}</p>}
                   </li>
                 ))}
               </ul>
@@ -138,9 +138,9 @@ function RequestForm({ data, onSent }: { data: LicenceData; onSent: () => void }
   return (
     <Card className="p-5">
       <h2 className="text-[15px] font-bold">Ask for more places or a renewal</h2>
-      <p className="mt-1 text-[13px] text-muted">Elimora&apos;s team reviews your request and replies by email. Nothing is charged here.</p>
+      <p className="mt-1 text-[13px] text-muted">Algojua&apos;s team reviews your request and replies by email. Nothing is charged here.</p>
       {waiting || sent ? (
-        <p className="mt-4 rounded-xl bg-cream px-4 py-3 text-[14px]">Your request is with Elimora&apos;s team. You&apos;ll get an email when they answer.</p>
+        <p className="mt-4 rounded-xl bg-cream px-4 py-3 text-[14px]">Your request is with Algojua&apos;s team. You&apos;ll get an email when they answer.</p>
       ) : (
         <form className="mt-4 space-y-3" onSubmit={async (e) => {
           e.preventDefault(); setBusy(true); setErr(null);
@@ -148,7 +148,7 @@ function RequestForm({ data, onSent }: { data: LicenceData; onSent: () => void }
           catch (er) { setErr((er as Error).message); } finally { setBusy(false); }
         }}>
           <label className="block"><Label hint="In total, for the next period">Student places needed</Label><Input type="number" min={1} max={100000} required value={seats} onChange={(e) => setSeats(e.target.value)} /></label>
-          <label className="block"><Label hint="Optional">Note for Elimora</Label><Textarea rows={3} maxLength={1000} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Dates, programmes, anything we should know" /></label>
+          <label className="block"><Label hint="Optional">Note for Algojua</Label><Textarea rows={3} maxLength={1000} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Dates, programmes, anything we should know" /></label>
           {err && <ErrorNote>{err}</ErrorNote>}
           <Button type="submit" loading={busy} icon={<Send className="size-4" />}>Send request</Button>
         </form>

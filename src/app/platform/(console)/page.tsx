@@ -31,7 +31,7 @@ export default function PlatformHome() {
   return (
     <div className="animate-fade-in">
       <h1 className="text-[26px] font-extrabold">Institutions</h1>
-      <p className="mb-5 text-[14px] text-muted">Every institution on Elimora, its licence and how many places it uses.</p>
+      <p className="mb-5 text-[14px] text-muted">Every institution on Algojua, its licence and how many places it uses.</p>
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center gap-3 border-b border-line p-3">
           <div className="relative min-w-56 flex-1">

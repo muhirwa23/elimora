@@ -360,7 +360,7 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
         <label className="block">
           <Label>Web page address</Label>
           <Input type="url" inputMode="url" placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} disabled={busy} />
-          <p className="mt-1.5 text-[12px] text-muted">Elimora reads the main text of the page. Pages behind a sign-in can&apos;t be read.</p>
+          <p className="mt-1.5 text-[12px] text-muted">Algojua reads the main text of the page. Pages behind a sign-in can&apos;t be read.</p>
         </label>
       )}
 

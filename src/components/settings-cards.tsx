@@ -79,7 +79,7 @@ export function ProviderCard() {
   return (
     <Card className="p-5 sm:p-6">
       <CardHead icon={<Cpu className="size-5" />} title="AI model">
-        Elimora works with any provider that offers an OpenAI-compatible API, so you choose the model and pay the provider directly.
+        Algojua works with any provider that offers an OpenAI-compatible API, so you choose the model and pay the provider directly.
       </CardHead>
       {!data ? (
         <Spinner />

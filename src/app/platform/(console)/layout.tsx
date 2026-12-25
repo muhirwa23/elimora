@@ -14,7 +14,7 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
     return (
       <main className="grid min-h-screen place-items-center bg-cream px-4">
         <Card className="max-w-md p-7 text-center">
-          <h1 className="text-[20px] font-extrabold">This page is for the Elimora team</h1>
+          <h1 className="text-[20px] font-extrabold">This page is for the Algojua team</h1>
           <p className="mt-2 text-[14px] text-muted">Your account doesn&apos;t have team access.</p>
           <Link href="/app" className="mt-5 inline-block"><Button>Go to my learning space</Button></Link>
         </Card>

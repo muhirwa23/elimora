@@ -255,8 +255,8 @@ export async function invite(
       returning id`;
     return row.id;
   });
-  await sendMail(email, `You're invited to ${inst.name} on Elimora`,
-    `Hello,\n\n${user.name} invited you to join ${inst.name} on Elimora.\n\nOpen this link to accept. If you don't have an account yet, create one with this email address first:\n${appUrl(`/invite/${id}`)}\n\nThe invitation expires in ${INVITE_DAYS} days.`,
+  await sendMail(email, `You're invited to ${inst.name} on Algojua`,
+    `Hello,\n\n${user.name} invited you to join ${inst.name} on Algojua.\n\nOpen this link to accept. If you don't have an account yet, create one with this email address first:\n${appUrl(`/invite/${id}`)}\n\nThe invitation expires in ${INVITE_DAYS} days.`,
     "invitation");
   await audit(user, "invitation.create", { invitationId: id, role: input.role }, institutionId);
   return { id };

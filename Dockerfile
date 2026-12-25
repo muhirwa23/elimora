@@ -1,4 +1,4 @@
-# Elimora: one image runs the web app, the background worker and migrations.
+# Algojua: one image runs the web app, the background worker and migrations.
 FROM node:22-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./

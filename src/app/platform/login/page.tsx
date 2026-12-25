@@ -26,7 +26,7 @@ function Form() {
       router.refresh();
     } catch (err) {
       const e2 = err as ApiError;
-      setError(e2.status === 404 ? "This account doesn't have Elimora team access." : e2.status === 401 ? "That email and password don't match." : e2.message);
+      setError(e2.status === 404 ? "This account doesn't have Algojua team access." : e2.status === 401 ? "That email and password don't match." : e2.message);
       setBusy(false);
     }
   }
@@ -45,8 +45,8 @@ export default function PlatformLogin() {
     <main className="grid min-h-screen place-items-center bg-ink px-4">
       <Card className="w-full max-w-sm p-7">
         <div className="mb-6 flex items-center gap-2"><Logo /><span className="rounded-md bg-ink px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-lime">Team console</span></div>
-        <h1 className="flex items-center gap-2 text-[22px] font-extrabold"><ShieldCheck className="size-5 text-moss" /> Elimora team sign-in</h1>
-        <p className="mb-6 mt-1 text-[14px] text-muted">For Elimora staff who manage institutions and licences.</p>
+        <h1 className="flex items-center gap-2 text-[22px] font-extrabold"><ShieldCheck className="size-5 text-moss" /> Algojua team sign-in</h1>
+        <p className="mb-6 mt-1 text-[14px] text-muted">For Algojua staff who manage institutions and licences.</p>
         <Suspense><Form /></Suspense>
       </Card>
     </main>

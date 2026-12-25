@@ -13,7 +13,7 @@ Each item says what was checked, how, and the result. "Verified" means a test or
 | S3 | Medium | Sign-up told anyone whether an email already had an account (account enumeration; many users are minors). | A duplicate sign-up now gets the same answer as a new one; the address owner is emailed "you already have an account" (at most 3 per hour); the password is still hashed so timing matches. | `tests/api/auth.test.ts`: duplicate gets 200 + same body, one account remains, owner gets the notice, duplicate password can't sign in. |
 | S4 | Medium | No cross-site check on state-changing API calls beyond SameSite=Lax cookies. | `route()` refuses POST/PATCH/PUT/DELETE whose `Origin` is another site or `null`. | `tests/api/security.test.ts`: a forged-origin POST and a `null`-origin PATCH with a valid session are refused (403) and change nothing; same-site calls still work. |
 | S5 | Low | No protective HTTP headers. | `X-Frame-Options: DENY`, `CSP: frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS in production; `X-Powered-By` off. | `tests/api/security.test.ts` checks pages and API responses. |
-| S6 | High (operational) | The only way to grant Elimora team access, `scripts/platform-admin.ts`, crashed (top-level await under tsx). | Wrapped in `main()`. | Ran grant/revoke for a real and a missing account; UAT flow 9 uses it. |
+| S6 | High (operational) | The only way to grant Algojua team access, `scripts/platform-admin.ts`, crashed (top-level await under tsx). | Wrapped in `main()`. | Ran grant/revoke for a real and a missing account; UAT flow 9 uses it. |
 | S7 | Medium (earlier steps) | Platform role could be set over the web by a platform admin via Better Auth's `/admin/set-role`. | Endpoint disabled; rights only from the server script. | `tests/api/licence.test.ts`: set-role refused for an owner and for a platform admin; role unchanged. |
 
 Earlier steps fixed and tested: a URL in a display name (phishing in invitation emails), CSV formula injection in exports, a 500 on a cross-space chat document, exam autosave loop.
@@ -29,12 +29,12 @@ Earlier steps fixed and tested: a URL in a display name (phishing in invitation 
 ## Authentication
 
 - Better Auth 1.7.32 (pinned), email verification required, password reset revokes sessions, scrypt hashes, rate limits on sign-in/sign-up/reset/code checks (database storage, trusted proxy ranges), session cookie `HttpOnly; SameSite=Lax` (Verified), `Secure` when served over HTTPS (Better Auth default in production; not observable here without HTTPS).
-- **Recommendation:** two-factor sign-in for institution owners/admins and Elimora team accounts before real student data is loaded (Better Auth has a plugin; not built in Release 1).
+- **Recommendation:** two-factor sign-in for institution owners/admins and Algojua team accounts before real student data is loaded (Better Auth has a plugin; not built in Release 1).
 
 ## Data handling
 
 - Names and emails are not sent to the AI model (the tutor prompt takes the class name and the question; Reviewed in `src/lib/tutor.ts`).
-- Uploaded files are served with a server-chosen MIME type from a fixed list and `nosniff`, so an upload can't become an HTML page on Elimora's origin (Reviewed).
+- Uploaded files are served with a server-chosen MIME type from a fixed list and `nosniff`, so an upload can't become an HTML page on Algojua's origin (Reviewed).
 - Upload size: 50 MB in the app, 60 MB at Caddy before the app parses the body (Reviewed).
 - SQL: all queries use postgres-js tagged templates; no `unsafe()` calls (scripted search).
 - XSS: one `dangerouslySetInnerHTML`, for KaTeX output with `trust` off (Reviewed).

@@ -46,7 +46,7 @@ export function toSources(passages: Passage[]): SourceRef[] {
 
 export function tutorSystemPrompt(user: { name: string }, opts: { allowOutside: boolean; spaceName: string; minor: boolean }): string {
   const lines = [
-    `You are Elimora, a patient and encouraging tutor for the class "${opts.spaceName}".`,
+    `You are Algojua, a patient and encouraging tutor for the class "${opts.spaceName}".`,
     "You help the student understand their class material. You explain step by step, check understanding, and give hints before full answers when the student is practising.",
     "Grounding rules:",
     "- Base every factual statement on the numbered SOURCES provided with the question. After each sentence that uses a source, cite it like [1] or [2][3].",

@@ -15,7 +15,7 @@ function safeNext(next: string | null): string {
 function BrandPanel() {
   return (
     <aside className="relative hidden overflow-hidden bg-ink p-10 text-paper lg:flex lg:flex-col lg:justify-between">
-      <Link href="/" aria-label="Elimora home">
+      <Link href="/" aria-label="Algojua home">
         <Logo light />
       </Link>
       <div className="max-w-md">
@@ -62,7 +62,7 @@ function LoginForm() {
       const e = err as ApiError;
       if (e.code === "EMAIL_NOT_VERIFIED") setError("Confirm your email first. We've sent you a new link.");
       else if (e.status === 401 || e.code === "INVALID_EMAIL_OR_PASSWORD") setError("That email and password don't match. Check them, or reset your password.");
-      else if (e.code === "BANNED_USER") setError("This account has been suspended. Contact Elimora support.");
+      else if (e.code === "BANNED_USER") setError("This account has been suspended. Contact Algojua support.");
       else setError(e.message);
       setBusy(false);
     }
@@ -106,7 +106,7 @@ export default function LoginPage() {
     <div className="grid min-h-screen bg-paper lg:grid-cols-[1fr_minmax(420px,44%)]">
       <main className="flex flex-col px-5 py-6 sm:px-10">
         <div className="lg:hidden">
-          <Link href="/" aria-label="Elimora home">
+          <Link href="/" aria-label="Algojua home">
             <Logo />
           </Link>
         </div>

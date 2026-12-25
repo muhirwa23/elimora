@@ -31,7 +31,7 @@ All 8 steps of the plan are implemented and verified on a local stack (Next.js 1
 | 6 | Teacher publishes to a course or group | Teacher enrols students, makes "Lab group A", publishes the material to that group |
 | 7 | Students see and access published materials | Group member opens it and reads the text; a classmate outside the group neither sees it nor can fetch it directly (404) |
 | 8 | Admin monitors enrolment and progress | Student profile lists the course; Reports shows 2 students, 100% completion of what was published to each, 1 who opened everything |
-| 9 | Institution manages licences and capacity | A 1-use code refuses the second learner; admin requests 300 places; Elimora team (granted on the server) answers in the console; portal shows 300 places; with every place taken, a new learner is refused with a clear message and the portal says why |
+| 9 | Institution manages licences and capacity | A 1-use code refuses the second learner; admin requests 300 places; Algojua team (granted on the server) answers in the console; portal shows 300 places; with every place taken, a new learner is refused with a clear message and the portal says why |
 | 10 | Two institutions can't reach each other's data | Second institution's admin is refused the first one's course page, student profile, document, dashboard, course API and document edit; its reports and student list are empty |
 | + | Edge cases | Duplicate sign-up (no second account, no disclosure), wrong password, unknown and expired codes, blank course name (400), a failing API shows an error message rather than a broken page |
 
@@ -58,10 +58,10 @@ All 8 steps of the plan are implemented and verified on a local stack (Next.js 1
 
 1. **Real AI model**: everything AI-related was tested against a stand-in provider. Muhirwa enters the DeepSeek (or other) key in Settings on the server; then run `scripts/smoke-ai.sh` against it.
 2. **Real email**: tested against a local SMTP server only. Needs an SMTP account (`SMTP_URL`, `MAIL_FROM`) on the server.
-3. **Production server**: HTTPS cookies, Caddy limits, backups and performance under load are untested until Elimora runs on the Stretch Cloud server.
-4. **Two-factor sign-in for admins and the Elimora team**: recommended before real student data; not built.
+3. **Production server**: HTTPS cookies, Caddy limits, backups and performance under load are untested until Algojua runs on the Stretch Cloud server.
+4. **Two-factor sign-in for admins and the Algojua team**: recommended before real student data; not built.
 5. **Postgres row-level security**: recommended next isolation layer; not built.
-6. **Payments**: no payment provider; licences are issued by the Elimora team.
+6. **Payments**: no payment provider; licences are issued by the Algojua team.
 7. **Open questions to Muhirwa** (non-blocking): student emails for S4–S6 learners, payment provider, whether coordinators should be limited to their department.
 
 ## Commits

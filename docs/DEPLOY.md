@@ -1,10 +1,10 @@
-# Running Elimora on your own server (Stretch Cloud or any Ubuntu VPS)
+# Running Algojua on your own server (Stretch Cloud or any Ubuntu VPS)
 
 Everything runs in Docker on one server: the database (Postgres with pgvector), the web app, a background worker that reads uploads and makes study sets, Caddy for HTTPS, and a nightly database backup.
 
 ## 1. What to buy
 - A VPS with **2 vCPU, 4 GB RAM, 40 GB+ SSD**, Ubuntu 24.04 LTS. (Stretch Cloud's 2 CPU / 4 GB plan fits a pilot of a few hundred students.)
-- A domain or subdomain, for example `learn.elimora.rw`. Add a DNS **A record** pointing it at the server's public IP.
+- A domain or subdomain, for example `learn.example.rw`. Add a DNS **A record** pointing it at the server's public IP.
 
 ## 2. Give access with an SSH key (no passwords)
 On the server provider's panel, add your SSH **public** key when creating the server. To let someone help you deploy, add their public key to `/home/<user>/.ssh/authorized_keys` and remove it afterwards. Never share a password or private key in chat.
@@ -58,7 +58,7 @@ gunzip -c backups/elimora-YYYY-MM-DD-0130.sql.gz | docker compose exec -T db psq
 
 ## Data protection notes (Rwanda)
 - Personal data stays on this server. Register as a data controller/processor with NCSA before the pilot.
-- Students under 16 need a parent's or guardian's consent: Elimora blocks its AI features for them until a lecturer or admin records the consent (Teach dashboard or Settings > People).
+- Students under 16 need a parent's or guardian's consent: Algojua blocks its AI features for them until a lecturer or admin records the consent (Teach dashboard or Settings > People).
 - What goes to the AI provider: the student's question and the relevant passages of class notes, never names or emails. If notes leave Rwanda this way, check that the provider and transfer are covered under the law (adequacy or authorisation) or use a provider hosted in Rwanda.
 - Breaches must be reported within 48 hours; keep `docker compose logs` and the `audit_log` table for investigations.
 
@@ -66,12 +66,12 @@ gunzip -c backups/elimora-YYYY-MM-DD-0130.sql.gz | docker compose exec -T db psq
 - Uploads up to 50 MB (`MAX_UPLOAD_MB`). Scanned PDFs without a text layer are not read yet (text recognition is planned).
 - One worker handles jobs one at a time; add more with `docker compose up -d --scale worker=2` if study sets queue up.
 
-## Elimora team access (licences and institutions)
+## Algojua team access (licences and institutions)
 The team console is at `/platform`. Access is granted only on the server, never through the website:
 
 ```
-docker compose run --rm migrate node_modules/.bin/tsx scripts/platform-admin.ts grant you@elimora.rw
-docker compose run --rm migrate node_modules/.bin/tsx scripts/platform-admin.ts revoke someone@elimora.rw
+docker compose run --rm migrate node_modules/.bin/tsx scripts/platform-admin.ts grant you@example.com
+docker compose run --rm migrate node_modules/.bin/tsx scripts/platform-admin.ts revoke someone@example.com
 ```
 
 The person must have signed up and confirmed their email first. They then sign in at `/platform/login`.

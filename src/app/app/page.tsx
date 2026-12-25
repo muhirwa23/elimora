@@ -443,7 +443,7 @@ function HomeInner() {
                   {m.status === "institution_suspended"
                     ? `${m.institutionName}'s account is paused, so its courses are hidden for now.`
                     : m.status === "licence_ended"
-                      ? `${m.institutionName}'s Elimora licence has ended, so its courses are hidden until the institution renews it. Your own library still works.`
+                      ? `${m.institutionName}'s Algojua licence has ended, so its courses are hidden until the institution renews it. Your own library still works.`
                       : m.status === "suspended"
                       ? `Your access at ${m.institutionName} is suspended. Contact the institution if you think this is a mistake.`
                       : `Your account at ${m.institutionName} has been closed.`}

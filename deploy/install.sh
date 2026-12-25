@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# One-time setup of Elimora on a fresh Ubuntu server. Run as a user with sudo:
+# One-time setup of Algojua on a fresh Ubuntu server. Run as a user with sudo:
 #   curl -fsSL https://raw.githubusercontent.com/muhirwa23/elimora/elimora-app/deploy/install.sh | bash -s -- learn.example.rw
 set -euo pipefail
 DOMAIN="${1:-}"
 if [ -z "$DOMAIN" ]; then
-  read -rp "Web address for Elimora (e.g. learn.elimora.rw): " DOMAIN
+  read -rp "Web address for Algojua (e.g. learn.example.rw): " DOMAIN
 fi
 echo "==> Installing Docker and the firewall rules"
 if ! command -v docker >/dev/null; then

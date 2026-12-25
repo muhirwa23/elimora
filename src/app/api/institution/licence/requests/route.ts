@@ -8,7 +8,7 @@ import { rateLimit } from "@/lib/ratelimit";
 
 const body = z.object({ seats: z.number().int().min(1).max(100000), message: z.string().trim().max(1000).optional() });
 
-/** Owners and admins ask Elimora for more places or a renewal. Elimora's team answers in the platform console. */
+/** Owners and admins ask Algojua for more places or a renewal. Algojua's team answers in the platform console. */
 export const POST = route(async (req) => {
   const user = await requireUser();
   const m = requireStaffInstitution(user);
@@ -17,7 +17,7 @@ export const POST = route(async (req) => {
   const input = body.parse(await readJson(req));
   const sql = db();
   const [open] = await sql`select id from licence_requests where institution_id = ${m.institutionId} and status = 'open'`;
-  if (open) throw badRequest("You already have a request waiting. Elimora's team will answer it first.");
+  if (open) throw badRequest("You already have a request waiting. Algojua's team will answer it first.");
   const [r] = await sql`insert into licence_requests (institution_id, requested_by, seats, message)
     values (${m.institutionId}, ${user.id}, ${input.seats}, ${input.message || null}) returning id`;
   await audit(user, "licence.request", { seats: input.seats }, m.institutionId);

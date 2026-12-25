@@ -3,7 +3,7 @@ import { useId } from "react";
 import { cn } from "@/components/ui";
 
 /**
- * Elimora's own teacher character, drawn in SVG.
+ * Algojua's own teacher character, drawn in SVG.
  * look "a" = the tutor (short curls, round glasses, mint shirt);
  * look "b" = a second speaker for audio recaps (hair puff, sky top, lime earrings).
  */
@@ -37,7 +37,7 @@ export function Avatar({
   return (
     <span
       role="img"
-      aria-label={label ?? (look === "a" ? "Elimora tutor" : "Guest speaker")}
+      aria-label={label ?? (look === "a" ? "Algojua tutor" : "Guest speaker")}
       className={cn("relative inline-block shrink-0 select-none", className)}
       style={{ width: size, height: size }}
     >

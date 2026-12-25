@@ -23,8 +23,8 @@ export const PATCH = route(async (req, ctx: RouteContext<"/api/platform/requests
   await audit(user, `platform.request_${input.status}`, { requestId: id }, r.institutionId);
   if (r.email) {
     const what = input.status === "done" ? "has been answered" : "was declined";
-    await sendMail(r.email, `Your Elimora licence request ${what}`,
-      `Your request for ${r.seats} student places for ${r.institutionName} ${what}.${input.response ? `\n\nElimora's note: ${input.response}` : ""}\n\nSee your licence: ${appUrl("/institution/licence")}\n`,
+    await sendMail(r.email, `Your Algojua licence request ${what}`,
+      `Your request for ${r.seats} student places for ${r.institutionName} ${what}.${input.response ? `\n\nAlgojua's note: ${input.response}` : ""}\n\nSee your licence: ${appUrl("/institution/licence")}\n`,
       "notice").catch(() => {});
   }
   return Response.json({ ok: true });

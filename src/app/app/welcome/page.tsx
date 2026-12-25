@@ -32,7 +32,7 @@ export default function WelcomePage() {
   return (
     <div className="mx-auto max-w-xl px-5 py-10">
       <Card className="space-y-4 p-6">
-        <h1 className="text-[24px] font-extrabold">Welcome to Elimora, {me.user.name.split(" ")[0]}</h1>
+        <h1 className="text-[24px] font-extrabold">Welcome to Algojua, {me.user.name.split(" ")[0]}</h1>
         {joined && <p className="rounded-xl bg-mint/40 px-3 py-2 text-[15px]" role="status">You&apos;ve joined <strong>{joined}</strong>. Your courses are on your home page.</p>}
         <ErrorNote>{error ? `We couldn't use your enrollment code: ${error} You can enter a new code from your home page.` : null}</ErrorNote>
         <p className="text-[15px] text-ink-3">Add your own notes or books to your library, or open a course your institution shares with you.</p>

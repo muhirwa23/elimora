@@ -1,4 +1,4 @@
-# Elimora — Release 1 audit and implementation plan
+# Algojua — Release 1 audit and implementation plan
 
 Status: Step 1 deliverable, written 24 Dec 2026 on branch `muhirwa/project-thread-i1zbtp` (cut from `elimora-app` at 3b7d5d0).
 Sources of the requirements: Muhirwa's brief sections 1–8 (product re-evaluation, two portals, institution portal, multi-tenancy, UX, UAT, acceptance criteria, phases) and sections 9–10 (open-source auth, strict step-by-step execution). Deployment is out of scope.

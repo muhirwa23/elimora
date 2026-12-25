@@ -94,7 +94,7 @@ describe("licence places", () => {
 });
 
 describe("licence requests and the platform console", () => {
-  it("lets an owner ask for places and the Elimora team answer with a licence", async () => {
+  it("lets an owner ask for places and the Algojua team answer with a licence", async () => {
     const r = await A.owner.post("/api/institution/licence/requests", { seats: 400, message: "Two more S4 streams in January" });
     expect(r.status).toBe(200);
     expect((await A.owner.post("/api/institution/licence/requests", { seats: 500 })).status).toBe(400);

@@ -39,7 +39,7 @@ const body = z.discriminatedUnion("mode", [
 
 /**
  * One registration endpoint for every portal. Better Auth creates the identity and sends the verification email;
- * Elimora adds what the chosen path needs. Codes are checked now and redeemed after the email is confirmed.
+ * Algojua adds what the chosen path needs. Codes are checked now and redeemed after the email is confirmed.
  */
 export const POST = route(async (req) => {
   await rateLimit(`register:${clientIp(req)}`, 20, 60 * 60_000);
@@ -63,8 +63,8 @@ export const POST = route(async (req) => {
     hashPassword(input.password);
     const allowed = await rateLimit(`signup-exists:${input.email}`, 3, 3600_000).then(() => true, () => false);
     if (allowed) {
-      await sendMail(input.email, "You already have an Elimora account",
-        `Someone, perhaps you, tried to create an Elimora account with this email address. You already have one.\n\nSign in: ${appUrl("/login")}\nForgot your password? ${appUrl("/forgot-password")}\n\nIf it wasn't you, you can ignore this email. Your account hasn't changed.\n`,
+      await sendMail(input.email, "You already have an Algojua account",
+        `Someone, perhaps you, tried to create an Algojua account with this email address. You already have one.\n\nSign in: ${appUrl("/login")}\nForgot your password? ${appUrl("/forgot-password")}\n\nIf it wasn't you, you can ignore this email. Your account hasn't changed.\n`,
         "notice").catch(() => {});
     }
     return Response.json({ ok: true, verifyEmail: true, email: input.email });

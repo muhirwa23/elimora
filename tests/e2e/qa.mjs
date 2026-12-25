@@ -416,7 +416,7 @@ await step("courses: create, add a draft, publish to a group, enrol", async () =
   await shot(ap, "71-portal-course-staff", 600);
 });
 
-await step("licence, reports and the Elimora team console", async () => {
+await step("licence, reports and the Algojua team console", async () => {
   await ap.goto(BASE + "/institution/reports");
   await ap.getByRole("heading", { name: "Reports" }).waitFor();
   await ap.getByText("Cell Biology").first().waitFor();
@@ -424,11 +424,11 @@ await step("licence, reports and the Elimora team console", async () => {
   await ap.goto(BASE + "/institution/licence");
   await ap.getByRole("heading", { name: /licence and places/i }).waitFor();
   await ap.getByLabel(/student places needed/i).fill("120");
-  await ap.getByLabel(/note for elimora/i).fill("Second intake in January");
+  await ap.getByLabel(/note for algojua/i).fill("Second intake in January");
   await ap.getByRole("button", { name: /send request/i }).click();
   await ap.getByText(/your request is with/i).waitFor();
   await shot(ap, "73-portal-licence", 1000);
-  // An Elimora team member (granted on the server, never over the web) answers it.
+  // An Algojua team member (granted on the server, never over the web) answers it.
   const teamEmail = `qa-team-${stamp}@example.com`;
   const team = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   team.setDefaultTimeout(10000);
@@ -458,7 +458,7 @@ await step("licence, reports and the Elimora team console", async () => {
   await shot(ap, "77-portal-licence-answered", 600);
   // A learner is turned away from the console.
   await sp.goto(BASE + "/platform");
-  await sp.getByText(/for the elimora team/i).waitFor();
+  await sp.getByText(/for the algojua team/i).waitFor();
   await team.close();
 });
 

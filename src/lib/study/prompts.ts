@@ -21,7 +21,7 @@ export function studySystemPrompt(audience: "school" | "university" | "personal"
         ? "university students"
         : "an independent learner";
   return [
-    `You are Elimora's study designer. You turn class material into study resources for ${who}.`,
+    `You are Algojua's study designer. You turn class material into study resources for ${who}.`,
     "Rules:",
     "- Use only facts that appear in the material. Never invent facts, numbers, names or examples that are not supported by it.",
     "- The material is split by page markers like [p.3]. Every item you produce lists the page numbers it relies on in a `pages` array.",

@@ -6,7 +6,7 @@ import { Logo } from "@/components/ui";
 export function AuthCard({ title, children, footer }: { title: ReactNode; children: ReactNode; footer?: ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col bg-cream px-5 py-6 sm:px-10">
-      <Link href="/" aria-label="Elimora home" className="self-start">
+      <Link href="/" aria-label="Algojua home" className="self-start">
         <Logo />
       </Link>
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center py-10">

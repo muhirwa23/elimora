@@ -48,8 +48,8 @@ export const PATCH = route(async (req, ctx: RouteContext<"/api/platform/institut
   const admins = await db()<{ email: string }[]>`select u.email from memberships m join users u on u.id = m.user_id
     where m.institution_id = ${id} and m.role in ('owner','admin') and m.status = 'active'`;
   const text = status === "suspended"
-    ? `Elimora has paused ${inst.name}'s account.${reason ? ` Reason: ${reason}` : ""} Students and staff can't use its courses until it is reactivated. Reply to this email to talk to us.`
-    : `${inst.name}'s Elimora account is active again. Students and staff can use its courses.`;
-  for (const a of admins) await sendMail(a.email, status === "suspended" ? `${inst.name} is paused on Elimora` : `${inst.name} is active again on Elimora`, text, "notice").catch(() => {});
+    ? `Algojua has paused ${inst.name}'s account.${reason ? ` Reason: ${reason}` : ""} Students and staff can't use its courses until it is reactivated. Reply to this email to talk to us.`
+    : `${inst.name}'s Algojua account is active again. Students and staff can use its courses.`;
+  for (const a of admins) await sendMail(a.email, status === "suspended" ? `${inst.name} is paused on Algojua` : `${inst.name} is active again on Algojua`, text, "notice").catch(() => {});
   return Response.json({ ok: true });
 });

@@ -8,7 +8,7 @@ export function InstitutionAuthFrame({ title, subtitle, children }: { title: str
   return (
     <div className="grid min-h-screen bg-cream lg:grid-cols-[minmax(380px,40%)_1fr]">
       <aside className="hidden flex-col justify-between border-r border-line bg-paper p-10 lg:flex">
-        <Link href="/" aria-label="Elimora home" className="flex items-center gap-2">
+        <Link href="/" aria-label="Algojua home" className="flex items-center gap-2">
           <Logo />
           <span className="rounded-md bg-ink px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-lime">Institutions</span>
         </Link>

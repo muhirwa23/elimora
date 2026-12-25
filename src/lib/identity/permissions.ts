@@ -3,7 +3,7 @@ import { defaultStatements } from "better-auth/plugins/organization/access";
 
 /**
  * One definition of institution roles and what each may do.
- * Used by Better Auth's organization plugin and by Elimora's own authorisation (src/lib/auth.ts).
+ * Used by Better Auth's organization plugin and by Algojua's own authorisation (src/lib/auth.ts).
  * Course-level rights ("assigned" teacher, contributor) are granted by course staff assignment, not here.
  */
 export const statements = {

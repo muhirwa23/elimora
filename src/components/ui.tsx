@@ -180,8 +180,8 @@ export function Logo({ className, light }: { className?: string; light?: boolean
   return (
     <span className={cn("inline-flex items-center gap-2 font-display text-[20px] font-extrabold tracking-[-0.04em]", light ? "text-paper" : "text-ink", className)}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/elimora-mark.svg" alt="" className="size-8" />
-      Elimora
+      <img src="/algojua-mark.svg" alt="" className="size-8" />
+      Algojua
     </span>
   );
 }

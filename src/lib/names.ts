@@ -1,6 +1,6 @@
 /**
  * Person and institution names appear in emails sent to other people, so they must not carry links or markup
- * (a name like "Click https://..." would put a phishing link inside an Elimora invitation).
+ * (a name like "Click https://..." would put a phishing link inside an Algojua invitation).
  */
 export function nameProblem(raw: string, min = 2, max = 80): string | null {
   const name = raw.trim();

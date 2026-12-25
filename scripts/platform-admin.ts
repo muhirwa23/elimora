@@ -1,5 +1,5 @@
 /**
- * Grants or removes Elimora platform-admin rights (licences, institution suspension). Run on the server:
+ * Grants or removes Algojua platform-admin rights (licences, institution suspension). Run on the server:
  *   npx tsx scripts/platform-admin.ts grant person@example.com
  *   npx tsx scripts/platform-admin.ts revoke person@example.com
  * There is deliberately no web route for this.

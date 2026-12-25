@@ -33,7 +33,7 @@ export default function InstitutionConsole() {
   const { institution: inst } = data;
 
   async function setStatus(status: "active" | "suspended") {
-    const reason = status === "suspended" ? prompt(`Pause ${inst.name}? Nobody there can use Elimora until you reactivate it.\n\nReason (sent to its admins):`) : "";
+    const reason = status === "suspended" ? prompt(`Pause ${inst.name}? Nobody there can use Algojua until you reactivate it.\n\nReason (sent to its admins):`) : "";
     if (reason === null) return;
     setErr(null);
     try { await api(`/api/platform/institutions/${id}`, { method: "PATCH", body: { status, reason: reason || undefined } }); mutate(); } catch (e) { setErr((e as Error).message); }
@@ -51,7 +51,7 @@ export default function InstitutionConsole() {
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-[26px] font-extrabold">{inst.name}</h1>
-          <p className="text-[14px] text-muted"><span className="capitalize">{inst.kind}</span> · on Elimora since {fmtDate(inst.createdAt)}</p>
+          <p className="text-[14px] text-muted"><span className="capitalize">{inst.kind}</span> · on Algojua since {fmtDate(inst.createdAt)}</p>
           <div className="mt-2 flex gap-2">
             <Badge tone={STATE_BADGE[data.state].tone}>{STATE_BADGE[data.state].label}</Badge>
             {inst.status === "suspended" && <Badge tone="coral">Paused</Badge>}

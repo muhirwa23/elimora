@@ -9,7 +9,7 @@ import { Button, cn, ErrorNote, Input, Label, Logo } from "@/components/ui";
 type Mode = "self" | "code" | "sponsored";
 
 const MODES: { value: Mode; title: string; text: string; icon: ReactNode }[] = [
-  { value: "self", title: "On my own", text: "Study from your own books and notes. Free while Elimora is in its first release.", icon: <UserRound className="size-5" /> },
+  { value: "self", title: "On my own", text: "Study from your own books and notes. Free while Algojua is in its first release.", icon: <UserRound className="size-5" /> },
   { value: "code", title: "With my school or university", text: "Use the enrollment code your institution gave you.", icon: <KeyRound className="size-5" /> },
   { value: "sponsored", title: "In a sponsored programme", text: "Your place is paid for by a sponsor. Use the code they sent you.", icon: <HandHeart className="size-5" /> },
 ];
@@ -19,7 +19,7 @@ interface CodeInfo { institutionName: string; institutionKind: string; purpose: 
 function BrandPanel() {
   return (
     <aside className="relative hidden overflow-hidden bg-ink p-10 text-paper lg:flex lg:flex-col lg:justify-between">
-      <Link href="/" aria-label="Elimora home">
+      <Link href="/" aria-label="Algojua home">
         <Logo light />
       </Link>
       <div className="max-w-md">
@@ -216,7 +216,7 @@ export default function SignupPage() {
     <div className="grid min-h-screen bg-paper lg:grid-cols-[1fr_minmax(420px,44%)]">
       <main className="flex flex-col px-5 py-6 sm:px-10">
         <div className="lg:hidden">
-          <Link href="/" aria-label="Elimora home">
+          <Link href="/" aria-label="Algojua home">
             <Logo />
           </Link>
         </div>
@@ -232,7 +232,7 @@ export default function SignupPage() {
             <SignupForm />
           </Suspense>
           <p className="mt-6 rounded-2xl border border-line bg-cream/60 px-4 py-3 text-[13px] text-ink-3">
-            Setting up Elimora for a school, university or programme?{" "}
+            Setting up Algojua for a school, university or programme?{" "}
             <Link href="/institution/signup" className="font-semibold text-moss underline-offset-4 hover:underline">Create an institution account</Link>
           </p>
         </div>

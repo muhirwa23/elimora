@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Helpers for API integration tests against a running Elimora server (BASE_URL) and its database (DATABASE_URL).
+// Helpers for API integration tests against a running Algojua server (BASE_URL) and its database (DATABASE_URL).
 import postgres from "postgres";
 
 export const BASE = process.env.ELIMORA_TEST_URL || "http://localhost:3100";

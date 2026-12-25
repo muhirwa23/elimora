@@ -52,7 +52,7 @@ const people = {
   admin: { name: "Claude Admin", email: `uat-admin-${S}@example.com` },
   teacher: { name: "Diane Teacher", email: `uat-teacher-${S}@example.com` },
   adminB: { name: "Eric OtherAdmin", email: `uat-adminb-${S}@example.com` },
-  team: { name: "Elimora Team", email: `uat-team-${S}@example.com` },
+  team: { name: "Algojua Team", email: `uat-team-${S}@example.com` },
 };
 const instA = `UAT University ${S}`;
 const instB = `Other College ${S}`;
@@ -257,7 +257,7 @@ await flow(9, "The institution manages licences and enrolment capacity", async (
   await Y.p.getByRole("dialog").getByRole("button", { name: /^join$/i }).click();
   await Y.p.getByText(/used|no longer|limit/i).first().waitFor();
   await shot(Y.p, "09-code-limit-reached");
-  // The admin asks for more places; the Elimora team (granted on the server) answers with a licence.
+  // The admin asks for more places; the Algojua team (granted on the server) answers with a licence.
   await A.p.goto(`${BASE}/institution/licence`);
   await A.p.getByLabel(/student places needed/i).fill("300");
   await A.p.getByRole("button", { name: /send request/i }).click();
