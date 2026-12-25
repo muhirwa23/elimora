@@ -7,7 +7,6 @@ import {
   Info,
   Maximize2,
   Minimize2,
-  ListOrdered,
   MessageCircleQuestion,
   Mic,
   MicOff,
@@ -15,7 +14,6 @@ import {
   Play,
   RotateCcw,
   SendHorizontal,
-  SkipBack,
   SkipForward,
   SlidersHorizontal,
   UserRound,
@@ -32,7 +30,7 @@ import { Button, cn, ErrorNote, Pages } from "@/components/ui";
 import { Avatar } from "../Avatar";
 import type { StudyViewProps } from "../types";
 import { BOARD_CSS, BoardItem, SectionTitle, type MarkSpec, type Timing } from "./Elements";
-import { LessonEngine, resolveMarkTarget, sectionStarts, splitWords, startsSection, wordAt, type Beat, type LessonState, type Narrator, type WhiteboardContent } from "./lesson";
+import { LessonEngine, resolveMarkTarget, splitWords, startsSection, wordAt, type Beat, type LessonState, type Narrator, type WhiteboardContent } from "./lesson";
 
 type Content = z.infer<typeof whiteboardSchema>;
 
@@ -880,43 +878,11 @@ function AskBar({
 /* Controls                                                            */
 /* ------------------------------------------------------------------ */
 
-function IconBtn({
-  label,
-  onClick,
-  children,
-  active,
-  disabled,
-  className,
-  big,
-}: {
-  label: string;
-  onClick: () => void;
-  children: ReactNode;
-  active?: boolean;
-  disabled?: boolean;
-  className?: string;
-  big?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      disabled={disabled}
-      aria-pressed={active}
-      className={cn(
-        "grid shrink-0 place-items-center rounded-xl transition active:scale-95 disabled:pointer-events-none disabled:opacity-40",
-        big ? "size-11 bg-ink text-lime hover:bg-ink-3" : "size-9 text-ink hover:bg-sage",
-        active && !big && "bg-sage",
-        className,
-      )}
-    >
-      {children}
-    </button>
-  );
-}
-
+/**
+ * Tutor controls instead of a video player bar: one clear button to stop or continue the tutor, raise your hand,
+ * and a "More" menu with the lesson parts, "say that again", "skip this step", talking speed, sound and captions.
+ * Keyboard: Space stops or continues, the left arrow says the step again, the right arrow skips it.
+ */
 function Controls({
   st,
   titles,
@@ -954,95 +920,96 @@ function Controls({
 }) {
   const asking = st.status === "asking";
   const waiting = st.status === "waiting";
-  const starts = sectionStarts(st.beats, titles.length);
+  const done = st.status === "done";
+  const section = st.beats[st.idx]?.section ?? 0;
   const at = SPEEDS.indexOf(st.rate as (typeof SPEEDS)[number]);
-  const nextRate = SPEEDS[(at + 1) % SPEEDS.length];
-  const rateLabel = `${st.rate}x`;
+  const speedName = (r: number) => (r < 1 ? "Slower" : r === 1 ? "Normal" : r <= 1.25 ? "A bit faster" : "Faster");
 
-  const toggles = (
-    <>
-      {canSpeak && (
-        <IconBtn label={st.sound ? "Turn sound off" : "Turn sound on"} onClick={() => engine.setSound(!st.sound)} active={!st.sound}>
-          {st.sound ? <Volume2 className="size-[18px]" /> : <VolumeX className="size-[18px]" />}
-        </IconBtn>
-      )}
-      <IconBtn label={captions ? "Hide captions" : "Show captions"} onClick={() => setCaptions(!captions)} active={!captions}>
-        {captions ? <Captions className="size-[18px]" /> : <CaptionsOff className="size-[18px]" />}
-      </IconBtn>
-      <IconBtn label={showAvatar ? "Hide the tutor" : "Show the tutor"} onClick={() => setShowAvatar(!showAvatar)} active={!showAvatar}>
-        {showAvatar ? <UserRound className="size-[18px]" /> : <UserRoundX className="size-[18px]" />}
-      </IconBtn>
-      <IconBtn label="Start again" onClick={() => engine.restart()}>
-        <RotateCcw className="size-[18px]" />
-      </IconBtn>
-    </>
+  // The one main action, worded the way you'd say it to a tutor.
+  const main = asking
+    ? { label: "Thinking…", short: "Thinking…", icon: null as ReactNode, disabled: true }
+    : waiting
+      ? { label: st.waiting?.kind === "check" ? "Answer on the board" : "Choose on the board", short: "Your turn", icon: null as ReactNode, disabled: true }
+      : done
+        ? { label: "Watch again", short: "Watch again", icon: <RotateCcw className="size-4" />, disabled: false }
+        : playing
+          ? { label: "Pause the tutor", short: "Pause", icon: <Pause className="size-4 fill-current" />, disabled: false }
+          : { label: "Continue", short: "Continue", icon: <Play className="size-4 fill-current" />, disabled: false };
+
+  const menuItem = (label: string, onClick: () => void, icon: ReactNode, opts: { disabled?: boolean; pressed?: boolean } = {}) => (
+    <button
+      type="button"
+      onClick={() => {
+        onClick();
+      }}
+      disabled={opts.disabled}
+      aria-pressed={opts.pressed}
+      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[14px] text-ink transition hover:bg-sage disabled:pointer-events-none disabled:opacity-40"
+    >
+      <span className="grid size-5 shrink-0 place-items-center text-ink-3">{icon}</span>
+      {label}
+    </button>
   );
 
   return (
-    <div className="relative rounded-xl border border-line bg-paper px-1.5 pb-1.5 pt-2 sm:px-2">
-      <Progress st={st} titles={titles} starts={starts} onSection={(s) => engine.jumpSection(s)} disabled={asking} />
-      <div className="mt-1.5 flex items-center justify-between gap-1">
-        <div className="flex items-center gap-0.5">
-          {!sideAsk && (
-            <IconBtn label="Lesson parts" onClick={() => setPanel(panel === "outline" ? null : "outline")} active={panel === "outline"}>
-              <ListOrdered className="size-[18px]" />
-            </IconBtn>
-          )}
-          {!sideAsk && <button
-            type="button"
-            onClick={() => (askOpen && !sideAsk ? setAskOpen(false) : onRaiseHand())}
-            aria-pressed={askOpen && !sideAsk}
-            aria-label="Raise your hand to ask a question"
-            className={cn("inline-flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-[13px] font-semibold transition", askOpen && !sideAsk ? "bg-lime text-ink" : "bg-sage/70 text-ink hover:bg-sage")}
-          >
-            <Hand className="size-[18px]" />
-            <span className="hidden min-[400px]:inline">Raise hand</span>
-          </button>}
-        </div>
-
-        <div className="flex items-center gap-1">
-          <IconBtn label="Previous step" onClick={() => engine.prev()} disabled={asking || (st.idx === 0 && st.charIndex < 12)}>
-            <SkipBack className="size-[18px] fill-current" />
-          </IconBtn>
-          <IconBtn label={waiting ? "Waiting for your answer" : playing ? "Pause" : st.status === "done" ? "Play again" : "Play"} onClick={onToggle} disabled={asking || waiting} big>
-            {playing ? <Pause className="size-5 fill-current" /> : <Play className="size-5 translate-x-[1px] fill-current" />}
-          </IconBtn>
-          <IconBtn label="Next step" onClick={() => engine.next()} disabled={asking || st.status === "done"}>
-            <SkipForward className="size-[18px] fill-current" />
-          </IconBtn>
-        </div>
-
-        <div className="flex items-center gap-0.5">
+    <div className="relative rounded-2xl border border-line bg-paper p-1.5">
+      <div className="flex items-center gap-1.5">
+        {!sideAsk && (
           <button
             type="button"
-            onClick={() => engine.setRate(nextRate)}
-            aria-label={`Speed ${rateLabel}. Change to ${nextRate}x`}
-            title="Speed"
-            className="h-9 min-w-[3rem] rounded-xl px-2 text-[13px] font-bold tabular-nums text-ink hover:bg-sage"
+            onClick={() => (askOpen ? setAskOpen(false) : onRaiseHand())}
+            aria-pressed={askOpen}
+            aria-label="Raise your hand to ask a question"
+            className={cn("inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-[14px] font-semibold transition", askOpen ? "bg-lime text-ink" : "bg-sage/70 text-ink hover:bg-sage")}
           >
-            {rateLabel}
+            <Hand className="size-[18px]" />
+            <span className="hidden min-[380px]:inline">Raise hand</span>
           </button>
-          <div className={cn("hidden items-center gap-0.5", !sideAsk && "sm:flex")}>{toggles}</div>
-          <IconBtn label="More settings" onClick={() => setPanel(panel === "more" ? null : "more")} active={panel === "more"} className={sideAsk ? "" : "sm:hidden"}>
-            <SlidersHorizontal className="size-[18px]" />
-          </IconBtn>
-        </div>
+        )}
+        <button
+          type="button"
+          onClick={onToggle}
+          disabled={main.disabled}
+          aria-label={main.label}
+          className={cn(
+            "inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 text-[14px] font-semibold transition active:scale-[0.99]",
+            main.disabled ? "bg-cream text-muted" : playing ? "bg-sage/70 text-ink hover:bg-sage" : "bg-ink text-paper hover:bg-ink-3",
+          )}
+        >
+          {main.icon}
+          <span className="sm:hidden" aria-hidden>{main.short}</span>
+          <span className="hidden sm:inline" aria-hidden>{main.label}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setPanel(panel === "more" ? null : "more")}
+          aria-expanded={panel === "more"}
+          aria-label="More: lesson parts, say that again, speed and sound"
+          className={cn("inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-[13px] font-semibold text-ink-3 transition hover:bg-sage", panel === "more" && "bg-sage")}
+        >
+          <span className="tabular-nums">{done ? "Done" : `Part ${section + 1}/${titles.length}`}</span>
+          <SlidersHorizontal className="size-4" />
+        </button>
       </div>
 
-      {panel && (
+      {panel === "more" && (
         <>
           <button type="button" aria-label="Close" tabIndex={-1} className="fixed inset-0 z-20 cursor-default" onClick={() => setPanel(null)} />
-          <div
-            role="dialog"
-            aria-label={panel === "outline" ? "Lesson parts" : "Settings"}
-            className="absolute bottom-[calc(100%+6px)] z-30 w-[min(22rem,calc(100%-8px))] animate-rise rounded-2xl border border-line bg-paper p-2 shadow-[var(--shadow-lift)]"
-            style={panel === "outline" ? { left: 4 } : { right: 4 }}
-          >
-            {panel === "outline" ? (
-              <OutlineList st={st} titles={titles} engine={engine} onPick={() => setPanel(null)} />
-            ) : (
-              <div className="flex items-center justify-around">{toggles}</div>
+          <div role="dialog" aria-label="More lesson options" className="absolute bottom-[calc(100%+6px)] right-1 z-30 max-h-[70svh] w-[min(21rem,calc(100%-8px))] animate-rise overflow-y-auto rounded-2xl border border-line bg-paper p-2 shadow-[var(--shadow-lift)] scroll-thin">
+            {!sideAsk && (
+              <>
+                <p className="px-2.5 pb-1 pt-1 text-[12px] font-bold uppercase tracking-wide text-moss">Lesson parts</p>
+                <OutlineList st={st} titles={titles} engine={engine} onPick={() => setPanel(null)} />
+                <div className="my-1.5 h-px bg-line" />
+              </>
             )}
+            {menuItem("Say that again", () => { engine.prev(); setPanel(null); }, <RotateCcw className="size-4" />, { disabled: asking || (st.idx === 0 && st.charIndex < 12) })}
+            {menuItem("Skip this step", () => { engine.next(); setPanel(null); }, <SkipForward className="size-4" />, { disabled: asking || done })}
+            {menuItem(`Talking speed: ${speedName(st.rate)}`, () => engine.setRate(SPEEDS[(at + 1) % SPEEDS.length]), <Volume2 className="size-4" />)}
+            {canSpeak && menuItem(st.sound ? "Turn the voice off" : "Turn the voice on", () => engine.setSound(!st.sound), st.sound ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />, { pressed: !st.sound })}
+            {menuItem(captions ? "Hide what the tutor says" : "Show what the tutor says", () => setCaptions(!captions), captions ? <CaptionsOff className="size-4" /> : <Captions className="size-4" />, { pressed: !captions })}
+            {menuItem(showAvatar ? "Hide the tutor" : "Show the tutor", () => setShowAvatar(!showAvatar), showAvatar ? <UserRoundX className="size-4" /> : <UserRound className="size-4" />, { pressed: !showAvatar })}
+            {menuItem("Start the lesson again", () => { engine.restart(); setPanel(null); }, <RotateCcw className="size-4" />)}
           </div>
         </>
       )}
@@ -1082,34 +1049,3 @@ function OutlineList({ st, titles, engine, onPick }: { st: LessonState; titles: 
   );
 }
 
-function Progress({ st, titles, starts, onSection, disabled }: { st: LessonState; titles: string[]; starts: number[]; onSection: (s: number) => void; disabled: boolean }) {
-  const total = st.beats.length;
-  const sayLen = st.beats[st.idx]?.say.length || 1;
-  const pos = st.status === "done" ? total : st.idx + Math.min(1, st.charIndex / sayLen);
-  return (
-    <div className="flex gap-[3px] px-1" role="group" aria-label={`Lesson progress: ${Math.round((pos / Math.max(1, total)) * 100)}%`}>
-      {titles.map((t, s) => {
-        const from = starts[s];
-        const to = s + 1 < starts.length ? starts[s + 1] : total;
-        const count = Math.max(1, to - from);
-        const fill = Math.max(0, Math.min(1, (pos - from) / count));
-        return (
-          <button
-            key={s}
-            type="button"
-            disabled={disabled}
-            onClick={() => onSection(s)}
-            title={`Part ${s + 1}: ${t}`}
-            aria-label={`Go to part ${s + 1}: ${t}`}
-            className="group relative h-4 min-w-2 py-[5px]"
-            style={{ flexGrow: count, flexBasis: 0 }}
-          >
-            <span className="block h-1.5 overflow-hidden rounded-full bg-sage-2 transition group-hover:bg-sage-2/80">
-              <span className="block h-full rounded-full bg-moss transition-[width] duration-300 ease-out" style={{ width: `${fill * 100}%` }} />
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}

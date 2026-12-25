@@ -90,8 +90,13 @@ const shot = (page, n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
   });
   check("the lesson opens full screen", full.fixed && full.w >= 1400 && full.h >= 880, JSON.stringify(full));
   check("the tutor panel sits beside the board", await page.getByText("Your tutor").isVisible());
-  await page.getByRole("button", { name: /speed/i }).click(); // 1.25x
-  await page.getByRole("button", { name: /speed/i }).click(); // 1.5x
+  check("no video-style playback bar", (await page.getByRole("button", { name: /previous step|next step/i }).count()) === 0 && (await page.locator('[aria-label^="Lesson progress"]').count()) === 0);
+  check("one clear button stops the tutor", await page.getByRole("button", { name: "Pause the tutor" }).isVisible());
+  await page.getByRole("button", { name: /^more/i }).click();
+  await page.getByRole("button", { name: /talking speed/i }).click(); // a bit faster
+  await page.getByRole("button", { name: /talking speed/i }).click(); // faster
+  check("talking speed is in the More menu", /Faster/.test(await page.getByRole("button", { name: /talking speed/i }).innerText()));
+  await page.keyboard.press("Escape");
   await shot(page, "01-fullscreen-start");
 
   // Raising a hand stops the tutor at once; pressing play carries on.
@@ -101,7 +106,7 @@ const shot = (page, n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
   const paused = await page.locator('[aria-live="polite"]').first().innerText();
   check("raising a hand stops the tutor", /Paused|listening/i.test(paused), paused);
   check("and opens the question box", await page.getByLabel("Ask the tutor a question").evaluate((el) => el === document.activeElement));
-  await page.getByRole("button", { name: /^play$/i }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
 
   // The 3D model appears and draws something.
   const modelShown = await until(async () => (await page.locator("figure.wb-model canvas").count()) > 0, 90000);
