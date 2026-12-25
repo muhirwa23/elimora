@@ -4,7 +4,9 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: { default: "Algojua", template: "%s · Algojua" },
   description: "Algojua turns your class notes into a tutor that cites the page, lessons on a whiteboard, flashcards, quizzes and exams.",
-  icons: { icon: "/algojua-mark.svg" },
+  applicationName: "Algojua",
+  metadataBase: new URL(process.env.BETTER_AUTH_URL || process.env.APP_URL || "http://localhost:3000"),
+  openGraph: { siteName: "Algojua", type: "website" },
 };
 
 export const viewport: Viewport = { themeColor: "#102b2b", width: "device-width", initialScale: 1 };

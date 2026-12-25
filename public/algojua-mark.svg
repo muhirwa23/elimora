@@ -1,6 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
-  <rect x="2" y="2" width="44" height="44" rx="14" fill="#173d38"/>
-  <path d="M10 34h7c4 0 3-7 7-7h3c4 0 3-8 7-8h2c4 0 3-7 7-9" stroke="#d5f07b" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="10" cy="34" r="2.8" fill="#fffefa"/>
-  <circle cx="43" cy="10" r="3.5" fill="#e7a76d"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><title>Algojua</title><rect width="64" height="64" rx="18" fill="#102b2b"/><g transform="translate(2.5 0.5)"><circle cx="25.5" cy="31" r="9.5" stroke="#d5f07b" stroke-width="6"/><path d="M38 23v19.5c0 5.5-3.6 9-9 9h-2.5" stroke="#d5f07b" stroke-width="6" stroke-linecap="round"/><circle cx="38" cy="12.5" r="5" fill="#f2a65a"/></g></svg>

@@ -76,6 +76,12 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [x] Security and permission review; critical/high fixed — `docs/SECURITY-REVIEW.md`: dependency advisories 8 → 0, DNS-rebinding guard on link import, no account enumeration at sign-up, cross-site request block, protective headers; residual risks listed
 - [x] Release report — `docs/RELEASE-REPORT.md`
 
+## After release — brand and landing (Dec 25)
+- [x] Renamed the app to Algojua; SMTP credentials never logged; separate SMTP settings accepted
+- [x] New mark, wordmark, favicon, Apple and Android icons, web manifest — `docs/BRAND.md`
+- [x] Landing page rebuilt with CSS motion and reduced-motion support; claims checked against the code (removed "data stays in Rwanda" and "you approve study sets"); 317 KB on first load, largest paint about 1.8 s on throttled slow 4G with a 4× slower CPU, no layout shift
+- [x] Regression after the change: tsc, eslint (src, tests), unit 83/83, API 62/62, smoke and AI smoke, walk-through 85 screens with no problems, UAT 11/11, production build
+
 ## Blocked / open
 - Real AI model never tested (needs Muhirwa's key) — not blocking.
 - Outgoing email needs an SMTP account at deploy time — development uses the outbox.

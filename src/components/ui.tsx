@@ -176,12 +176,42 @@ export function Pages({ pages, onJump }: { pages?: number[]; onJump?: (p: number
   );
 }
 
+/**
+ * The Algojua mark: an "a" whose stem becomes a "j", dotted with the sun (jua is Swahili for both "sun" and "to know").
+ * `tile` draws it on its rounded square; on dark surfaces the square is lifted a step so it stays visible.
+ */
+export function LogoMark({ className, light, tile = true }: { className?: string; light?: boolean; tile?: boolean }) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" aria-hidden className={cn("shrink-0", className)}>
+      {tile && <rect width="64" height="64" rx="18" fill={light ? "#24504a" : "#102b2b"} />}
+      <g transform="translate(2.5 0.5)">
+        <circle cx="25.5" cy="31" r="9.5" stroke="#d5f07b" strokeWidth="6" />
+        <path d="M38 23v19.5c0 5.5-3.6 9-9 9h-2.5" stroke="#d5f07b" strokeWidth="6" strokeLinecap="round" />
+        <circle cx="38" cy="12.5" r="5" fill="#f2a65a" />
+      </g>
+    </svg>
+  );
+}
+
+/** The wordmark: "algojua" in Manrope with a drawn j whose dot is the sun. Sized by font size. */
+export function Wordmark({ className }: { className?: string }) {
+  return (
+    <span className={cn("inline-flex items-baseline font-display font-extrabold leading-none tracking-[-0.045em]", className)} aria-label="Algojua" role="img">
+      <span aria-hidden>algo</span>
+      <svg aria-hidden viewBox="0 0 27 102" className="mx-[0.005em] h-[1.02em] w-[0.27em] translate-y-[0.205em] overflow-visible">
+        <circle cx="15.5" cy="12" r="8" fill="#f2a65a" />
+        <path d="M15.5 36v44c0 9-5 13-12.5 13" stroke="currentColor" strokeWidth="15" fill="none" />
+      </svg>
+      <span aria-hidden>ua</span>
+    </span>
+  );
+}
+
 export function Logo({ className, light }: { className?: string; light?: boolean }) {
   return (
-    <span className={cn("inline-flex items-center gap-2 font-display text-[20px] font-extrabold tracking-[-0.04em]", light ? "text-paper" : "text-ink", className)}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/algojua-mark.svg" alt="" className="size-8" />
-      Algojua
+    <span className={cn("inline-flex items-center gap-[0.42em] text-[20px]", light ? "text-paper" : "text-ink", className)}>
+      <LogoMark light={light} className="size-[1.55em]" />
+      <Wordmark />
     </span>
   );
 }
