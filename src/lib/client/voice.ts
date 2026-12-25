@@ -7,7 +7,7 @@
  * Each step's audio then comes from a signed, cacheable address: a lesson heard again, or by a whole class, costs
  * nothing more.
  */
-import { planTimedWords, speak, splitForSpeech } from "./speech";
+import { deviceVoiceStatus, onDeviceVoiceStatus, planTimedWords, speak, splitForSpeech, unlockSpeech, type DeviceVoiceStatus } from "./speech";
 
 export interface VoiceOptions {
   rate: number;
@@ -33,6 +33,59 @@ const WAIT_FOR_AUDIO_MS = 6000;
 /** Until then the provider asked us to wait: the device voice speaks. */
 let restUntil = 0;
 let player: HTMLAudioElement | null = null;
+let serverProvider = "";
+
+/**
+ * Which voice the tutor is using: the server's (Gemini or ElevenLabs), the device's own, or none (then the lesson
+ * runs on captions). `why` says why the server voice isn't used, when it isn't.
+ */
+export interface VoiceStatus {
+  path: "unknown" | "server" | "device" | "none";
+  provider?: string;
+  deviceVoice?: string;
+  why?: "no-server-voice" | "resting" | "not-ready" | "blocked" | "muted";
+}
+let status: VoiceStatus = { path: "unknown" };
+const statusListeners = new Set<(s: VoiceStatus) => void>();
+let lastLogged = "";
+
+export function voiceStatus(): VoiceStatus {
+  return status;
+}
+
+export function onVoiceStatus(f: (s: VoiceStatus) => void): () => void {
+  statusListeners.add(f);
+  return () => statusListeners.delete(f);
+}
+
+/** Tells the server which voice path was taken (no text, no keys), once per change, for the logs. */
+function logPath(s: VoiceStatus) {
+  const line = `${s.path}|${s.provider ?? ""}|${s.why ?? ""}|${s.deviceVoice ?? ""}`;
+  if (line === lastLogged || s.path === "unknown" || typeof fetch === "undefined") return;
+  lastLogged = line;
+  void fetch("/api/tts/log", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    credentials: "same-origin",
+    keepalive: true,
+    body: JSON.stringify({ path: s.path, provider: s.provider, why: s.why, deviceVoice: s.deviceVoice }),
+  }).catch(() => undefined);
+}
+
+function setStatus(s: VoiceStatus) {
+  if (JSON.stringify(s) === JSON.stringify(status)) return;
+  status = s;
+  statusListeners.forEach((f) => f(s));
+  logPath(s);
+}
+
+/** While the device voice is the one in use, its own report (speaking, or unavailable) decides the status. */
+let deviceWhy: VoiceStatus["why"];
+function fromDevice(d: DeviceVoiceStatus) {
+  if (d.state === "speaking") setStatus({ path: "device", deviceVoice: d.voice, why: deviceWhy });
+  else if (d.state === "unavailable") setStatus({ path: "none", why: deviceWhy });
+}
+onDeviceVoiceStatus((d) => status.path !== "server" && deviceWhy !== undefined && fromDevice(d));
 
 /** For tests: forget what was learned about the server voice. */
 export function resetVoiceForTests() {
@@ -41,6 +94,8 @@ export function resetVoiceForTests() {
   audioCache.clear();
   restUntil = 0;
   player = null;
+  status = { path: "unknown" };
+  lastLogged = "";
 }
 
 export function voiceMode(): Mode {
@@ -81,7 +136,8 @@ const clean = (t: string) => t.replace(/\s+/g, " ").trim();
 /** Asks the server to get these steps' audio ready (one request for all of them). */
 function prepare(texts: string[]) {
   const list = [...new Set(texts.map(clean).filter((t) => t && !prepared.has(t)))];
-  if (!list.length || mode === "device" || voiceResting()) return;
+  // Asked during a rest too: the server answers from audio it already has, without asking the provider.
+  if (!list.length || mode === "device") return;
   const answer = fetch("/api/tts/prepare", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -94,7 +150,7 @@ function prepare(texts: string[]) {
         if (res.status === 429) restUntil = Date.now() + 60_000;
         return null;
       }
-      return (await res.json()) as { enabled?: boolean; urls?: (string | null)[]; ready?: boolean[]; pauseMs?: number };
+      return (await res.json()) as { enabled?: boolean; provider?: string; urls?: (string | null)[]; ready?: boolean[]; pauseMs?: number };
     })
     .catch(() => null);
   list.forEach((t, i) => {
@@ -106,6 +162,7 @@ function prepare(texts: string[]) {
           return false;
         }
         mode = "server";
+        serverProvider = data.provider ?? serverProvider;
         if (data.pauseMs) restUntil = Math.max(restUntil, Date.now() + data.pauseMs);
         entry.path = data.urls?.[i] ?? null;
         return !!(entry.path && data.ready?.[i]);
@@ -124,7 +181,7 @@ function prepare(texts: string[]) {
  * few has no audio yet, the next few without audio are prepared together, so requests stay few and early.
  */
 export function prepareVoiceAhead(upcoming: string[]) {
-  if (mode === "device" || voiceResting()) return;
+  if (mode === "device") return;
   const steps = upcoming.map(clean).filter(Boolean);
   if (!steps.slice(0, GROUP).some((t) => !prepared.has(t))) return;
   prepare(steps.filter((t) => !prepared.has(t)).slice(0, GROUP));
@@ -176,13 +233,20 @@ const withTimeout = <T,>(p: Promise<T>, ms: number, timers: ReturnType<typeof se
  */
 export function speakWithVoice(text: string, o: VoiceOptions): { cancel(): void } {
   const { text: said, shift } = startPoint(text, o);
-  const device = (t: string, sh: number) =>
-    speak(t, { rate: o.rate, muted: o.muted, voice: "a", onBoundary: (c) => o.onBoundary(sh + c), onStart: o.onStart, onEnd: o.onEnd });
+  const device = (t: string, sh: number, why: VoiceStatus["why"]) => {
+    deviceWhy = why;
+    if (o.muted) setStatus({ path: "none", why: "muted" });
+    else {
+      const d = deviceVoiceStatus();
+      if (d.state !== "unknown") fromDevice(d);
+    }
+    return speak(t, { rate: o.rate, muted: o.muted, voice: "a", onBoundary: (c) => o.onBoundary(sh + c), onStart: o.onStart, onEnd: o.onEnd });
+  };
   const p = getPlayer();
   // The audio is for the whole step; a resumed step plays it from the sentence it stopped in.
   const whole = clean(o.full ?? text);
   const offset = o.full != null ? o.full.length - said.length : 0; // where `said` starts in the whole step
-  if (o.muted || mode === "device" || voiceResting() || !p || !whole) return device(said, shift);
+  if (o.muted || mode === "device" || !p || !whole) return device(said, shift, o.muted ? "muted" : "no-server-voice");
 
   let cancelled = false;
   let fallback: { cancel(): void } | null = null;
@@ -194,11 +258,12 @@ export function speakWithVoice(text: string, o: VoiceOptions): { cancel(): void 
     detach?.();
     detach = null;
   };
+  let why: VoiceStatus["why"] = "not-ready";
   const toDevice = () => {
     if (cancelled) return;
     clear();
     if (!said.trim()) return o.onEnd();
-    fallback = device(said, shift);
+    fallback = device(said, shift, voiceResting() ? "resting" : mode === "device" ? "no-server-voice" : why);
   };
 
   const run = async () => {
@@ -206,8 +271,10 @@ export function speakWithVoice(text: string, o: VoiceOptions): { cancel(): void 
     const entry = prepared.get(whole);
     let src: string;
     try {
-      if (!entry || !(await withTimeout(entry.ready, WAIT_FOR_AUDIO_MS, timers)) || !entry.path) return toDevice();
-      src = await withTimeout(fetchAudio(entry.path), WAIT_FOR_AUDIO_MS, timers);
+      // While the provider asks us to wait, only audio that is already made is used; the rest goes to the device voice.
+      const wait = voiceResting() ? 1500 : WAIT_FOR_AUDIO_MS;
+      if (!entry || !(await withTimeout(entry.ready, wait, timers)) || !entry.path) return toDevice();
+      src = await withTimeout(fetchAudio(entry.path), wait, timers);
     } catch {
       return toDevice();
     }
@@ -241,9 +308,11 @@ export function speakWithVoice(text: string, o: VoiceOptions): { cancel(): void 
       }
       await p.play();
     } catch {
+      why = "blocked";
       return toDevice(); // autoplay blocked or the format isn't supported: the device voice takes over
     }
     if (cancelled) return;
+    setStatus({ path: "server", provider: serverProvider || "server" });
     o.onStart();
     // Captions: the words' estimated times, stretched to the real length of the audio.
     const scale = plan.total > 0 ? durationMs() / plan.total : 1;
@@ -269,4 +338,26 @@ export function speakWithVoice(text: string, o: VoiceOptions): { cancel(): void 
       }
     },
   };
+}
+
+/**
+ * "Test the voice": says one sentence the way the lesson would, and reports which voice spoke (or that none could).
+ * Call it from a tap, so the browser allows sound.
+ */
+export function testVoice(rate = 1): Promise<VoiceStatus> {
+  unlockSpeech();
+  unlockVoice();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      off();
+      clearTimeout(t);
+      resolve(voiceStatus());
+    };
+    const off = onVoiceStatus((s) => (s.path === "server" || s.path === "none" || s.path === "device") && finish());
+    const t = setTimeout(finish, 9000);
+    speakWithVoice("Hello! This is your Algojua tutor. Can you hear me?", { rate, muted: false, onBoundary: () => undefined, onStart: () => setTimeout(finish, 0), onEnd: finish });
+  });
 }

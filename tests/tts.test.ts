@@ -1,4 +1,8 @@
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
+import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -9,6 +13,7 @@ import {
   audioFromInteraction,
   cleanSpeechText,
   encodeMp3,
+  mp3SampleRate,
   pcmFromBytes,
   pcmToWav,
   rateLimitInfo,
@@ -22,11 +27,15 @@ import { groupSteps } from "@/lib/ai/tts-store";
 
 const KEY = "AIzaTTStestKey_0123456789abcdefghijklm";
 
+function ffmpegAvailable(): boolean {
+  return spawnSync("ffmpeg", ["-version"]).status === 0;
+}
+
 describe("choosing the voice", () => {
   it("uses Gemini with the existing key, a clear voice and the light TTS model by default", () => {
     const p = ttsProvider({ GEMINI_API_KEY: KEY })!;
     expect(p.id).toBe("gemini");
-    expect(p.voiceKey).toBe(`gemini:${GEMINI_TTS_DEFAULT_MODEL}:${GEMINI_TTS_DEFAULT_VOICE}:mp3-1`);
+    expect(p.voiceKey).toBe(`gemini:${GEMINI_TTS_DEFAULT_MODEL}:${GEMINI_TTS_DEFAULT_VOICE}:mp3-2`);
   });
 
   it("is off without a key, or when set to the device voice", () => {
@@ -35,7 +44,7 @@ describe("choosing the voice", () => {
   });
 
   it("reads the model and voice settings, and ignores a voice name it doesn't know", () => {
-    expect(ttsProvider({ GEMINI_API_KEY: KEY, GEMINI_TTS_MODEL: "gemini-3.8-flash-tts", GEMINI_TTS_VOICE: "charon" })!.voiceKey).toBe("gemini:gemini-3.8-flash-tts:Charon:mp3-1");
+    expect(ttsProvider({ GEMINI_API_KEY: KEY, GEMINI_TTS_MODEL: "gemini-3.8-flash-tts", GEMINI_TTS_VOICE: "charon" })!.voiceKey).toBe("gemini:gemini-3.8-flash-tts:Charon:mp3-2");
     expect(ttsProvider({ GEMINI_API_KEY: KEY, GEMINI_TTS_VOICE: "Robot<script>" })!.voiceKey).toContain(`:${GEMINI_TTS_DEFAULT_VOICE}:`);
   });
 
@@ -90,6 +99,25 @@ function fakeSpeech(stepWords: number[], sampleRate = 24000) {
   return { pcm: { samples: Int16Array.from(parts), sampleRate }, ends };
 }
 
+// Decodes the MP3 again (with ffmpeg, where installed) and checks it sounds like what went in: same length, same
+// loudness. Checking the file format alone missed audio that was almost silent.
+describe.skipIf(!ffmpegAvailable())("the MP3 really sounds", () => {
+  it("keeps the length and the loudness of the speech", () => {
+    const rate = 24000;
+    const samples = new Int16Array(rate * 2);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 16000);
+    const file = path.join(os.tmpdir(), `tts-${process.pid}.mp3`);
+    fs.writeFileSync(file, encodeMp3({ samples, sampleRate: rate }));
+    const info = spawnSync("ffmpeg", ["-hide_banner", "-i", file, "-af", "volumedetect", "-f", "null", "-"], { encoding: "utf8" }).stderr;
+    fs.unlinkSync(file);
+    const mean = Number(/mean_volume: (-?[\d.]+) dB/.exec(info)?.[1]);
+    const dur = /Duration: 00:00:(\d+\.\d+)/.exec(info)?.[1];
+    expect(mean).toBeGreaterThan(-13); // a sine at half scale is about -9 dB; the broken file was -44 dB
+    expect(Number(dur)).toBeGreaterThan(1.9);
+    expect(Number(dur)).toBeLessThan(2.2);
+  });
+});
+
 describe("cutting one request into board steps", () => {
   it("cuts at the pauses between steps, even when the words' share is a bit off", () => {
     const { pcm, ends } = fakeSpeech([6, 14, 9]);
@@ -113,12 +141,15 @@ describe("cutting one request into board steps", () => {
 });
 
 describe("audio handling", () => {
-  it("encodes small MP3: about 4 KB a second", () => {
+  it("encodes small MP3 at the speech's own sample rate: about 5 KB a second", () => {
     const { pcm } = fakeSpeech([10]); // 3.5 s
     const mp3 = encodeMp3(pcm);
     const secs = pcm.samples.length / pcm.sampleRate;
-    expect(mp3.length / secs).toBeLessThan(5000);
-    expect(mp3.length / secs).toBeGreaterThan(2500);
+    expect(mp3.length / secs).toBeLessThan(6000);
+    expect(mp3.length / secs).toBeGreaterThan(3000);
+    // 24 kHz at 32 kbit/s came out labelled 22.05 kHz and almost silent; the header must match the speech.
+    expect(mp3SampleRate(mp3)).toBe(24000);
+    expect(mp3SampleRate(encodeMp3({ samples: pcm.samples, sampleRate: 16000 }))).toBe(16000);
     // MPEG audio frames start with 11 set bits.
     expect(mp3[0]).toBe(0xff);
     expect(mp3[1] & 0xe0).toBe(0xe0);

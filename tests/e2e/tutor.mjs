@@ -77,12 +77,42 @@ async function lesson(name, ctxOpts) {
       return play.apply(this, a);
     };
   });
+  // FAKE_SPEECH=1: a device voice that behaves like Chrome's (a queue, async start and end, cancel drops the queue),
+  // recording what it is asked to say, since this headless browser has no voices of its own.
+  if (process.env.FAKE_SPEECH)
+    await ctx.addInitScript(() => {
+      const spoken = (window.__spoken = []);
+      class U extends EventTarget {
+        constructor(t) { super(); Object.assign(this, { text: t, voice: null, lang: "", rate: 1, pitch: 1, volume: 1 }); }
+      }
+      const voices = [{ name: "Google US English", lang: "en-US", localService: false, default: true, voiceURI: "g" }];
+      let queue = [], current = null, timer = null;
+      const fire = (u, name, extra = {}) => { const e = Object.assign(new Event(name), extra); u["on" + name]?.(e); };
+      const next = () => {
+        if (current || !queue.length) return;
+        const u = (current = queue.shift());
+        setTimeout(() => {
+          if (current !== u) return;
+          spoken.push({ text: u.text, volume: u.volume, at: Date.now() });
+          fire(u, "start");
+          timer = setTimeout(() => { if (current !== u) return; current = null; fire(u, "end"); next(); }, 150 + u.text.length * 15);
+        }, 30);
+      };
+      const ss = {
+        get speaking() { return !!current; }, get pending() { return queue.length > 0; }, paused: false,
+        getVoices: () => voices, speak(u) { queue.push(u); next(); },
+        cancel() { const c = current; current = null; clearTimeout(timer); const q = queue; queue = []; if (c) fire(c, "error", { error: "interrupted" }); q.forEach((u) => fire(u, "error", { error: "canceled" })); },
+        pause() {}, resume() {}, addEventListener() {}, removeEventListener() {},
+      };
+      Object.defineProperty(window, "speechSynthesis", { value: ss, configurable: true });
+      window.SpeechSynthesisUtterance = U;
+    });
   const page = await ctx.newPage();
   page.__voice = [];
   page.__prepare = [];
   page.on("response", (r) => {
     if (r.url().includes("/api/tts/audio")) {
-      const v = { status: r.status(), type: r.headers()["content-type"] ?? "", cache: r.headers()["cache-control"] ?? "", bytes: 0 };
+      const v = { url: r.url(), status: r.status(), type: r.headers()["content-type"] ?? "", cache: r.headers()["cache-control"] ?? "", bytes: 0 };
       page.__voice.push(v);
       r.body().then((b) => (v.bytes = b.length)).catch(() => undefined);
     }
@@ -128,6 +158,20 @@ const shot = (page, n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
     const heard = await until(async () => page.__voice.some((v) => v.status === 200 && /audio\/mpeg/.test(v.type)), 20000);
     check("the tutor speaks with the server voice, as MP3", heard, JSON.stringify(page.__voice.slice(0, 2)));
     check("the voice can be cached by the browser and the CDN", page.__voice.some((v) => /public/.test(v.cache) && /immutable/.test(v.cache)));
+    // Decode a step's audio in the browser and measure it: it must be as long as the words and clearly audible.
+    const first = page.__voice.find((v) => v.status === 200)?.url;
+    const sound = first
+      ? await page.evaluate(async (u) => {
+          const buf = await (await fetch(u)).arrayBuffer();
+          const audio = await new OfflineAudioContext(1, 1, 24000).decodeAudioData(buf);
+          const d = audio.getChannelData(0);
+          let sum = 0;
+          for (let i = 0; i < d.length; i++) sum += d[i] * d[i];
+          return { secs: audio.duration, rate: audio.sampleRate, rmsDb: 10 * Math.log10(sum / d.length) };
+        }, first)
+      : null;
+    // The demo voice is a quiet tone (about -32 dB on average); the broken MP3 measured about -65 dB.
+    check("the voice audio decodes in the browser and is audible", !!sound && sound.secs > 1 && sound.rmsDb > -45, JSON.stringify(sound));
     const perStep = page.__voice.filter((v) => v.status === 200).map((v) => v.bytes);
     check("each step's audio is small MP3 (under 120 KB; WAV was up to 500 KB)", perStep.length > 0 && perStep.every((b) => b > 0 && b < 120_000), JSON.stringify(perStep));
     if (process.env.DEMO_TTS_LOG) {
@@ -140,6 +184,11 @@ const shot = (page, n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
     check("the voice audio is playing", playing);
   }
 
+  if (process.env.FAKE_SPEECH) {
+    const said = await until(async () => page.evaluate(() => window.__spoken.some((x) => x.volume > 0 && /\w{3}/.test(x.text))), 15000);
+    const list = await page.evaluate(() => window.__spoken.map((x) => `${x.volume}:${x.text.slice(0, 30)}`));
+    check("the device voice speaks the lesson aloud", said, JSON.stringify(list.slice(0, 4)));
+  }
   // Raising a hand stops the tutor at once; pressing play carries on.
   await sleep(1500);
   await page.getByRole("button", { name: /raise your hand/i }).click();
@@ -244,6 +293,20 @@ const shot = (page, n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
       const c2 = await until(async () => (await page.getByRole("button", { name: "Yes, carry on" }).count()) > 0, 40000);
       if (c2) await page.getByRole("button", { name: "Yes, carry on" }).click();
     }
+  }
+  // "Test the voice" reports which voice spoke. This headless browser has no device voices, so without the server
+  // voice it must say plainly that none could play (and the lesson must say so too, with captions on).
+  await page.getByRole("button", { name: /^more/i }).click();
+  await page.getByRole("button", { name: "Test the voice" }).click();
+  const tested = await until(async () => (await page.locator("[data-wb-voice-test]").count()) > 0, 15000);
+  const result = tested ? await page.locator("[data-wb-voice-test]").innerText() : "";
+  if (process.env.VOICE) check("Test the voice says the server voice spoke", /Gemini voice/.test(result), result);
+  else if (process.env.FAKE_SPEECH) check("Test the voice says the device voice spoke", /this device's voice \(Google US English\)/.test(result), result);
+  else check("Test the voice says when no voice can play", /No voice could play/.test(result), result);
+  await page.keyboard.press("Escape");
+  if (!process.env.VOICE && !process.env.FAKE_SPEECH) {
+    const notice = await page.locator("[data-wb-voice-notice]").getAttribute("data-wb-voice-notice").catch(() => null);
+    check("a silent lesson says so on screen, with captions on", notice === "none" && (await page.locator("[data-wb-caption]").count()) > 0, String(notice));
   }
   // Leave full screen with the button.
   await page.getByRole("button", { name: /leave full screen/i }).click();

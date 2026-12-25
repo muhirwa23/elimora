@@ -32,7 +32,8 @@ export const TTS_MAX_CHARS = 1500;
 /** Board steps spoken in one provider request are kept under this many characters, so a request stays quick. */
 export const TTS_GROUP_CHARS = 1100;
 /** Audio format version: part of every voice key, so a change of format never reuses old cached audio. */
-const FORMAT = "mp3-1";
+// mp3-1 came out almost silent at 24 kHz (see encodeMp3), so it is never reused.
+const FORMAT = "mp3-2";
 
 /** Raw speech: mono 16-bit samples. */
 export interface Pcm {
@@ -107,8 +108,24 @@ export function pcmFromBytes(bytes: Buffer, sampleRateHint = 24000): Pcm {
   return { samples, sampleRate };
 }
 
-/** Small MP3 for phones: mono, 32 kbit/s (about 4 KB a second of speech). */
-export function encodeMp3(pcm: Pcm, kbps = 32): Buffer {
+/** The sample rate written in the first MP3 frame header, or 0 when there is no valid frame. */
+export function mp3SampleRate(mp3: Buffer): number {
+  for (let i = 0; i + 3 < mp3.length; i++) {
+    if (mp3[i] !== 0xff || (mp3[i + 1] & 0xe0) !== 0xe0) continue;
+    const version = (mp3[i + 1] >> 3) & 3; // 3 = MPEG-1, 2 = MPEG-2, 0 = MPEG-2.5
+    const index = (mp3[i + 2] >> 2) & 3;
+    const table = version === 3 ? [44100, 48000, 32000] : version === 2 ? [22050, 24000, 16000] : version === 0 ? [11025, 12000, 8000] : null;
+    return table && index < 3 ? table[index] : 0;
+  }
+  return 0;
+}
+
+/**
+ * Small MP3 for phones: mono, about 5 KB a second of speech at 24 kHz. The encoder (lamejs) silently writes broken,
+ * almost silent audio for 24 kHz at 32 kbit/s (it labels it 22.05 kHz), so 24 kHz uses 40 kbit/s, and every result
+ * is checked: audio whose header doesn't match its sample rate is refused rather than kept.
+ */
+export function encodeMp3(pcm: Pcm, kbps = pcm.sampleRate > 22050 ? 40 : 32): Buffer {
   const enc = new Mp3Encoder(1, pcm.sampleRate, kbps);
   const parts: Uint8Array[] = [];
   const block = 1152 * 20;
@@ -118,7 +135,10 @@ export function encodeMp3(pcm: Pcm, kbps = 32): Buffer {
   }
   const end = enc.flush();
   if (end.length) parts.push(end);
-  return Buffer.concat(parts.map((p) => Buffer.from(p.buffer, p.byteOffset, p.length)));
+  const mp3 = Buffer.concat(parts.map((p) => Buffer.from(p.buffer, p.byteOffset, p.length)));
+  const written = mp3SampleRate(mp3);
+  if (written !== pcm.sampleRate) throw new TtsError(500, `MP3 encoding failed (${written} Hz instead of ${pcm.sampleRate} Hz)`);
+  return mp3;
 }
 
 /**

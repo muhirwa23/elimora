@@ -216,6 +216,34 @@ function pickVoice(slot: VoiceSlot, lang: string): { voice: SpeechSynthesisVoice
 }
 
 /* ------------------------------------------------------------------ */
+/* Whether the device voice really speaks                              */
+/* ------------------------------------------------------------------ */
+
+/** What the device's own voice did last time: speaking (with which voice), or unavailable (and why). */
+export interface DeviceVoiceStatus {
+  state: "unknown" | "speaking" | "unavailable";
+  voice?: string;
+  reason?: "not-supported" | "never-started" | "error";
+}
+let deviceStatus: DeviceVoiceStatus = { state: "unknown" };
+const deviceListeners = new Set<(s: DeviceVoiceStatus) => void>();
+
+export function deviceVoiceStatus(): DeviceVoiceStatus {
+  return deviceStatus;
+}
+
+export function onDeviceVoiceStatus(f: (s: DeviceVoiceStatus) => void): () => void {
+  deviceListeners.add(f);
+  return () => deviceListeners.delete(f);
+}
+
+function setDeviceStatus(s: DeviceVoiceStatus) {
+  if (s.state === deviceStatus.state && s.voice === deviceStatus.voice && s.reason === deviceStatus.reason) return;
+  deviceStatus = s;
+  deviceListeners.forEach((f) => f(s));
+}
+
+/* ------------------------------------------------------------------ */
 /* Speaking                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -244,6 +272,7 @@ class Session implements SpeechHandle {
   constructor(private text: string, private opts: SpeakOptions) {
     this.chunks = splitForSpeech(text);
     this.timerMode = !!opts.muted || !speechSupported();
+    if (!opts.muted && !speechSupported()) setDeviceStatus({ state: "unavailable", reason: "not-supported" });
   }
 
   run() {
@@ -375,9 +404,10 @@ class Session implements SpeechHandle {
       this.utter = null;
       this.nextChunk();
     };
-    const toTimer = () => {
+    const toTimer = (reason: "never-started" | "error" = "error") => {
       // The engine is stuck or refused: finish the rest silently so the lesson moves on.
       if (chunkDone || this.cancelled) return;
+      setDeviceStatus({ state: "unavailable", reason });
       chunkDone = true;
       this.clearTimers();
       this.utter = null;
@@ -392,6 +422,7 @@ class Session implements SpeechHandle {
     u.onstart = () => {
       if (this.cancelled || chunkDone) return;
       chunkStarted = true;
+      setDeviceStatus({ state: "speaking", voice: u.voice?.name || "the browser's default voice" });
       this.fireStart();
       this.chunkStartedAt = Date.now();
       if (!this.realBoundaries) this.tickWords(0);
@@ -438,7 +469,7 @@ class Session implements SpeechHandle {
           /* ignore */
         }
         this.later(() => this.playChunk(), 120);
-      } else toTimer();
+      } else toTimer("never-started");
     }, 2200);
   }
 

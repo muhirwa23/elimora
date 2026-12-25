@@ -101,3 +101,5 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [x] Voice fixes from the live test (Dec 25): about 3 steps per provider request cut at pauses (3 requests for 6 steps in the e2e), MP3 32 kbit/s (16-22 KB per step vs up to 500 KB WAV), step audio kept in tts_audio, shared pause on Google 429 with RetryInfo, device voice meanwhile (e2e with the provider refusing: 31/31), resumed steps seek inside the same audio, quick question carried over and live on both cards, chat greets only on the first message
 - [ ] Re-check on algojua.vercel.app with the real Gemini key (deploy thread)
 
+- [x] Silent voice fixed (Dec 25): lamejs wrote broken, almost silent MP3 at 24 kHz / 32 kbit/s (labelled 22.05 kHz, -65 dB); now 40 kbit/s, header checked on every encode, audio version mp3-2 so old files aren't reused, ffmpeg loudness test and a browser decode-and-measure check. Also "Test the voice", an on-screen notice when no voice can play (captions forced on), stored audio still used while the provider asks to wait, voice path logged (/api/tts/log)
+- [ ] Muhirwa to confirm he hears the tutor on Android, Windows and Mac after the deploy

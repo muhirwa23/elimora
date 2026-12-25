@@ -25,7 +25,7 @@ import {
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { z } from "zod";
 import { estimateSpeechMs, speechSupported, splitForSpeech, stopAll, unlockSpeech } from "@/lib/client/speech";
-import { prepareVoiceAhead, speakWithVoice, unlockVoice } from "@/lib/client/voice";
+import { onVoiceStatus, prepareVoiceAhead, speakWithVoice, testVoice, unlockVoice, voiceStatus, type VoiceStatus } from "@/lib/client/voice";
 import { whiteboardStepSchema, type CheckQuestion, type whiteboardSchema } from "@/lib/study/schemas";
 import { Button, cn, ErrorNote, Pages } from "@/components/ui";
 import { Avatar } from "../Avatar";
@@ -376,6 +376,7 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
 
       <div className={cn("flex min-h-0 flex-col gap-2", sideAsk && "overflow-y-auto scroll-thin")}>
       {sideAsk && started && <TutorCard st={st} mood={avatarMood} showAvatar={showAvatar} onRaiseHand={raiseHand} />}
+      {started && <VoiceNotice sound={st.sound} captions={captions} onCaptions={() => setCaptions(true)} />}
       {started && captions && <CaptionBar st={st} beat={beat} onJump={onJump} />}
       {started && !captions && !!beat?.pages.length && (
         <div className="flex items-center gap-1 px-1 text-[12px] text-muted">
@@ -1092,8 +1093,78 @@ function Controls({
             {menuItem(captions ? "Hide what the tutor says" : "Show what the tutor says", () => setCaptions(!captions), captions ? <CaptionsOff className="size-4" /> : <Captions className="size-4" />, { pressed: !captions })}
             {menuItem(showAvatar ? "Hide the tutor" : "Show the tutor", () => setShowAvatar(!showAvatar), showAvatar ? <UserRoundX className="size-4" /> : <UserRound className="size-4" />, { pressed: !showAvatar })}
             {menuItem("Start the lesson again", () => { engine.restart(); setPanel(null); }, <RotateCcw className="size-4" />)}
+            <div className="my-1.5 h-px bg-line" />
+            <VoiceTest engine={engine} rate={st.rate} />
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+function useVoiceStatus(): VoiceStatus {
+  return useSyncExternalStore(onVoiceStatus, voiceStatus, voiceStatus);
+}
+
+/** Says plainly when no voice can play (captions carry the lesson), and when the device voice stands in. */
+function VoiceNotice({ sound, captions, onCaptions }: { sound: boolean; captions: boolean; onCaptions: () => void }) {
+  const v = useVoiceStatus();
+  const [hidden, setHidden] = useState<string | null>(null);
+  const kind = !sound ? null : v.path === "none" ? "none" : v.path === "device" && v.why === "resting" ? "resting" : null;
+  // Captions come on by themselves when nothing can be heard.
+  useEffect(() => {
+    if (kind === "none" && !captions) onCaptions();
+  }, [kind, captions, onCaptions]);
+  if (!kind || hidden === kind) return null;
+  return (
+    <div role="status" data-wb-voice-notice={kind} className={cn("flex items-start gap-2 rounded-xl px-3 py-2 text-[13px] leading-relaxed", kind === "none" ? "bg-coral/10 text-ink" : "bg-sage/60 text-ink-3")}>
+      <Info className="mt-0.5 size-4 shrink-0" />
+      <p className="min-w-0 flex-1">
+        {kind === "none" ? (
+          <>
+            <b>No voice can play in this browser right now</b>, so the captions show what the tutor says. You can check with
+            &ldquo;Test the voice&rdquo; in the menu.
+          </>
+        ) : (
+          <>The tutor&apos;s natural voice has reached its limit for now, so this device&apos;s own voice is speaking.</>
+        )}
+      </p>
+      <button type="button" onClick={() => setHidden(kind)} aria-label="Hide this note" className="grid size-6 shrink-0 place-items-center rounded-md text-muted hover:bg-sage">
+        <X className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
+function voiceResult(v: VoiceStatus): string {
+  if (v.path === "server") return `You should hear the ${v.provider === "elevenlabs" ? "ElevenLabs" : "Gemini"} voice.`;
+  if (v.path === "device")
+    return `You should hear this device's voice${v.deviceVoice ? ` (${v.deviceVoice})` : ""}${v.why === "resting" ? ", because the natural voice has reached its limit for now" : ""}. Nothing? Check that the sound is on.`;
+  if (v.path === "none") return "No voice could play in this browser. The captions will guide you; Chrome or Edge with the sound on usually works.";
+  return "Couldn't tell which voice played.";
+}
+
+/** "Test the voice": says one sentence and reports which voice spoke, or that none could. */
+function VoiceTest({ engine, rate }: { engine: LessonEngine; rate: number }) {
+  const [state, setState] = useState<"idle" | "testing" | string>("idle");
+  return (
+    <div className="px-2.5 py-1.5">
+      <button
+        type="button"
+        disabled={state === "testing"}
+        onClick={() => {
+          engine.pause();
+          stopAll();
+          setState("testing");
+          void testVoice(rate).then((v) => setState(voiceResult(v)));
+        }}
+        className="flex w-full items-center gap-2.5 rounded-xl py-1.5 text-left text-[14px] text-ink transition hover:bg-sage disabled:opacity-60"
+      >
+        <span className="grid size-5 shrink-0 place-items-center text-ink-3"><Volume2 className="size-4" /></span>
+        {state === "testing" ? "Testing the voice…" : "Test the voice"}
+      </button>
+      {state !== "idle" && state !== "testing" && (
+        <p role="status" data-wb-voice-test className="mt-1 pl-7 text-[12.5px] leading-relaxed text-ink-3">{state}</p>
       )}
     </div>
   );
