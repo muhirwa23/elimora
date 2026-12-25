@@ -42,7 +42,7 @@ async function handle(job: JobRow): Promise<void> {
     }
     case "study_set": {
       const { runStudySet } = await import("./study/run");
-      await runStudySet(String(job.payload.setId));
+      await runStudySet(String(job.payload.setId), { remake: job.payload.remake === true });
       return;
     }
     case "exam": {
@@ -60,10 +60,15 @@ async function onFailure(job: JobRow, err: unknown) {
   // job again would keep the student waiting for minutes, so AI failures end the job and show Try again.
   const final = job.attempts >= MAX_ATTEMPTS || (job.kind !== "ingest" && (isAiError(err) || /^The AI model/.test(msg)));
   if (final) {
-    await db()`update jobs set status = 'failed', last_error = ${msg} where id = ${job.id}`;
-    const { markFailed } = await import("./study/failures");
     // Learners see this message, so AI failures are put in plain words (and never carry a key).
     const shown = isAiError(err) ? friendlyAiError(err) : /^The AI model/.test(msg) ? "The AI model returned something we couldn't use. Please try again." : msg;
+    if (job.payload.remake === true) {
+      // A failed remake leaves the set's current version alone; the job keeps the message to show.
+      await db()`update jobs set status = 'failed', last_error = ${shown.slice(0, 500)} where id = ${job.id}`;
+      return;
+    }
+    await db()`update jobs set status = 'failed', last_error = ${msg} where id = ${job.id}`;
+    const { markFailed } = await import("./study/failures");
     await markFailed(job.kind, job.payload, shown);
   } else {
     await db()`update jobs set status = 'queued', last_error = ${msg},

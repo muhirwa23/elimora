@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, type ComponentType } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import { BadgeCheck, CircleDashed, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
 import { api, useApi } from "@/lib/client/api";
 import { Badge, Button, cn, Spinner } from "@/components/ui";
@@ -42,6 +42,8 @@ interface SetResponse {
   set: StudySet;
   access: "manage" | "learn";
   progress: { cardNo: number; dueAt: string; reps: number; lapses: number }[];
+  /** A "Remake" of a ready set: the current version stays in use until the new one is ready. */
+  remake?: { status: "making" | "failed"; error: string | null; jobId: number } | null;
 }
 
 /** Fetches one study set, shows its making/failed/ready state and renders the right view. */
@@ -51,6 +53,7 @@ export function StudySetView({
   onOpenTool,
   onDeleted,
   spaceKind,
+  onStatusChange,
 }: {
   setId: string;
   onJump: (page: number) => void;
@@ -58,10 +61,22 @@ export function StudySetView({
   onDeleted?: () => void;
   /** "class" spaces show "Not checked yet" on sets the lecturer hasn't approved. Looked up when not given. */
   spaceKind?: "class" | "personal";
+  /** Called when the set's state changes (made, failed, remade), so lists elsewhere can refresh. */
+  onStatusChange?: () => void;
 }) {
   const { data, error, mutate, isLoading } = useApi<SetResponse>(`/api/study-sets/${setId}`, {
-    refreshInterval: (d) => (d && (d.set.status === "queued" || d.set.status === "running") ? 2500 : 0),
+    refreshInterval: (d) => (d && (d.set.status === "queued" || d.set.status === "running" || d.remake?.status === "making") ? 2500 : 0),
   });
+  // Tell the study tools list when this set's state changes, so it never says "Ready" for a failed set.
+  const stateKey = data ? `${data.set.status}|${data.set.updatedAt}|${data.remake?.status ?? ""}` : "";
+  const lastState = useRef(stateKey);
+  useEffect(() => {
+    if (!stateKey || stateKey === lastState.current) return;
+    const first = lastState.current === "";
+    lastState.current = stateKey;
+    if (!first) onStatusChange?.();
+  }, [stateKey, onStatusChange]);
+  const [dismissedRemake, setDismissedRemake] = useState<number | null>(null);
   const set = data?.set;
   const { data: spaceData } = useApi<{ space: { kind: "class" | "personal" } }>(!spaceKind && set ? `/api/spaces/${set.spaceId}` : null);
   const kindOfSpace = spaceKind ?? spaceData?.space.kind;
@@ -212,9 +227,53 @@ export function StudySetView({
         )}
         {actionError && <p className="w-full text-[12.5px] text-coral">{actionError}</p>}
       </header>
+      {data.remake && data.remake.jobId !== dismissedRemake && (
+        <RemakeBanner
+          remake={data.remake}
+          retrying={busy === "remake"}
+          onRetry={remake}
+          onDismiss={() => setDismissedRemake(data.remake!.jobId)}
+        />
+      )}
       <div className={cn("min-h-0 flex-1", fullHeight ? "flex flex-col" : "scroll-thin overflow-y-auto px-4 py-4 sm:px-5")}>
         <View key={set.updatedAt} {...props} />
       </div>
+    </div>
+  );
+}
+
+/** Shown above a set while its new version is made, or when making it failed; the current version stays usable. */
+function RemakeBanner({
+  remake,
+  retrying,
+  onRetry,
+  onDismiss,
+}: {
+  remake: NonNullable<SetResponse["remake"]>;
+  retrying: boolean;
+  onRetry: () => void;
+  onDismiss: () => void;
+}) {
+  if (remake.status === "making") {
+    return (
+      <div role="status" data-remake="making" className="flex shrink-0 items-center gap-2 border-b border-line bg-sage/60 px-4 py-2 text-[13px] text-ink">
+        <Spinner className="size-3.5" />
+        Making a new version. You can keep using this one until it&apos;s ready.
+      </div>
+    );
+  }
+  return (
+    <div role="status" data-remake="failed" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line bg-coral/10 px-4 py-2 text-[13px] text-ink">
+      <TriangleAlert className="size-4 shrink-0 text-coral" />
+      <span className="min-w-0 flex-1">
+        We couldn&apos;t make a new version, so this one is kept. {remake.error ?? ""}
+      </span>
+      <Button size="sm" variant="outline" loading={retrying} onClick={onRetry} icon={<RefreshCw className="size-3.5" />}>
+        Try again
+      </Button>
+      <Button size="sm" variant="ghost" onClick={onDismiss}>
+        Hide
+      </Button>
     </div>
   );
 }

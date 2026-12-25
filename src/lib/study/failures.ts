@@ -25,3 +25,30 @@ export async function expireIfStuck(setId: string): Promise<boolean> {
     where kind = 'study_set' and payload->>'setId' = ${setId} and status in ('queued', 'running')`;
   return true;
 }
+
+export interface RemakeState {
+  status: "making" | "failed";
+  error: string | null;
+  /** The job's id, so the page can tell one failed remake from the next. */
+  jobId: number;
+}
+
+/**
+ * Where the latest "Remake" of a ready set stands, from its job: making, failed (with the message), or
+ * nothing to show. A remake still making after STUCK_AFTER_MINUTES is marked failed, like a stuck set.
+ */
+export async function remakeState(setId: string): Promise<RemakeState | null> {
+  const sql = db();
+  const [job] = await sql<{ id: number; status: string; lastError: string | null; stale: boolean }[]>`
+    select id, status, last_error, (coalesce(locked_at, created_at) < now() - (${STUCK_AFTER_MINUTES} || ' minutes')::interval) as stale
+    from jobs where kind = 'study_set' and payload->>'setId' = ${setId} and payload->>'remake' = 'true'
+    order by id desc limit 1`;
+  if (!job || job.status === "done") return null;
+  if (job.status === "failed") return { status: "failed", error: job.lastError, jobId: Number(job.id) };
+  if (job.stale) {
+    const msg = "Making the new version took too long. Please try again.";
+    await sql`update jobs set status = 'failed', last_error = ${msg} where id = ${job.id} and status in ('queued', 'running')`;
+    return { status: "failed", error: msg, jobId: Number(job.id) };
+  }
+  return { status: "making", error: null, jobId: Number(job.id) };
+}

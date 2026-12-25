@@ -243,6 +243,7 @@ export function LearnPanel({ data, me, suggestions, ask, initialSetId, onCite, o
               <StudySetView
                 setId={t.setId}
                 spaceKind={data.space.kind}
+                onStatusChange={onSetsChanged}
                 onJump={onJumpPage}
                 onOpenTool={openTool}
                 onDeleted={() => {

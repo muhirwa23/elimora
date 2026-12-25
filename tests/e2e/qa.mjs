@@ -150,6 +150,46 @@ await step("citation link from another document highlights the passage", async (
   });
   await shot(page, "10a-citation-link", 800);
 });
+await step("remake keeps the old version, and the tools list follows the set's state", async () => {
+  const psql = (q) => execFileSync("psql", [DB, "-tAc", q]).toString().trim();
+  const made = await json(req, "POST", `/api/documents/${docId}/study-sets`, { kind: "podcast", fresh: true });
+  for (let i = 0; i < 60 && (await json(req, "GET", `/api/study-sets/${made.id}`)).set.status !== "ready"; i++) await page.waitForTimeout(300);
+  // A remake that failed: the old version stays on screen with a clear note.
+  psql(`insert into jobs (kind, payload, status, attempts, last_error) values ('study_set', '{"setId":"${made.id}","remake":true}', 'failed', 1, 'The AI model is very busy right now. Please try again in a minute.')`);
+  await page.goto(`${BASE}/app/docs/${docId}?set=${made.id}`);
+  await page.locator("[data-remake=failed]").waitFor({ timeout: 10000 });
+  const text = await page.locator("[data-remake=failed]").innerText();
+  if (!/this one is kept/.test(text)) throw new Error(`remake note says: ${text}`);
+  if (!(await page.getByText("Why do cells respire?").count()) && !(await page.locator("article, [data-podcast], main").first().innerText()).length) throw new Error("old version not shown");
+  await shot(page, "10c-remake-failed", 500);
+  // A set that fails while open: the tools list stops saying "Ready to open".
+  const toolText = () => page.evaluate(() => [...document.querySelectorAll("button")].find((b) => /Audio recap\s*(Listen on the go|Ready to open)/.test(b.textContent || ""))?.textContent || "(tool not found)");
+  // Other ready audio recaps of this document would rightly keep "Ready to open"; set them aside for this check.
+  const others = psql(`select string_agg(id::text, ',') from study_sets where document_id = '${docId}' and kind = 'podcast' and status = 'ready' and id <> '${made.id}'`);
+  if (others) psql(`update study_sets set status = 'queued' where id in ('${others.split(",").join("','")}')`);
+  // The tools list is on an empty chat; the set stays open (and keeps checking) in its own tab.
+  const openWithNewChat = async () => {
+    await page.reload();
+    await page.waitForTimeout(1500);
+    await page.getByRole("button", { name: "New chat", exact: true }).first().click();
+    await page.waitForTimeout(800);
+  };
+  psql(`update study_sets set status = 'running', updated_at = now() where id = '${made.id}'`);
+  await openWithNewChat();
+  psql(`update study_sets set status = 'failed', error = 'test failure', updated_at = now() where id = '${made.id}'`);
+  await page.waitForTimeout(6000);
+  const t = await toolText();
+  // And the other way: a set that finishes while open makes the list say "Ready to open" without a reload.
+  psql(`update study_sets set status = 'running', error = null, updated_at = now() where id = '${made.id}'`);
+  await openWithNewChat();
+  const before = await toolText();
+  psql(`update study_sets set status = 'ready', updated_at = now() where id = '${made.id}'`);
+  await page.waitForTimeout(6000);
+  const t2 = await toolText();
+  if (others) psql(`update study_sets set status = 'ready' where id in ('${others.split(",").join("','")}')`);
+  if (/Ready to open/.test(t)) throw new Error(`tools list still says ready after the set failed: ${t}`);
+  if (/Ready to open/.test(before) || !/Ready to open/.test(t2)) throw new Error(`tools list didn't follow the set: before "${before}", after "${t2}"`);
+});
 await step("selection toolbar", async () => {
   const span = page.locator(".textLayer span", { hasText: "Mitochondria" }).first();
   await span.dblclick();

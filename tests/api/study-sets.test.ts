@@ -50,3 +50,67 @@ describe("study sets that never finish", () => {
     await sql`update study_sets set status = 'failed' where id = ${set.id}`;
   });
 });
+
+describe("remaking a ready study set", () => {
+  async function readySummary(): Promise<string> {
+    const made = await c.post(`/api/documents/${docId}/study-sets`, { kind: "summary", fresh: true });
+    expect(made.status).toBe(200);
+    for (let i = 0; i < 60; i++) {
+      const r = await c.get(`/api/study-sets/${made.body.id}`);
+      if (r.body.set.status === "ready") return made.body.id;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    throw new Error("summary never became ready");
+  }
+
+  it("keeps the current version in use while the new one is made, then swaps it in", async () => {
+    const id = await readySummary();
+    await sql`update study_sets set content = jsonb_set(content, '{overview}', '"OLD VERSION"') where id = ${id}`;
+    const r = await c.post(`/api/study-sets/${id}/regenerate`, {});
+    expect(r.body).toMatchObject({ ok: true, remake: true });
+    const during = await sql<{ status: string; overview: string }[]>`select status, content->>'overview' as overview from study_sets where id = ${id}`;
+    expect(during[0]).toEqual({ status: "ready", overview: "OLD VERSION" });
+    let after: { set: { status: string; content: { overview: string } }; remake: unknown } | null = null;
+    for (let i = 0; i < 60; i++) {
+      after = (await c.get(`/api/study-sets/${id}`)).body;
+      if (after!.remake === null && after!.set.content.overview !== "OLD VERSION") break;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    expect(after!.set.status).toBe("ready");
+    expect(after!.set.content.overview).not.toBe("OLD VERSION");
+    expect(after!.remake).toBeNull();
+  });
+
+  it("keeps the old version when the remake fails, and says so", async () => {
+    const id = await readySummary();
+    const before = await sql<{ content: unknown }[]>`select content from study_sets where id = ${id}`;
+    await sql`insert into jobs (kind, payload, status, attempts, last_error)
+      values ('study_set', ${sql.json({ setId: id, remake: true })}, 'failed', 1, 'The AI model is very busy right now. Please try again in a minute.')`;
+    const r = (await c.get(`/api/study-sets/${id}`)).body;
+    expect(r.set.status).toBe("ready");
+    expect(r.set.content).toEqual(before[0].content);
+    expect(r.remake).toMatchObject({ status: "failed", error: expect.stringMatching(/very busy/) });
+    // The study tools list still sees a ready set.
+    const doc = (await c.get(`/api/documents/${docId}`)).body;
+    expect(doc.studySets.find((s: { id: string }) => s.id === id).status).toBe("ready");
+  });
+
+  it("gives up on a remake that has been making for too long", async () => {
+    const id = await readySummary();
+    await sql`insert into jobs (kind, payload, status, attempts, locked_at)
+      values ('study_set', ${sql.json({ setId: id, remake: true })}, 'running', 1, now() - interval '10 minutes')`;
+    const r = (await c.get(`/api/study-sets/${id}`)).body;
+    expect(r.set.status).toBe("ready");
+    expect(r.remake).toMatchObject({ status: "failed", error: expect.stringMatching(/took too long/) });
+  });
+});
+
+describe("health check", () => {
+  it("says which region it ran in and how long the database took", async () => {
+    const r = await new Client().get("/api/health");
+    expect(r.status).toBe(200);
+    expect(r.body.ok).toBe(true);
+    expect("region" in r.body).toBe(true);
+    expect(typeof r.body.dbMs).toBe("number");
+  });
+});

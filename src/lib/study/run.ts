@@ -19,11 +19,18 @@ export async function loadParas(documentId: string): Promise<Para[]> {
   return db()<Para[]>`select page_no, heading, text from chunks where document_id = ${documentId} order by page_no, para_no`;
 }
 
-export async function runStudySet(setId: string): Promise<void> {
+/**
+ * Makes a study set. With remake, the set keeps its current content (and stays "ready") while the new
+ * version is made, and the content is only replaced once the new version is ready; a failed remake
+ * leaves the old version as it was.
+ */
+export async function runStudySet(setId: string, opts: { remake?: boolean } = {}): Promise<void> {
   const sql = db();
-  const [set] = await sql<SetRow[]>`
-    update study_sets set status = 'running', error = null, updated_at = now() where id = ${setId}
-    returning id, space_id, document_id, kind, options, created_by, title`;
+  const [set] = opts.remake
+    ? await sql<SetRow[]>`select id, space_id, document_id, kind, options, created_by, title from study_sets where id = ${setId}`
+    : await sql<SetRow[]>`
+      update study_sets set status = 'running', error = null, updated_at = now() where id = ${setId}
+      returning id, space_id, document_id, kind, options, created_by, title`;
   if (!set || !set.documentId) return;
   const [ctx] = await sql<{ institutionId: string | null; kind: string | null; docTitle: string }[]>`
     select s.institution_id, i.kind, d.title as doc_title

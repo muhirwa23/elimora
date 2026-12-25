@@ -5,7 +5,7 @@ import { studySetAccess } from "@/lib/access";
 import { forbidden, notFound, readJson, route } from "@/lib/http";
 import { schemaFor, type StudyKind } from "@/lib/study/schemas";
 import { kickJobs } from "@/lib/background";
-import { expireIfStuck } from "@/lib/study/failures";
+import { expireIfStuck, remakeState } from "@/lib/study/failures";
 
 // Polling this route also runs queued jobs after the response (kickJobs), so give that work room.
 export const maxDuration = 300;
@@ -28,11 +28,13 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/study-sets/[id]">)
     if (await expireIfStuck(id)) set = await load(user.id, id);
     else kickJobs();
   }
+  const remake = set.status === "ready" ? await remakeState(id) : null;
+  if (remake?.status === "making") kickJobs();
   let progress: readonly unknown[] = [];
   if (set.kind === "flashcards") {
     progress = await db()`select card_no, due_at, reps, lapses from card_reviews where user_id = ${user.id} and set_id = ${id}`;
   }
-  return Response.json({ set, access, progress });
+  return Response.json({ set, access, progress, remake });
 });
 
 const patch = z.object({ approved: z.boolean().optional(), content: z.unknown().optional(), title: z.string().trim().min(1).max(160).optional() });
