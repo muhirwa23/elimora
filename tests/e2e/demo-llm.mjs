@@ -89,6 +89,7 @@ function kindFor(text) {
 }
 
 function answer(kind, prompt) {
+  if (/single word: ready/.test(prompt)) return "ready";
   if (kind === "whiteboard") return JSON.stringify(lesson);
   if (kind === "quiz") return JSON.stringify(quiz);
   if (kind === "grade") return JSON.stringify({ score: 2, pointsMet: [0, 1], feedback: "Good: you linked energy use to respiration in the mitochondria." });
@@ -104,11 +105,39 @@ function answer(kind, prompt) {
   return `Muscle cells use a lot of energy to contract, and that energy comes from **aerobic respiration**, which happens in the mitochondria [${a}]. Each mitochondrion has a folded inner membrane that gives a large surface for making **ATP** [${b}], so the more energy a cell uses, the more mitochondria it needs [${a}].\n<<<next>>>\n["What happens when muscles run out of oxygen?", "How much ATP does one glucose make?"]`;
 }
 
+const ttsLog = [];
+/** A quiet 220 Hz tone as 16-bit mono WAV at 24 kHz. */
+function toneWav(secs) {
+  const rate = 24000;
+  const n = Math.round(secs * rate);
+  const pcm = Buffer.alloc(n * 2);
+  for (let i = 0; i < n; i++) pcm.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 220 * i) / rate) * 1200), i * 2);
+  const h = Buffer.alloc(44);
+  h.write("RIFF", 0); h.writeUInt32LE(36 + pcm.length, 4); h.write("WAVE", 8); h.write("fmt ", 12);
+  h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(rate, 24);
+  h.writeUInt32LE(rate * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write("data", 36); h.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([h, pcm]);
+}
+
 http
   .createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
+      // Text to speech in the shape of Gemini's Interactions API: a quiet tone, about as long as the words take to say.
+      if (req.url.endsWith("/interactions")) {
+        if (req.headers["x-goog-api-key"] !== "demo-key") {
+          res.writeHead(403, { "content-type": "application/json" });
+          return res.end(JSON.stringify({ error: { message: "API key not valid" } }));
+        }
+        const d = JSON.parse(body || "{}");
+        const text = d?.input?.[0]?.content?.[0]?.text ?? "";
+        ttsLog.push({ text, voice: d?.generation_config?.speech_config?.[0]?.voice, model: d.model });
+        if (process.env.DEMO_TTS_LOG) fs.writeFileSync(process.env.DEMO_TTS_LOG, JSON.stringify(ttsLog));
+        const secs = Math.max(0.6, text.split(/\s+/).length * 0.32);
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ steps: [{ type: "model_output", content: [{ type: "audio", mime_type: "audio/wav", data: toneWav(secs).toString("base64") }] }] }));
+      }
       if (req.headers.authorization !== "Bearer demo-key") {
         res.writeHead(401, { "content-type": "application/json" });
         return res.end(JSON.stringify({ error: { message: "Invalid API key" } }));

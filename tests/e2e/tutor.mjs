@@ -68,7 +68,20 @@ const state = await stu.storageState();
 async function lesson(name, ctxOpts) {
   const ctx = await browser.newContext({ storageState: state, ...ctxOpts });
   ctx.setDefaultTimeout(15000);
+  // Keep a handle on every audio element that plays, to check the tutor's server voice.
+  await ctx.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play;
+    window.__audios = [];
+    HTMLMediaElement.prototype.play = function (...a) {
+      if (!window.__audios.includes(this)) window.__audios.push(this);
+      return play.apply(this, a);
+    };
+  });
   const page = await ctx.newPage();
+  page.__voice = [];
+  page.on("response", (r) => {
+    if (r.url().includes("/api/tts/audio")) page.__voice.push({ status: r.status(), type: r.headers()["content-type"] ?? "", cache: r.headers()["cache-control"] ?? "" });
+  });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
@@ -100,6 +113,15 @@ const shot = (page, n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
   await page.keyboard.press("Escape");
   await shot(page, "01-fullscreen-start");
 
+  // VOICE=1: the server has a voice set up (Gemini through the demo model), so the tutor speaks real audio.
+  if (process.env.VOICE) {
+    const heard = await until(async () => page.__voice.some((v) => v.status === 200 && /audio\/wav/.test(v.type)), 20000);
+    check("the tutor speaks with the server voice", heard, JSON.stringify(page.__voice.slice(0, 2)));
+    check("the voice can be cached by the browser and the CDN", page.__voice.some((v) => /public/.test(v.cache) && /immutable/.test(v.cache)));
+    const playing = await until(async () => page.evaluate(() => window.__audios.some((a) => !a.paused && a.currentTime > 0 && !String(a.src).startsWith("data:"))), 15000);
+    check("the voice audio is playing", playing);
+  }
+
   // Raising a hand stops the tutor at once; pressing play carries on.
   await sleep(1500);
   await page.getByRole("button", { name: /raise your hand/i }).click();
@@ -107,6 +129,7 @@ const shot = (page, n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
   const paused = await page.locator('[aria-live="polite"]').first().innerText();
   check("raising a hand stops the tutor", /Paused|listening/i.test(paused), paused);
   check("and opens the question box", await page.getByLabel("Ask the tutor a question").evaluate((el) => el === document.activeElement));
+  if (process.env.VOICE) check("raising a hand stops the voice", await page.evaluate(() => window.__audios.every((a) => a.paused)));
   await page.getByRole("button", { name: "Continue" }).click();
 
   // The 3D model appears and draws something.

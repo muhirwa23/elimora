@@ -46,3 +46,15 @@ export const sha256 = (s: string) => crypto.createHash("sha256").update(s).diges
 export const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString("base64url");
 
 /** Short human-friendly join code without look-alike characters. */
+
+/** Keyed signature (HMAC-SHA256, base64url) with the app secret, for links the server hands out and checks later. */
+export function signValue(value: string): string {
+  return crypto.createHmac("sha256", appSecret()).update(value).digest("base64url");
+}
+
+export function checkSignature(value: string, sig: string): boolean {
+  const want = Buffer.from(signValue(value));
+  const got = Buffer.from(String(sig));
+  return want.length === got.length && crypto.timingSafeEqual(want, got);
+}
+

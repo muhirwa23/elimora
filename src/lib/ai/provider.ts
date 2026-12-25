@@ -189,7 +189,8 @@ export async function withFallback<R>(
   const others = (p.fallbackModels ?? []).filter((m) => m !== first);
   // With no other model, one short pause and a second try on the same model.
   const plan = others.length ? [first, ...others] : [first, first];
-  const end = Date.now() + deadlineMs;
+  const started = Date.now();
+  const end = started + deadlineMs;
   let last: unknown = null;
   for (let i = 0; i < plan.length; i++) {
     const left = end - Date.now();
@@ -198,9 +199,13 @@ export async function withFallback<R>(
     // Leave time for the next model when this one hangs.
     const timeout = isLast ? left : Math.max(3000, Math.round(left * (i === 0 ? 0.6 : 0.5)));
     try {
-      return { result: await run(plan[i], { timeout, maxRetries: 0 }), model: plan[i] };
+      const result = await run(plan[i], { timeout, maxRetries: 0 });
+      // One line per call for the logs: model, time and tries. Never the prompt, the answer or the key.
+      console.info(JSON.stringify({ ai: "ok", model: plan[i], ms: Date.now() - started, tries: i + 1 }));
+      return { result, model: plan[i] };
     } catch (err) {
       last = err;
+      console.warn(JSON.stringify({ ai: "retry", model: plan[i], status: statusOf(err) ?? (err as { constructor?: { name?: string } })?.constructor?.name ?? "error", ms: Date.now() - started }));
       const modelMissing = statusOf(err) === 404;
       if (!isTransientAiError(err) && !(modelMissing && !isLast)) throw err;
       if (!others.length && !isLast) await sleep(Math.min(1500, Math.max(0, (end - Date.now()) / 4)));

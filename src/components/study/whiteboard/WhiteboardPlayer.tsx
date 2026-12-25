@@ -24,7 +24,8 @@ import {
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { z } from "zod";
-import { estimateSpeechMs, speak, speechSupported, splitForSpeech, stopAll, unlockSpeech } from "@/lib/client/speech";
+import { estimateSpeechMs, speechSupported, splitForSpeech, stopAll, unlockSpeech } from "@/lib/client/speech";
+import { prefetchVoice, speakWithVoice, unlockVoice } from "@/lib/client/voice";
 import { whiteboardStepSchema, type CheckQuestion, type whiteboardSchema } from "@/lib/study/schemas";
 import { Button, cn, ErrorNote, Pages } from "@/components/ui";
 import { Avatar } from "../Avatar";
@@ -36,8 +37,9 @@ type Content = z.infer<typeof whiteboardSchema>;
 
 const SPEEDS = [0.75, 1, 1.25, 1.5] as const;
 
+// The tutor's voice: the server's voice (Gemini) when set up, otherwise the device's own voice.
 const narrator: Narrator = {
-  speak: (text, o) => speak(text, { rate: o.rate, muted: o.muted, voice: "a", onBoundary: o.onBoundary, onStart: o.onStart, onEnd: o.onEnd }),
+  speak: (text, o) => speakWithVoice(text, { rate: o.rate, muted: o.muted, full: o.full, from: o.from, onBoundary: o.onBoundary, onStart: o.onStart, onEnd: o.onEnd }),
   estimate: (text, rate) => estimateSpeechMs(text, rate),
 };
 
@@ -77,8 +79,10 @@ function useWide() {
   );
 }
 
+// Any browser that plays audio can hear the server voice; the device voice is the fallback.
+const canHear = () => speechSupported() || typeof Audio !== "undefined";
 function useCanSpeak() {
-  return useSyncExternalStore(noopSubscribe, speechSupported, () => true);
+  return useSyncExternalStore(noopSubscribe, canHear, () => true);
 }
 
 function useWidth<T extends HTMLElement>() {
@@ -192,6 +196,12 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
   }, [focus]);
 
   useEffect(() => engine.setReducedMotion(reduced), [engine, reduced]);
+  // Fetch the voice for the next step while this one plays, so the tutor doesn't pause between steps.
+  // Before the lesson starts, that is the first step, so the tutor speaks as soon as Start is pressed.
+  const nextSay = !st.sound ? "" : st.status === "intro" ? (st.beats[0]?.say ?? "") : (st.beats[st.idx + 1]?.say ?? "");
+  useEffect(() => {
+    if (nextSay) prefetchVoice(nextSay);
+  }, [nextSay]);
   useEffect(() => {
     const onHide = () => {
       if (document.visibilityState === "hidden") engine.pause();
@@ -212,6 +222,7 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
 
   const start = () => {
     unlockSpeech();
+    unlockVoice();
     enterFocus();
     engine.start();
     rootRef.current?.focus({ preventScroll: true });
@@ -226,6 +237,7 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
   const sideAsk = focus && wide;
   const toggle = () => {
     unlockSpeech();
+    unlockVoice();
     engine.toggle();
   };
 

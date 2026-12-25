@@ -305,7 +305,16 @@ export function splitWords(text: string): { text: string; start: number; end: nu
 export interface Narrator {
   speak(
     text: string,
-    opts: { rate: number; muted: boolean; onBoundary: (c: number) => void; onStart: () => void; onEnd: () => void },
+    opts: {
+      rate: number;
+      muted: boolean;
+      onBoundary: (c: number) => void;
+      onStart: () => void;
+      onEnd: () => void;
+      /** The step's whole line and where `text` starts in it, so a voice may restart a cut-off sentence from its beginning. */
+      full?: string;
+      from?: number;
+    },
   ): { cancel(): void };
   estimate(text: string, rate: number): number;
 }
@@ -420,9 +429,12 @@ export class LessonEngine {
     this.handle = this.deps.narrator.speak(text, {
       rate: this.state.rate,
       muted: !this.state.sound,
+      full: beat.say,
+      from,
       onBoundary: (c) => {
-        this.resumeChar = from + c;
-        this.set({ charIndex: from + c });
+        const at = Math.max(0, from + c);
+        this.resumeChar = at;
+        this.set({ charIndex: at });
       },
       onStart: () => this.set({ speaking: true }),
       onEnd: () => {

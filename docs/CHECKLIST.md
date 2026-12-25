@@ -96,4 +96,6 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [x] Remake keeps the current version until the new one is ready (remake jobs); tools list follows the set's state; /api/health shows VERCEL_REGION (Dec 25)
 - [x] Hardcoded and dummy content audit (Dec 25): landing portal preview has no invented figures (illustration); test-model how-it-works video removed; test model moved to tests/e2e; recorder uses the server's real model; time zone is a setting; mail sender and link address come from settings, not made-up defaults; exam progress shows only real states; outdated OpenRouter preset entry removed; guard test tests/no-dummy.test.ts
 - [ ] Record a real how-it-works video with the live Gemini model (needs a recording run against a server with the key)
+- [x] Tutor voice (Dec 25): Gemini TTS on the server (Interactions API), signed and CDN-cached sentence audio, played sentence by sentence with captions in step, stops on Raise hand and restarts the sentence on Continue, prefetches the next step, device voice fallback (tested with the voice service down), ElevenLabs adapter behind TTS_PROVIDER, timing logs without content or keys, /api/health/ai deep check. tutor e2e 34/34 with the server voice, 30/30 without
+- [ ] Gemini TTS checked against Google's real API with the live key (deploy thread: /api/health/ai and a lesson)
 
