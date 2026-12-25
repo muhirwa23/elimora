@@ -5,6 +5,9 @@ import { documentAccess, recordActivity } from "@/lib/access";
 import { forbidden, readJson, route, badRequest } from "@/lib/http";
 import { enqueue } from "@/lib/jobs";
 import { kickJobs } from "@/lib/background";
+
+// Queued AI work runs after the response (kickJobs), so give it room.
+export const maxDuration = 300;
 import { KIND_LABEL, STUDY_KINDS } from "@/lib/study/schemas";
 
 const body = z.object({

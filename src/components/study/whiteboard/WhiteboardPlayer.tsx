@@ -25,12 +25,12 @@ import {
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { z } from "zod";
 import { estimateSpeechMs, speak, speechSupported, splitForSpeech, stopAll, unlockSpeech } from "@/lib/client/speech";
-import { whiteboardStepSchema, type whiteboardSchema } from "@/lib/study/schemas";
+import { whiteboardStepSchema, type CheckQuestion, type whiteboardSchema } from "@/lib/study/schemas";
 import { Button, cn, ErrorNote, Pages } from "@/components/ui";
 import { Avatar } from "../Avatar";
 import type { StudyViewProps } from "../types";
 import { BOARD_CSS, BoardItem, SectionTitle, type MarkSpec, type Timing } from "./Elements";
-import { LessonEngine, resolveMarkTarget, splitWords, startsSection, wordAt, type Beat, type LessonState, type Narrator, type WhiteboardContent } from "./lesson";
+import { LessonEngine, resolveMarkTarget, splitWords, startsSection, whyNotText, wordAt, type Beat, type LessonState, type Narrator, type WhiteboardContent } from "./lesson";
 
 type Content = z.infer<typeof whiteboardSchema>;
 
@@ -229,8 +229,9 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
     engine.toggle();
   };
 
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const t = e.target as HTMLElement;
+  type KeyLike = Pick<KeyboardEvent, "key" | "code" | "altKey" | "ctrlKey" | "metaKey" | "preventDefault"> & { target: EventTarget | null };
+  const onKeyDown = (e: KeyLike | ReactKeyboardEvent<HTMLDivElement>) => {
+    const t = (e.target instanceof HTMLElement ? e.target : document.body) as HTMLElement;
     if (t.closest("input, textarea, select, [contenteditable='true']")) return;
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (st.status === "waiting" && st.waiting?.kind === "check" && /^[1-4]$/.test(e.key)) {
@@ -256,6 +257,34 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
       setPanel(null);
     }
   };
+
+  // Shortcuts keep working when focus falls back to the page (a pressed button disappears, a menu closes):
+  // always in full screen, and otherwise when the student last tapped inside the lesson.
+  const keyHandler = useRef(onKeyDown);
+  useEffect(() => {
+    keyHandler.current = onKeyDown;
+  });
+  useEffect(() => {
+    if (!started) return;
+    let lastInside = true;
+    const onPointer = (e: PointerEvent) => {
+      lastInside = !!rootRef.current?.contains(e.target as Node);
+    };
+    const onDocKey = (e: KeyboardEvent) => {
+      const root = rootRef.current;
+      const t = e.target as Node | null;
+      if (!root || (t && root.contains(t))) return; // the lesson's own handler has it
+      const onPage = !t || t === document.body || t === document.documentElement;
+      if (!onPage || !(focus || lastInside)) return;
+      keyHandler.current(e);
+    };
+    document.addEventListener("pointerdown", onPointer, true);
+    document.addEventListener("keydown", onDocKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer, true);
+      document.removeEventListener("keydown", onDocKey);
+    };
+  }, [started, focus]);
 
   const avatarMood = st.status === "asking" ? "thinking" : st.status === "done" || st.status === "intro" || st.status === "waiting" ? "happy" : "neutral";
 
@@ -443,6 +472,34 @@ function CheckCard({ beat, st, engine }: { beat: Beat; st: LessonState; engine: 
         })}
       </div>
       {waitingHere && <p className="mt-2 text-[12px] text-muted">Pick an answer (or press 1 to {check.options.length}). Raise your hand if you&apos;re not sure.</p>}
+      {answered && <CheckExplanation check={check} picked={picked} />}
+    </div>
+  );
+}
+
+/** After an answer the card says why, so the reason stays on the board after the tutor has said it. */
+function CheckExplanation({ check, picked }: { check: CheckQuestion; picked: number }) {
+  const right = picked === check.answer;
+  const whyNot = whyNotText(check, picked);
+  if (right && !check.explain) return null;
+  return (
+    <div
+      role="status"
+      data-wb-check-feedback
+      className={cn("mt-3 rounded-xl px-3.5 py-2.5 text-[14px] leading-relaxed", right ? "bg-lime/40 text-ink" : "bg-coral/10 text-ink")}
+    >
+      {right ? (
+        <p><b>That&apos;s right.</b> {check.explain}</p>
+      ) : (
+        <>
+          <p>
+            <b>Not quite.</b> {whyNot ? <>&ldquo;{check.options[picked]}&rdquo; isn&apos;t it: {whyNot}</> : null}
+          </p>
+          <p className="mt-1">
+            The answer is <b>{check.options[check.answer]}</b>.{check.explain ? <> {check.explain}</> : null}
+          </p>
+        </>
+      )}
     </div>
   );
 }

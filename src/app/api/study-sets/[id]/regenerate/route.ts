@@ -5,6 +5,9 @@ import { forbidden, notFound, route } from "@/lib/http";
 import { enqueue } from "@/lib/jobs";
 import { kickJobs } from "@/lib/background";
 
+// Queued AI work runs after the response (kickJobs), so give it room.
+export const maxDuration = 300;
+
 export const POST = route(async (_req, ctx: RouteContext<"/api/study-sets/[id]/regenerate">) => {
   const user = await requireUser();
   const { id } = await ctx.params;

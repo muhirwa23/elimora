@@ -56,11 +56,14 @@ async function handle(job: JobRow): Promise<void> {
 async function onFailure(job: JobRow, err: unknown) {
   const msg = err instanceof Error ? err.message : String(err);
   console.error(`job ${job.id} (${job.kind}) failed:`, err);
-  if (job.attempts >= MAX_ATTEMPTS) {
+  // A busy or failing AI model is already retried (and a backup model tried) inside the call. Retrying the whole
+  // job again would keep the student waiting for minutes, so AI failures end the job and show Try again.
+  const final = job.attempts >= MAX_ATTEMPTS || (job.kind !== "ingest" && (isAiError(err) || /^The AI model/.test(msg)));
+  if (final) {
     await db()`update jobs set status = 'failed', last_error = ${msg} where id = ${job.id}`;
     const { markFailed } = await import("./study/failures");
     // Learners see this message, so AI failures are put in plain words (and never carry a key).
-    const shown = isAiError(err) ? friendlyAiError(err) : msg;
+    const shown = isAiError(err) ? friendlyAiError(err) : /^The AI model/.test(msg) ? "The AI model returned something we couldn't use. Please try again." : msg;
     await markFailed(job.kind, job.payload, shown);
   } else {
     await db()`update jobs set status = 'queued', last_error = ${msg},

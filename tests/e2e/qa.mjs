@@ -136,7 +136,19 @@ await step("chat", async () => {
   await shot(page, "09-chat-answer", 6000);
   const chip = page.locator("button", { hasText: /^p\.\s?\d+$/ }).first();
   await chip.click();
+  await page.locator(".cite-highlight").first().waitFor({ timeout: 4000 }).catch(() => {
+    throw new Error("tapping a citation didn't highlight the cited passage");
+  });
   await shot(page, "10-citation-jump", 1500);
+});
+await step("citation link from another document highlights the passage", async () => {
+  const { chunks } = await json(req, "GET", `/api/documents/${docId}/pages`);
+  const target = chunks.find((c) => c.pageNo === 2) ?? chunks[chunks.length - 1];
+  await page.goto(`${BASE}/app/docs/${docId}?page=${target.pageNo}&chunk=${target.id}`);
+  await page.locator(".cite-highlight").first().waitFor({ timeout: 10000 }).catch(() => {
+    throw new Error("a ?chunk= link didn't highlight the cited passage");
+  });
+  await shot(page, "10a-citation-link", 800);
 });
 await step("selection toolbar", async () => {
   const span = page.locator(".textLayer span", { hasText: "Mitochondria" }).first();

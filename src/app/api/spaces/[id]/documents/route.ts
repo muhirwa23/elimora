@@ -5,6 +5,9 @@ import { spaceAccess, recordActivity, audit } from "@/lib/access";
 import { badRequest, forbidden, route } from "@/lib/http";
 import { enqueue } from "@/lib/jobs";
 import { kickJobs } from "@/lib/background";
+
+// Queued AI work runs after the response (kickJobs), so give it room.
+export const maxDuration = 300;
 import { assertPublicUrl } from "@/lib/ingest/web";
 
 const MAX_MB = Number(process.env.MAX_UPLOAD_MB || 50);

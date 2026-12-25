@@ -32,7 +32,7 @@ export const AnswerMarkdown = memo(function AnswerMarkdown({
           if (!c) return null;
           if (c.documentId && c.documentId !== docId) {
             return (
-              <Link href={`/app/docs/${c.documentId}?page=${c.pageNo}`} className={chipClass} title={`Open ${c.documentTitle ?? "the other document"}, page ${c.pageNo}`}>
+              <Link href={`/app/docs/${c.documentId}?page=${c.pageNo}${c.chunkId != null ? `&chunk=${c.chunkId}` : ""}`} className={chipClass} title={`Open ${c.documentTitle ?? "the other document"}, page ${c.pageNo}`}>
                 <FileText className="size-3" aria-hidden />
                 {shortTitle(c.documentTitle ?? "Doc", 14)} p.&nbsp;{c.pageNo}
               </Link>

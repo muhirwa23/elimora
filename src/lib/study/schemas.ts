@@ -84,7 +84,20 @@ export const podcastSchema = z.object({
   lines: z.array(z.object({ speaker: z.enum(["host", "guest"]).catch("host"), text: str })).min(2),
 });
 
-export const boardElementSchema = z.object({
+/** Models sometimes put an element's words under another name ("content", "body"...); keep them instead of drawing an empty card. */
+function normaliseElement(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const el = { ...(raw as Record<string, unknown>) };
+  const words = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
+  if (!words(el.text)) {
+    const alias = ["content", "body", "value", "label", "caption", "title", "note", "description"].map((k) => words(el[k])).find(Boolean);
+    if (alias) el.text = alias;
+    else if (Array.isArray(el.items) && el.type !== "list") el.text = el.items.filter((i) => typeof i === "string").join(" · ");
+  }
+  return el;
+}
+
+export const boardElementSchema = z.preprocess(normaliseElement, z.object({
   id: str,
   type: z.enum(["heading", "text", "math", "list", "table", "diagram", "note", "model3d"]).catch("text"),
   text: str.optional(),
@@ -95,7 +108,7 @@ export const boardElementSchema = z.object({
   edges: z.array(z.object({ from: str, to: str, label: str.optional() })).optional(),
   /** model3d: a name from Algojua's own model library (see src/lib/models3d), e.g. "atom:O" or "molecule:water". */
   model: str.optional(),
-});
+}));
 export type BoardElement = z.infer<typeof boardElementSchema>;
 
 /** A quick multiple-choice question the tutor asks during the lesson; the lesson waits for the answer. */
@@ -105,6 +118,8 @@ export const checkSchema = z
     options: z.array(str).min(2).max(4),
     answer: z.coerce.number().int(),
     explain: str.catch(""),
+    /** Optional: for each option, one short reason it is wrong ("" for the right one), said when a student picks it. */
+    whyNot: z.array(str).max(4).optional().catch(undefined),
   })
   .refine((c) => c.answer >= 0 && c.answer < c.options.length, "answer must point at an option");
 export type CheckQuestion = z.infer<typeof checkSchema>;

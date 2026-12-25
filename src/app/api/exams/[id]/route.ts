@@ -5,6 +5,9 @@ import { spaceAccess } from "@/lib/access";
 import { forbidden, notFound, readJson, route } from "@/lib/http";
 import { redactQuestion } from "@/lib/study/grading";
 import { kickJobs } from "@/lib/background";
+
+// Queued AI work runs after the response (kickJobs), so give it room.
+export const maxDuration = 300;
 import type { Question } from "@/lib/study/schemas";
 
 async function load(id: string) {

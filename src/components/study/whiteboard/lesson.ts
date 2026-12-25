@@ -76,9 +76,13 @@ export interface LessonState {
 function keyElements(beatKey: string, board: BoardElement[]): BoardEl[] {
   const seen = new Set<string>();
   // Only models from Algojua's own library are drawn; anything else the AI names becomes a plain note.
-  const safe = board.map((el): BoardElement =>
-    el.type === "model3d" && !isKnownModel(el.model ?? "") ? { id: el.id, type: "note", text: el.text || `3D model: ${el.model ?? ""}` } : el,
-  );
+  const safe = board
+    .map((el): BoardElement =>
+      el.type === "model3d" && !isKnownModel(el.model ?? "") ? { id: el.id, type: "note", text: el.text || `3D model: ${el.model ?? ""}` } : el,
+    )
+    // An element with nothing to show would draw as an empty card, so it is left off the board.
+    .map((el): BoardElement => (el.type === "list" && !el.items?.length && el.text ? { ...el, type: "text" } : el))
+    .filter(hasContent);
   return safe.map((el, i) => {
     let k = `${beatKey}/${el.id || `x${i}`}`;
     if (seen.has(k)) k += `~${i}`;
@@ -247,10 +251,43 @@ export function restOfSpeech(say: string, charIndex: number): string {
 }
 
 /** What the tutor says after a check question is answered. */
+/** What the tutor says after an answer: a wrong pick hears why it's wrong, then the right answer and why. */
 export function checkFeedback(check: CheckQuestion, picked: number): string {
   const right = picked === check.answer;
-  const why = check.explain ? ` ${check.explain}` : "";
-  return right ? `That's right!${why}` : `Not quite. The answer is "${check.options[check.answer]}".${why}`;
+  const why = check.explain ? ` ${sentence(check.explain)}` : "";
+  if (right) return `That's right!${why}`;
+  const notThis = check.whyNot?.[picked]?.trim();
+  const wrongPart = notThis ? ` "${check.options[picked]}" isn't it: ${sentence(notThis, false)}` : "";
+  return `Not quite.${wrongPart} The answer is "${check.options[check.answer]}".${why}`;
+}
+
+/** Why the picked option is wrong, for the card; empty when the lesson gave no reason. */
+export function whyNotText(check: CheckQuestion, picked: number): string {
+  return picked === check.answer ? "" : (check.whyNot?.[picked]?.trim() ?? "");
+}
+
+function sentence(t: string, capital = true): string {
+  const s = t.trim();
+  const c = capital ? s.charAt(0).toUpperCase() + s.slice(1) : s.charAt(0).toLowerCase() + s.slice(1);
+  return /[.!?]$/.test(c) ? c : `${c}.`;
+}
+
+function hasContent(el: BoardElement): boolean {
+  const t = (v?: string) => Boolean(v && v.trim());
+  switch (el.type) {
+    case "math":
+      return t(el.latex) || t(el.text);
+    case "list":
+      return Boolean(el.items?.some((i) => t(i)));
+    case "table":
+      return Boolean(el.rows?.length);
+    case "diagram":
+      return Boolean(el.nodes?.length);
+    case "model3d":
+      return t(el.model);
+    default:
+      return t(el.text);
+  }
 }
 
 export function splitWords(text: string): { text: string; start: number; end: number }[] {

@@ -91,4 +91,6 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [x] Whiteboard: video-style playback bar replaced by tutor controls (Raise hand, Pause the tutor / Continue, Part N/M with a More menu); tutor e2e 26/26 (Dec 25)
 - [x] Google Gemini as the server-wide AI model (GEMINI_API_KEY, optional GEMINI_MODEL / GEMINI_EMBEDDING_MODEL / GEMINI_REASONING_EFFORT); friendly AI error messages; Gemini preset in Settings; 14 unit tests; full tutor e2e run on the server-wide setting (Dec 25)
 - [ ] Gemini checked against Google's real API with a real key (needs the key in Vercel; not done from here)
+- [x] Live canvas test fixes (Dec 25): busy Gemini fails fast and tries a backup model (GEMINI_FALLBACK_MODEL); no endless spinner (sets stuck over 4 min are failed); AI failures end the job at once; raise-hand limit 120 s; chat and quick answers think minimally; empty note cards fixed; wrong check answers explained on the card; citation links light up the passage (?chunk=); shortcuts work without tapping the board; personal library has no lecturer approval; vercel.json pins fra1. Unit 127, API 64, tutor 30/30, QA clean, UAT 11/11.
+- [ ] Re-run the live canvas test on Vercel after deploy (deploy thread)
 

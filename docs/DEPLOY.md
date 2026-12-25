@@ -42,7 +42,7 @@ docker compose logs -f app worker
 Open `https://<your domain>` and choose **Get started > My school or university**. The first account becomes the admin.
 
 ## 6. Connect the AI model
-The simplest way is one server-wide Google Gemini key: put `GEMINI_API_KEY` in `.env` (or in Vercel's environment settings) and restart. Optional: `GEMINI_MODEL` (default `gemini-3.8-flash`), `GEMINI_EMBEDDING_MODEL` (default `gemini-embedding-001`, or `none`), `GEMINI_REASONING_EFFORT` (`minimal`, `low` default, `medium`, `high`). The key stays on the server: it is never sent to the browser or written to logs. A school that saves its own provider below uses that one instead.
+The simplest way is one server-wide Google Gemini key: put `GEMINI_API_KEY` in `.env` (or in Vercel's environment settings) and restart. Optional: `GEMINI_MODEL` (default `gemini-3.8-flash`), `GEMINI_EMBEDDING_MODEL` (default `gemini-embedding-001`, or `none`), `GEMINI_REASONING_EFFORT` (`minimal`, `low` default, `medium`, `high`). `GEMINI_FALLBACK_MODEL` (default `gemini-3.5-flash-lite`, or `none`) is tried when the main model is busy; every AI call gives up within about 90 seconds (45 seconds for a chat answer to start). On Vercel, `vercel.json` runs the functions in Frankfurt (`fra1`), next to the database. The key stays on the server: it is never sent to the browser or written to logs. A school that saves its own provider below uses that one instead.
 
 In the app: **Settings > AI model**. Pick DeepSeek or OpenRouter, paste your API key, choose the default model, then **Test connection**. Without a model the app still works: answers quote the notes and study sets are built from the notes' own sentences.
 

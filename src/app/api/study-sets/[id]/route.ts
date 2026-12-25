@@ -5,6 +5,10 @@ import { studySetAccess } from "@/lib/access";
 import { forbidden, notFound, readJson, route } from "@/lib/http";
 import { schemaFor, type StudyKind } from "@/lib/study/schemas";
 import { kickJobs } from "@/lib/background";
+import { expireIfStuck } from "@/lib/study/failures";
+
+// Polling this route also runs queued jobs after the response (kickJobs), so give that work room.
+export const maxDuration = 300;
 
 async function load(userId: string, id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
@@ -18,9 +22,12 @@ async function load(userId: string, id: string) {
 export const GET = route(async (_req, ctx: RouteContext<"/api/study-sets/[id]">) => {
   const user = await requireUser();
   const { id } = await ctx.params;
-  const set = await load(user.id, id);
+  let set = await load(user.id, id);
   const { access } = await studySetAccess(user, set);
-  if (set.status === "queued" || set.status === "running") kickJobs();
+  if (set.status === "queued" || set.status === "running") {
+    if (await expireIfStuck(id)) set = await load(user.id, id);
+    else kickJobs();
+  }
   let progress: readonly unknown[] = [];
   if (set.kind === "flashcards") {
     progress = await db()`select card_no, due_at, reps, lapses from card_reviews where user_id = ${user.id} and set_id = ${id}`;

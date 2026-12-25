@@ -438,3 +438,36 @@ describe("restOfSpeech", () => {
     expect(restOfSpeech(say, say.length)).toBe("");
   });
 });
+
+describe("fixes from the live canvas test", () => {
+  const check = { prompt: "Which cells have the most mitochondria?", options: ["Muscle cells", "Fat cells", "Skin cells"], answer: 0, explain: "they use the most energy", whyNot: ["", "fat cells mostly store energy", ""] };
+
+  it("a wrong answer hears why it is wrong, then the right answer and why", async () => {
+    const { checkFeedback, whyNotText } = await import("../src/components/study/whiteboard/lesson");
+    expect(checkFeedback(check, 1)).toBe('Not quite. "Fat cells" isn\'t it: fat cells mostly store energy. The answer is "Muscle cells". They use the most energy.');
+    // No reason given for that option: still the right answer and why.
+    expect(checkFeedback(check, 2)).toBe('Not quite. The answer is "Muscle cells". They use the most energy.');
+    expect(checkFeedback(check, 0)).toBe("That's right! They use the most energy.");
+    expect(whyNotText(check, 1)).toBe("fat cells mostly store energy");
+    expect(whyNotText(check, 0)).toBe("");
+  });
+
+  it("keeps a note's words when the model names the field differently", async () => {
+    const { boardElementSchema, whiteboardStepSchema } = await import("../src/lib/study/schemas");
+    expect(boardElementSchema.parse({ id: "q1", type: "note", content: "No oxygen → lactic acid" }).text).toBe("No oxygen → lactic acid");
+    expect(boardElementSchema.parse({ id: "q2", type: "note", body: "Body words" }).text).toBe("Body words");
+    expect(boardElementSchema.parse({ id: "q3", type: "text", text: "Kept", content: "Not used" }).text).toBe("Kept");
+    const step = whiteboardStepSchema.parse({ say: "Hi", board: [{ id: "a", type: "note", value: "Value words" }], pages: [] });
+    expect(step.board[0].text).toBe("Value words");
+    expect(step.board[0].type).toBe("note");
+  });
+
+  it("leaves empty elements off the board instead of drawing blank cards", () => {
+    const content: WhiteboardContent = {
+      title: "T",
+      sections: [{ title: "S", steps: [{ say: "x", board: [{ id: "e1", type: "note", text: "" }, { id: "e2", type: "text", text: "Kept" }, { id: "e3", type: "list", items: [] }, { id: "e4", type: "list", text: "A list written as a sentence" }, { id: "e5", type: "math" }], mark: null, pages: [] }] }],
+    };
+    const board = buildBeats(content)[0].board;
+    expect(board.map((b) => [b.id, b.type])).toEqual([["e2", "text"], ["e4", "text"]]);
+  });
+});

@@ -1,5 +1,5 @@
 "use client";
-import { useState, type ComponentType } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import { BadgeCheck, CircleDashed, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
 import { api, useApi } from "@/lib/client/api";
 import { Badge, Button, cn, Spinner } from "@/components/ui";
@@ -120,9 +120,7 @@ export function StudySetView({
         </div>
         <div>
           <h2 className="font-display text-[18px] font-bold">Making your {label}…</h2>
-          <p className="mt-1 max-w-xs text-[13.5px] leading-relaxed text-muted">
-            We&apos;re reading the document page by page. This can take up to a minute, so feel free to keep chatting.
-          </p>
+          <MakingNote since={set.updatedAt} onRetry={remake} retrying={busy === "remake"} />
         </div>
         <div className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-sage" aria-hidden>
           <div className="el-shimmer h-full w-1/3 rounded-full bg-gradient-to-r from-lime via-mint to-lime" />
@@ -169,7 +167,8 @@ export function StudySetView({
         <h2 className="min-w-0 flex-1 truncate font-display text-[15.5px] font-bold" title={set.title}>
           {set.title}
         </h2>
-        {set.approvedAt ? (
+        {/* Approval is a class thing: in a personal library nobody else checks the set. */}
+        {kindOfSpace !== "class" ? null : set.approvedAt ? (
           <Badge tone="mint">
             <BadgeCheck className="size-3" /> Checked by your lecturer
           </Badge>
@@ -183,7 +182,7 @@ export function StudySetView({
         {set.content.offline && <Badge tone="sage">Made without AI</Badge>}
         {access === "manage" && (
           <div className="flex w-full items-center gap-1 sm:w-auto">
-            <Button
+            {kindOfSpace === "class" && <Button
               size="sm"
               variant={set.approvedAt ? "ghost" : "soft"}
               loading={busy === "approve"}
@@ -191,7 +190,7 @@ export function StudySetView({
               icon={<BadgeCheck className="size-3.5" />}
             >
               {set.approvedAt ? "Unapprove" : "Approve"}
-            </Button>
+            </Button>}
             <Button size="sm" variant="ghost" loading={busy === "remake"} onClick={remake} icon={<RefreshCw className="size-3.5" />}>
               Remake
             </Button>
@@ -219,3 +218,28 @@ export function StudySetView({
     </div>
   );
 }
+
+/** The wait message, with an honest update when it runs long and a way out (the server also gives up after a few minutes). */
+function MakingNote({ since, onRetry, retrying }: { since: string; onRetry: () => void; retrying: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 5000);
+    return () => window.clearInterval(t);
+  }, []);
+  const secs = Math.max(0, (now - new Date(since).getTime()) / 1000);
+  return (
+    <>
+      <p className="mt-1 max-w-xs text-[13.5px] leading-relaxed text-muted">
+        {secs < 75
+          ? "We're reading the document page by page. This usually takes under a minute, so feel free to keep chatting."
+          : "The AI model is slower than usual right now. We'll keep trying for a little longer."}
+      </p>
+      {secs >= 150 && (
+        <Button variant="outline" size="sm" className="mt-3" icon={<RefreshCw className="size-4" />} loading={retrying} onClick={onRetry}>
+          Start again
+        </Button>
+      )}
+    </>
+  );
+}
+

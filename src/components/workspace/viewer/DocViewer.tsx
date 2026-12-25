@@ -49,11 +49,13 @@ export interface DocViewerProps {
   refreshHighlights: () => void;
   jump: JumpTarget | null;
   initialPage: number | null;
+  /** With initialPage: the cited paragraph to scroll to and light up. */
+  initialChunk?: string | null;
   speechLang: string;
   onAsk: (selection: string, question?: string) => void;
 }
 
-export function DocViewer({ doc, pages, chunks, highlights, refreshHighlights, jump, initialPage, speechLang, onAsk }: DocViewerProps) {
+export function DocViewer({ doc, pages, chunks, highlights, refreshHighlights, jump, initialPage, initialChunk, speechLang, onAsk }: DocViewerProps) {
   const isPdf = doc.kind === "pdf";
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
@@ -201,7 +203,8 @@ export function DocViewer({ doc, pages, chunks, highlights, refreshHighlights, j
     (f: Omit<Flash, "key">) => {
       window.clearTimeout(flashTimer.current);
       setFlash({ ...f, key: Date.now() });
-      flashTimer.current = window.setTimeout(() => setFlash(null), 4500);
+      // Long enough to find the passage after the scroll ends.
+      flashTimer.current = window.setTimeout(() => setFlash(null), 8000);
     },
     [],
   );
@@ -239,9 +242,15 @@ export function DocViewer({ doc, pages, chunks, highlights, refreshHighlights, j
   const didInitial = useRef(false);
   useEffect(() => {
     if (didInitial.current || !initialPage || !pageNumbers.length) return;
+    if (initialChunk && !chunkById.has(String(initialChunk)) && !chunks.length) return; // wait for the paragraphs
     didInitial.current = true;
+    if (initialChunk && chunkById.has(String(initialChunk))) {
+      // Two frames: the pages must be laid out before the paragraph can be scrolled to.
+      requestAnimationFrame(() => requestAnimationFrame(() => goTo(initialPage, initialChunk)));
+      return;
+    }
     requestAnimationFrame(() => scrollToPage(Math.min(initialPage, pageNumbers[pageNumbers.length - 1]), false));
-  }, [initialPage, pageNumbers, scrollToPage]);
+  }, [initialPage, initialChunk, chunkById, chunks.length, pageNumbers, scrollToPage, goTo]);
 
   /* ---------- read aloud ---------- */
   const reader = useReadAloud(chunks, speechLang);

@@ -29,7 +29,7 @@ const lesson = {
       steps: [
         { say: "It happens in the mitochondria. Follow the energy from glucose all the way to ATP.", board: [{ id: "d1", type: "diagram", nodes: [{ id: "g", label: "Glucose" }, { id: "mi", label: "Mitochondrion" }, { id: "a", label: "ATP" }], edges: [{ from: "g", to: "mi", label: "+ oxygen" }, { from: "mi", to: "a", label: "up to 38" }] }], mark: null, pages: [1, 2] },
         { say: "Here is a mitochondrion. Turn it around and look at the folds inside.", board: [{ id: "m1", type: "model3d", model: "mitochondrion", text: "Inside a mitochondrion" }], mark: null, pages: [2] },
-        { say: "So cells that use a lot of energy, like muscle cells, are packed with mitochondria.", board: [{ id: "n1", type: "note", text: "More energy used → more mitochondria" }], mark: { target: "n1", style: "underline" }, pages: [2], check: { prompt: "Which cells have the most mitochondria?", options: ["Muscle cells", "Fat cells", "Skin cells"], answer: 0, explain: "Muscle cells use the most energy, so they need the most ATP." } },
+        { say: "So cells that use a lot of energy, like muscle cells, are packed with mitochondria.", board: [{ id: "n1", type: "note", text: "More energy used → more mitochondria" }], mark: { target: "n1", style: "underline" }, pages: [2], check: { prompt: "Which cells have the most mitochondria?", options: ["Muscle cells", "Fat cells", "Skin cells"], answer: 0, explain: "Muscle cells use the most energy, so they need the most ATP.", whyNot: ["", "Fat cells mostly store energy and use little of it.", "Skin cells do little work, so they need fewer mitochondria."] } },
       ],
     },
     {
@@ -96,7 +96,7 @@ function answer(kind, prompt) {
     const q = /Student question: (.*)/.exec(prompt)?.[1] ?? "";
     if (/simpl/i.test(q)) return JSON.stringify({ steps: [{ say: "Think of glucose as fuel and the mitochondrion as an engine. Oxygen lets the engine burn the fuel fully and make lots of ATP.", board: [{ id: "q2", type: "diagram", nodes: [{ id: "f", label: "Glucose (fuel)" }, { id: "e", label: "Mitochondrion (engine)" }, { id: "p", label: "ATP (energy)" }], edges: [{ from: "f", to: "e", label: "+ oxygen" }, { from: "e", to: "p" }] }], mark: null, pages: [1, 2] }] });
     if (/molecule|water|shape/i.test(q)) return JSON.stringify({ steps: [{ say: "Respiration also makes water. Here is a water molecule: two hydrogens joined to one oxygen, bent at about 104 degrees.", board: [{ id: "q3", type: "model3d", model: "molecule:water", text: "A water molecule" }], mark: null, pages: [1] }] });
-    return JSON.stringify({ steps: [{ say: "Good question. Without oxygen, muscles make lactic acid instead, and get only 2 ATP from each glucose.", board: [{ id: "q1", type: "note", text: "No oxygen → lactic acid + 2 ATP" }], mark: null, pages: [2] }] });
+    return JSON.stringify({ steps: [{ say: "Good question. Without oxygen, muscles make lactic acid instead, and get only 2 ATP from each glucose.", board: [{ id: "q1", type: "note", content: "No oxygen → lactic acid + 2 ATP" }], mark: null, pages: [2] }] });
   }
   if (kind !== "chat") return JSON.stringify(other[kind]);
   const a = cite(prompt, "Muscle cells");

@@ -90,7 +90,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/chats/[id]/message
             },
           ];
           send(ctl, { type: "status", text: "Writing the answer" });
-          for await (const delta of streamChat(provider, { institutionId: space.institutionId, userId: user.id, purpose: "chat" }, messages, { model })) {
+          for await (const delta of streamChat(provider, { institutionId: space.institutionId, userId: user.id, purpose: "chat" }, messages, { model, speed: "fast", deadlineMs: 45_000 })) {
             full += delta;
             send(ctl, { type: "delta", text: delta });
           }

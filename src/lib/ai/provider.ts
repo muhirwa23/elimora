@@ -19,6 +19,17 @@ export interface ProviderConfig {
   /** Google Gemini through its OpenAI-compatible endpoint: adds a thinking level and tolerates JSON mode being refused. */
   gemini?: boolean;
   reasoningEffort?: "minimal" | "low" | "medium" | "high";
+  /** Tried in order when the chosen model is busy, overloaded or too slow. */
+  fallbackModels?: string[];
+}
+
+/** Options for one AI call. deadlineMs bounds the whole call, fallbacks included; speed "fast" thinks as little as possible. */
+export interface CallOptions {
+  model?: string | null;
+  temperature?: number;
+  maxTokens?: number;
+  deadlineMs?: number;
+  speed?: "fast" | "careful";
 }
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
@@ -33,6 +44,8 @@ export const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta
 /** Current low-cost Gemini Flash model (Google's model list, Dec 2026). Override with GEMINI_MODEL. */
 export const GEMINI_DEFAULT_MODEL = "gemini-3.8-flash";
 export const GEMINI_DEFAULT_EMBEDDING = "gemini-embedding-001";
+/** A lighter model with its own capacity, used when the main one is busy. Override with GEMINI_FALLBACK_MODEL ("none" turns it off). */
+export const GEMINI_DEFAULT_FALLBACK = "gemini-3.5-flash-lite";
 type Env = Record<string, string | undefined>;
 const EFFORTS = ["minimal", "low", "medium", "high"] as const;
 
@@ -47,7 +60,8 @@ export function isGeminiUrl(baseUrl: string): boolean {
 /**
  * Server-wide Google Gemini model, read from server settings only (never sent to the browser):
  * GEMINI_API_KEY (required), GEMINI_MODEL (optional, comma list; the first is the default),
- * GEMINI_EMBEDDING_MODEL (optional, "none" turns meaning-based search off), GEMINI_REASONING_EFFORT (optional).
+ * GEMINI_EMBEDDING_MODEL (optional, "none" turns meaning-based search off), GEMINI_REASONING_EFFORT (optional),
+ * GEMINI_FALLBACK_MODEL (optional, comma list, "none" turns it off).
  */
 export function geminiProvider(env: Env = process.env): ProviderConfig | null {
   const apiKey = env.GEMINI_API_KEY?.trim();
@@ -55,6 +69,8 @@ export function geminiProvider(env: Env = process.env): ProviderConfig | null {
   const models = (env.GEMINI_MODEL || GEMINI_DEFAULT_MODEL).split(",").map((m) => m.trim()).filter(Boolean);
   const embedding = (env.GEMINI_EMBEDDING_MODEL ?? "").trim();
   const effort = (env.GEMINI_REASONING_EFFORT ?? "low").trim().toLowerCase();
+  const fallbackRaw = (env.GEMINI_FALLBACK_MODEL ?? GEMINI_DEFAULT_FALLBACK).trim();
+  const fallbackModels = fallbackRaw.toLowerCase() === "none" ? [] : fallbackRaw.split(",").map((m) => m.trim()).filter(Boolean);
   return {
     source: "environment",
     name: "Google Gemini",
@@ -65,6 +81,7 @@ export function geminiProvider(env: Env = process.env): ProviderConfig | null {
     embeddingModel: embedding.toLowerCase() === "none" ? null : embedding || GEMINI_DEFAULT_EMBEDDING,
     gemini: true,
     reasoningEffort: (EFFORTS as readonly string[]).includes(effort) ? (effort as ProviderConfig["reasoningEffort"]) : "low",
+    fallbackModels,
   };
 }
 
@@ -137,8 +154,59 @@ async function logUsage(meta: CallMeta, model: string, usage?: { prompt_tokens?:
 }
 
 /** Extra request fields per provider. Gemini 3 models always think; a low level keeps answers quick and cheap. */
-function extras(p: ProviderConfig): Record<string, unknown> {
-  return p.gemini && p.reasoningEffort ? { reasoning_effort: p.reasoningEffort } : {};
+function extras(p: ProviderConfig, speed?: CallOptions["speed"]): Record<string, unknown> {
+  if (!p.gemini || !p.reasoningEffort) return {};
+  return { reasoning_effort: speed === "fast" ? "minimal" : p.reasoningEffort };
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Busy, overloaded, rate-limited, timed out or unreachable: worth a moment's wait or another model. */
+export function isTransientAiError(err: unknown): boolean {
+  const status = statusOf(err);
+  if (status !== undefined) return [408, 409, 425, 429, 500, 502, 503, 504].includes(status);
+  const name = (err as { constructor?: { name?: string } })?.constructor?.name ?? "";
+  if (/APIConnection(Timeout)?Error|AbortError|TimeoutError/.test(name)) return true;
+  return /timed? ?out|etimedout|econnreset|fetch failed|connection error|overloaded|unavailable/i.test(err instanceof Error ? err.message : String(err));
+}
+
+/** The provider refused the thinking level (an older or non-thinking model), so we can retry without it. */
+function effortRefused(err: unknown): boolean {
+  return statusOf(err) === 400 && /reasoning|thinking/i.test(err instanceof Error ? err.message : String(err));
+}
+
+/**
+ * Runs one AI request against the chosen model, then the fallback models, within one time budget.
+ * Each try gets its own timeout and no hidden SDK retries, so a busy model fails in seconds, not minutes.
+ */
+export async function withFallback<R>(
+  p: ProviderConfig,
+  requested: string | null | undefined,
+  deadlineMs: number,
+  run: (model: string, req: { timeout: number; maxRetries: number }) => Promise<R>,
+): Promise<{ result: R; model: string }> {
+  const first = pickModel(p, requested);
+  const others = (p.fallbackModels ?? []).filter((m) => m !== first);
+  // With no other model, one short pause and a second try on the same model.
+  const plan = others.length ? [first, ...others] : [first, first];
+  const end = Date.now() + deadlineMs;
+  let last: unknown = null;
+  for (let i = 0; i < plan.length; i++) {
+    const left = end - Date.now();
+    if (left < 3000) break;
+    const isLast = i === plan.length - 1;
+    // Leave time for the next model when this one hangs.
+    const timeout = isLast ? left : Math.max(3000, Math.round(left * (i === 0 ? 0.6 : 0.5)));
+    try {
+      return { result: await run(plan[i], { timeout, maxRetries: 0 }), model: plan[i] };
+    } catch (err) {
+      last = err;
+      const modelMissing = statusOf(err) === 404;
+      if (!isTransientAiError(err) && !(modelMissing && !isLast)) throw err;
+      if (!others.length && !isLast) await sleep(Math.min(1500, Math.max(0, (end - Date.now()) / 4)));
+    }
+  }
+  throw last ?? Object.assign(new Error("The AI model timed out."), { status: 504 });
 }
 
 function statusOf(err: unknown): number | undefined {
@@ -167,7 +235,14 @@ export function friendlyAiError(err: unknown): string {
   if (status === 404 || /model.*not found|not found.*model|is not supported/.test(msg)) {
     return "The AI model name isn't available. An admin needs to check the model setting.";
   }
-  if (/timed? ?out|etimedout|econnreset|fetch failed|connection error/.test(msg)) {
+  if ((status !== undefined && status >= 500) || /overloaded|unavailable|high demand/.test(msg)) {
+    return "The AI model is very busy right now. Please try again in a minute.";
+  }
+  const name = (err as { constructor?: { name?: string } })?.constructor?.name ?? "";
+  if (status === 408 || /Timeout/.test(name) || /timed? ?out|etimedout/.test(msg)) {
+    return "The AI model took too long to answer. Please try again in a minute.";
+  }
+  if (/econnreset|fetch failed|connection error/.test(msg) || /APIConnectionError/.test(name)) {
     return "Couldn't reach the AI model. Please try again.";
   }
   return "The AI model couldn't finish this. Please try again.";
@@ -182,17 +257,29 @@ export async function* streamChat(
   p: ProviderConfig,
   meta: CallMeta,
   messages: ChatMessage[],
-  opts: { model?: string | null; temperature?: number; maxTokens?: number } = {},
+  opts: CallOptions = {},
 ): AsyncGenerator<string> {
-  const model = pickModel(p, opts.model);
-  const stream = await clientFor(p).chat.completions.create({
-    model,
-    messages,
-    stream: true,
-    stream_options: { include_usage: true },
-    temperature: opts.temperature ?? 0.3,
-    max_tokens: opts.maxTokens ?? 1600,
-    ...extras(p),
+  // The deadline covers getting the answer started; once words flow, the answer streams to the end.
+  const { result: stream, model } = await withFallback(p, opts.model, opts.deadlineMs ?? 45_000, async (m, req) => {
+    const body = (withEffort: boolean) =>
+      clientFor(p).chat.completions.create(
+        {
+          model: m,
+          messages,
+          stream: true,
+          stream_options: { include_usage: true },
+          temperature: opts.temperature ?? 0.3,
+          max_tokens: opts.maxTokens ?? 1600,
+          ...(withEffort ? extras(p, opts.speed) : {}),
+        },
+        req,
+      );
+    try {
+      return await body(true);
+    } catch (err) {
+      if (!effortRefused(err)) throw err;
+      return body(false);
+    }
   });
   let usage: { prompt_tokens?: number; completion_tokens?: number } | null = null;
   for await (const part of stream) {
@@ -207,26 +294,34 @@ export async function complete(
   p: ProviderConfig,
   meta: CallMeta,
   messages: ChatMessage[],
-  opts: { model?: string | null; temperature?: number; maxTokens?: number; json?: boolean } = {},
+  opts: CallOptions & { json?: boolean } = {},
 ): Promise<string> {
-  const model = pickModel(p, opts.model);
-  const request = (json: boolean) =>
-    clientFor(p).chat.completions.create({
-      model,
-      messages,
-      temperature: opts.temperature ?? 0.3,
-      max_tokens: opts.maxTokens ?? 4000,
-      ...(json ? { response_format: { type: "json_object" as const } } : {}),
-      ...extras(p),
-    });
-  let res;
-  try {
-    res = await request(!!opts.json);
-  } catch (err) {
-    // The prompt already asks for JSON and extractJson copes with fences, so JSON mode is a nice-to-have.
-    if (!opts.json || !jsonModeRefused(err)) throw err;
-    res = await request(false);
-  }
+  const { result: res, model } = await withFallback(p, opts.model, opts.deadlineMs ?? 90_000, async (m, req) => {
+    const request = (json: boolean, withEffort: boolean) =>
+      clientFor(p).chat.completions.create(
+        {
+          model: m,
+          messages,
+          temperature: opts.temperature ?? 0.3,
+          max_tokens: opts.maxTokens ?? 4000,
+          ...(json ? { response_format: { type: "json_object" as const } } : {}),
+          ...(withEffort ? extras(p, opts.speed) : {}),
+        },
+        req,
+      );
+    let json = !!opts.json;
+    let withEffort = true;
+    for (let i = 0; ; i++) {
+      try {
+        return await request(json, withEffort);
+      } catch (err) {
+        // The prompt already asks for JSON and extractJson copes with fences, so JSON mode is a nice-to-have.
+        if (i < 2 && json && jsonModeRefused(err)) json = false;
+        else if (i < 2 && withEffort && effortRefused(err)) withEffort = false;
+        else throw err;
+      }
+    }
+  });
   await logUsage(meta, model, res.usage);
   return res.choices[0]?.message?.content ?? "";
 }
@@ -249,12 +344,15 @@ export async function completeJson<T>(
   meta: CallMeta,
   messages: ChatMessage[],
   schema: z.ZodType<T>,
-  opts: { model?: string | null; temperature?: number; maxTokens?: number } = {},
+  opts: CallOptions = {},
 ): Promise<T> {
   let lastErr = "";
   const convo = [...messages];
+  const end = Date.now() + (opts.deadlineMs ?? 90_000);
   for (let attempt = 0; attempt < 2; attempt++) {
-    const raw = await complete(p, meta, convo, { ...opts, json: true });
+    const left = end - Date.now();
+    if (attempt > 0 && left < 5000) break;
+    const raw = await complete(p, meta, convo, { ...opts, json: true, deadlineMs: Math.max(left, 5000) });
     try {
       return schema.parse(extractJson(raw));
     } catch (err) {
@@ -268,7 +366,7 @@ export async function completeJson<T>(
 
 export async function embed(p: ProviderConfig, meta: CallMeta, texts: string[]): Promise<number[][] | null> {
   if (!p.embeddingModel || !texts.length) return null;
-  const res = await clientFor(p).embeddings.create({ model: p.embeddingModel, input: texts });
+  const res = await clientFor(p).embeddings.create({ model: p.embeddingModel, input: texts }, { timeout: 20_000, maxRetries: 1 });
   await logUsage(meta, p.embeddingModel, { prompt_tokens: res.usage?.prompt_tokens, completion_tokens: 0 });
   return res.data.sort((a, b) => a.index - b.index).map((d) => d.embedding as number[]);
 }
@@ -281,8 +379,8 @@ export async function testProvider(p: ProviderConfig): Promise<{ ok: boolean; me
       messages: [{ role: "user", content: "Reply with the single word: ready" }],
       // Thinking models spend output tokens before they answer, so leave room.
       max_tokens: p.gemini ? 200 : 5,
-      ...extras(p),
-    });
+      ...extras(p, "fast"),
+    }, { timeout: 30_000, maxRetries: 0 });
     return { ok: true, message: `Connected. ${p.defaultModel} replied "${(out.choices[0]?.message?.content || "").trim()}".` };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

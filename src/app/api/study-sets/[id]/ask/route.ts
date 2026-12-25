@@ -6,9 +6,10 @@ import { HttpError, forbidden, notFound, readJson, route } from "@/lib/http";
 import { providerFor, completeJson, friendlyAiError } from "@/lib/ai/provider";
 import { searchPassages } from "@/lib/retrieval";
 import { whiteboardStepSchema } from "@/lib/study/schemas";
-import { modelMenu } from "@/lib/models3d/catalog";
+import { boardElementGuide } from "@/lib/study/prompts";
 
-export const maxDuration = 60;
+// A busy model can be slow; the call itself gives up after 75 seconds and tries the backup model first.
+export const maxDuration = 120;
 
 const body = z.object({ question: z.string().trim().min(1).max(1000), sectionTitle: z.string().max(200).optional(), recent: z.string().max(3000).optional() });
 const answerSchema = z.object({ steps: z.array(whiteboardStepSchema).min(1).max(3) });
@@ -48,11 +49,11 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/as
       },
       {
         role: "user",
-        content: `Current section: ${input.sectionTitle ?? ""}\nWhat was just on the board: ${input.recent ?? ""}\nStudent question: ${input.question}\n\nMATERIAL:\n${passages.map((p) => `[p.${p.pageNo}] ${p.text}`).join("\n\n")}\n\nReturn {"steps":[{"say": spoken answer (1-3 sentences), "board": [elements as in the lesson: {"id","type":"text"|"math"|"list"|"note"|"diagram"|"table"|"model3d",...}], "mark": null, "pages": number[]}]}. Use ids starting with "q". A model3d element has "model": one of ${modelMenu()}, and "text": a caption; use one only if a 3D view really helps answer the question. Explain simply, like a patient tutor, and connect the answer back to what was on the board.`,
+        content: `Current section: ${input.sectionTitle ?? ""}\nWhat was just on the board: ${input.recent ?? ""}\nStudent question: ${input.question}\n\nMATERIAL:\n${passages.map((p) => `[p.${p.pageNo}] ${p.text}`).join("\n\n")}\n\nReturn {"steps":[{"say": spoken answer (1-3 sentences), "board": [Element, 1-3 of them], "mark": null, "pages": number[]}]}. ${boardElementGuide()}\nUse ids starting with "q". Every note or text element must have its words in "text". Explain simply, like a patient tutor, and connect the answer back to what was on the board.`,
       },
     ],
     answerSchema,
-    { maxTokens: 1500 },
+    { maxTokens: 1500, speed: "fast", deadlineMs: 75_000 },
   ).catch((err) => {
     console.error("whiteboard question failed", err);
     throw new HttpError(502, friendlyAiError(err), "ai_failed");

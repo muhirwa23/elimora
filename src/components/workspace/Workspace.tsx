@@ -19,6 +19,8 @@ export function Workspace({ id }: { id: string }) {
   const router = useRouter();
   const search = useSearchParams();
   const pageParam = Number(search.get("page")) || null;
+  // A citation from another document links here with ?page=N&chunk=ID so the cited paragraph lights up.
+  const chunkParam = search.get("chunk");
   const setParam = search.get("set");
   const { data: me } = useMe();
   const { data, error, mutate } = useApi<DocResponse>(`/api/documents/${id}`, {
@@ -37,15 +39,15 @@ export function Workspace({ id }: { id: string }) {
   useEffect(() => {
     if (pageParam && pageParam !== firstPage.current) {
       firstPage.current = pageParam;
-      setJump({ pageNo: pageParam, nonce: Date.now() });
+      setJump({ pageNo: pageParam, chunkId: chunkParam, nonce: Date.now() });
       setMobileView("doc");
     }
-  }, [pageParam]);
+  }, [pageParam, chunkParam]);
 
   const onCite = useCallback(
     (c: Citation) => {
       if (c.documentId && c.documentId !== id) {
-        router.push(`/app/docs/${c.documentId}?page=${c.pageNo}`);
+        router.push(`/app/docs/${c.documentId}?page=${c.pageNo}${c.chunkId != null ? `&chunk=${c.chunkId}` : ""}`);
         return;
       }
       setMobileView("doc");
@@ -198,6 +200,7 @@ export function Workspace({ id }: { id: string }) {
               refreshHighlights={refreshHighlights}
               jump={jump}
               initialPage={pageParam}
+              initialChunk={chunkParam}
               speechLang={SPEECH_LANG[me?.user.language ?? "en"] ?? "en-GB"}
               onAsk={onAsk}
             />

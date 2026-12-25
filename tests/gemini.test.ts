@@ -9,6 +9,7 @@ vi.mock("@/lib/db", () => ({ db: () => () => Promise.resolve([]) }));
 import {
   GEMINI_BASE_URL,
   GEMINI_DEFAULT_EMBEDDING,
+  GEMINI_DEFAULT_FALLBACK,
   GEMINI_DEFAULT_MODEL,
   complete,
   completeJson,
@@ -97,6 +98,9 @@ let base = "";
 let seen: Seen[] = [];
 let refuseJsonMode = false;
 let badKey = false;
+let busyModels = new Set<string>();
+let hangModels = new Set<string>();
+let refuseEffort = false;
 
 beforeAll(async () => {
   server = http.createServer((req, res) => {
@@ -109,6 +113,9 @@ beforeAll(async () => {
         res.writeHead(status, { "content-type": "application/json" });
         res.end(JSON.stringify(obj));
       };
+      if (hangModels.has(String(body.model))) return; // never answers, like an overloaded model
+      if (busyModels.has(String(body.model))) return send(503, { error: { code: 503, message: "The model is overloaded. Please try again later.", status: "UNAVAILABLE" } });
+      if (refuseEffort && body.reasoning_effort) return send(400, { error: { code: 400, message: "Thinking level is not supported for this model.", status: "INVALID_ARGUMENT" } });
       if (badKey) return send(400, [{ error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } }]);
       if (req.url?.endsWith("/embeddings")) {
         const input = body.input as string[];
@@ -128,14 +135,21 @@ beforeAll(async () => {
       send(200, { id: "1", object: "chat.completion", model: body.model, choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }], usage: { prompt_tokens: 5, completion_tokens: 2 } });
     });
   });
+  server.keepAliveTimeout = 1;
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1beta/openai/`;
 });
-afterAll(() => server.close());
+afterAll(() => {
+  server.closeAllConnections();
+  server.close();
+});
 beforeEach(() => {
   seen = [];
   refuseJsonMode = false;
   badKey = false;
+  busyModels = new Set();
+  hangModels = new Set();
+  refuseEffort = false;
 });
 
 const provider = (extra: Record<string, string> = {}) => geminiProvider({ GEMINI_API_KEY: KEY, GEMINI_BASE_URL: base, ...extra })!;
@@ -191,5 +205,74 @@ describe("calls to Gemini", () => {
     const r = await testProvider(provider());
     expect(r.ok).toBe(true);
     expect(seen[0].body.max_tokens).toBe(200);
+  });
+});
+
+describe("when Gemini is busy", () => {
+  it("defaults to a lighter backup model", () => {
+    expect(provider().fallbackModels).toEqual([GEMINI_DEFAULT_FALLBACK]);
+    expect(geminiProvider({ GEMINI_API_KEY: KEY, GEMINI_FALLBACK_MODEL: "none" })!.fallbackModels).toEqual([]);
+    expect(geminiProvider({ GEMINI_API_KEY: KEY, GEMINI_FALLBACK_MODEL: "a, b" })!.fallbackModels).toEqual(["a", "b"]);
+  });
+
+  it("switches to the backup model straight away", async () => {
+    busyModels.add(GEMINI_DEFAULT_MODEL);
+    const started = Date.now();
+    const out = await complete(provider(), meta, [{ role: "user", content: "hi" }]);
+    expect(out).toBe("ready");
+    expect(seen.map((x) => x.body.model)).toEqual([GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_FALLBACK]);
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it("moves on when the main model hangs, within the time limit", async () => {
+    hangModels.add(GEMINI_DEFAULT_MODEL);
+    const started = Date.now();
+    const out = await complete(provider(), meta, [{ role: "user", content: "hi" }], { deadlineMs: 8000 });
+    expect(out).toBe("ready");
+    expect(seen.map((x) => x.body.model)).toEqual([GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_FALLBACK]);
+    expect(Date.now() - started).toBeLessThan(8500);
+  }, 15000);
+
+  it("gives up with a plain message instead of spinning when every model is busy", async () => {
+    busyModels.add(GEMINI_DEFAULT_MODEL).add(GEMINI_DEFAULT_FALLBACK);
+    const started = Date.now();
+    const err = await completeJson(provider(), meta, [{ role: "user", content: "q" }], z.object({ answer: z.string() }), { deadlineMs: 10_000 }).catch((e) => e);
+    expect(Date.now() - started).toBeLessThan(10_500);
+    expect(friendlyAiError(err)).toMatch(/very busy/);
+  }, 15000);
+
+  it("with no backup model, waits a moment and tries once more", async () => {
+    busyModels.add(GEMINI_DEFAULT_MODEL);
+    const err = await complete(provider({ GEMINI_FALLBACK_MODEL: "none" }), meta, [{ role: "user", content: "hi" }]).catch((e) => e);
+    expect(seen.map((x) => x.body.model)).toEqual([GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_MODEL]);
+    expect(friendlyAiError(err)).toMatch(/very busy/);
+  });
+
+  it("doesn't retry a wrong key", async () => {
+    badKey = true;
+    await complete(provider(), meta, [{ role: "user", content: "hi" }]).catch(() => null);
+    expect(seen).toHaveLength(1);
+  });
+
+  it("streams chat from the backup model too", async () => {
+    busyModels.add(GEMINI_DEFAULT_MODEL);
+    let text = "";
+    for await (const d of streamChat(provider(), meta, [{ role: "user", content: "hi" }], { speed: "fast" })) text += d;
+    expect(text).toBe("Cells make ATP.");
+    expect(seen.map((x) => x.body.model)).toEqual([GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_FALLBACK]);
+  });
+});
+
+describe("speed", () => {
+  it("quick answers think as little as possible", async () => {
+    await complete(provider(), meta, [{ role: "user", content: "hi" }], { speed: "fast" });
+    expect(seen[0].body.reasoning_effort).toBe("minimal");
+  });
+
+  it("drops the thinking level if a model refuses it", async () => {
+    refuseEffort = true;
+    const out = await complete(provider(), meta, [{ role: "user", content: "hi" }]);
+    expect(out).toBe("ready");
+    expect(seen.map((x) => "reasoning_effort" in x.body)).toEqual([true, false]);
   });
 });

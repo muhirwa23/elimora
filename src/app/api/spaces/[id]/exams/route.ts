@@ -6,6 +6,9 @@ import { badRequest, forbidden, readJson, route } from "@/lib/http";
 import { enqueue } from "@/lib/jobs";
 import { kickJobs } from "@/lib/background";
 
+// Queued AI work runs after the response (kickJobs), so give it room.
+export const maxDuration = 300;
+
 const body = z.object({
   title: z.string().trim().min(2).max(160),
   sourceDocumentIds: z.array(z.string().uuid()).min(1).max(20),

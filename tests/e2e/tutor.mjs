@@ -139,7 +139,9 @@ const shot = (page, n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
     await sleep(3000);
     check("it keeps waiting until the student answers", await page.getByRole("button", { name: "Muscle cells" }).isEnabled());
     await shot(page, "03-check-question");
-    await page.getByRole("button", { name: "Fat cells" }).click();
+    // Answer with the keyboard while nothing in the lesson has focus (as after a button disappears).
+    await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
+    await page.keyboard.press("2"); // Fat cells
     let heard = "";
     // Captions show one sentence at a time, so collect them as the tutor speaks.
     await until(async () => {
@@ -147,7 +149,10 @@ const shot = (page, n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
       return /Muscle cells/.test(heard);
     }, 15000, 250);
     const marked = await page.getByRole("button", { name: "Muscle cells" }).evaluate((b) => b.className.includes("bg-lime"));
+    check("number keys answer without tapping the board first", marked);
     check("a wrong answer gets the right one and why", /Not quite/.test(heard) && /Muscle cells/.test(heard) && marked, heard.replace(/\s+/g, " ").slice(0, 120));
+    const card = await page.locator("[data-wb-check-feedback]").innerText().catch(() => "");
+    check("the card says why the wrong answer is wrong", /isn.t it/.test(card) && /store energy/.test(card) && /Muscle cells/.test(card), card.replace(/\s+/g, " ").slice(0, 140));
     await shot(page, "04-check-feedback");
   }
 
@@ -173,6 +178,21 @@ const shot = (page, n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
       await sleep(400);
       const status = await page.locator('[aria-live="polite"]').first().innerText();
       check("carry on picks the lesson back up", !/Waiting/.test(status), status);
+      // Space pauses even though the pressed button is gone and focus is back on the page.
+      await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
+      await page.keyboard.press("Space");
+      await sleep(300);
+      const afterSpace = await page.locator('[aria-live="polite"]').first().innerText();
+      check("Space pauses without tapping the board first", /Paused/i.test(afterSpace), afterSpace);
+      // A note the model wrote under another field name still shows its words.
+      await page.getByRole("button", { name: /raise your hand/i }).first().click();
+      const box2 = page.getByLabel("Ask the tutor a question");
+      await box2.fill("What happens without oxygen?");
+      await box2.press("Enter");
+      const noteShown = await until(async () => /No oxygen/.test(await page.locator(".wb-board").first().innerText().catch(() => "")), 30000);
+      check("the answer's note card has its words", noteShown);
+      const c2 = await until(async () => (await page.getByRole("button", { name: "Yes, carry on" }).count()) > 0, 40000);
+      if (c2) await page.getByRole("button", { name: "Yes, carry on" }).click();
     }
   }
   // Leave full screen with the button.
