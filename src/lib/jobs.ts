@@ -1,3 +1,4 @@
+import { friendlyAiError } from "./ai/provider";
 import { db } from "./db";
 
 export type JobKind = "ingest" | "study_set" | "exam";
@@ -58,7 +59,9 @@ async function onFailure(job: JobRow, err: unknown) {
   if (job.attempts >= MAX_ATTEMPTS) {
     await db()`update jobs set status = 'failed', last_error = ${msg} where id = ${job.id}`;
     const { markFailed } = await import("./study/failures");
-    await markFailed(job.kind, job.payload, msg);
+    // Learners see this message, so AI failures are put in plain words (and never carry a key).
+    const shown = isAiError(err) ? friendlyAiError(err) : msg;
+    await markFailed(job.kind, job.payload, shown);
   } else {
     await db()`update jobs set status = 'queued', last_error = ${msg},
       run_after = now() + (${job.attempts * 20} || ' seconds')::interval where id = ${job.id}`;
@@ -81,4 +84,10 @@ export async function runJobs(budgetMs = 240_000): Promise<number> {
     count++;
   }
   return count;
+}
+
+/** An error thrown by the AI client (it carries an HTTP status or a connection failure), not by our own code. */
+function isAiError(err: unknown): boolean {
+  const e = err as { status?: unknown; constructor?: { name?: string } };
+  return typeof e?.status === "number" || /APIError|APIConnection/.test(e?.constructor?.name ?? "");
 }

@@ -4,13 +4,17 @@ import { requirePermission, requireStaffInstitution, requireUser } from "@/lib/a
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { audit } from "@/lib/access";
 import { readJson, route } from "@/lib/http";
+import { envProvider } from "@/lib/ai/provider";
 
 export const GET = route(async () => {
   const user = await requireUser();
   const inst = requirePermission(user, requireStaffInstitution(user).institutionId, { institution: ["update"] }).institutionId;
   const [row] = await db()<{ apiKeyEnc: string; [k: string]: unknown }[]>`select id, name, base_url, models, default_model, embedding_model, created_at, api_key_enc
     from ai_providers where institution_id = ${inst} order by created_at desc limit 1`;
-  if (!row) return Response.json({ provider: null });
+  // Only the server default's name and model go to the browser, never its key.
+  const env = envProvider();
+  const serverDefault = env ? { name: env.name, model: env.defaultModel } : null;
+  if (!row) return Response.json({ provider: null, serverDefault });
   const { apiKeyEnc, ...rest } = row;
   let keyHint = "saved";
   try {
@@ -18,7 +22,7 @@ export const GET = route(async () => {
   } catch {
     keyHint = "saved (cannot be read: APP_SECRET changed)";
   }
-  return Response.json({ provider: { ...rest, keyHint } });
+  return Response.json({ provider: { ...rest, keyHint }, serverDefault });
 });
 
 const body = z.object({

@@ -2,8 +2,8 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { aiAllowed, requireUser } from "@/lib/auth";
 import { studySetAccess } from "@/lib/access";
-import { forbidden, notFound, readJson, route } from "@/lib/http";
-import { providerFor, completeJson } from "@/lib/ai/provider";
+import { HttpError, forbidden, notFound, readJson, route } from "@/lib/http";
+import { providerFor, completeJson, friendlyAiError } from "@/lib/ai/provider";
 import { searchPassages } from "@/lib/retrieval";
 import { whiteboardStepSchema } from "@/lib/study/schemas";
 import { modelMenu } from "@/lib/models3d/catalog";
@@ -53,6 +53,9 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/as
     ],
     answerSchema,
     { maxTokens: 1500 },
-  );
+  ).catch((err) => {
+    console.error("whiteboard question failed", err);
+    throw new HttpError(502, friendlyAiError(err), "ai_failed");
+  });
   return Response.json(out);
 });

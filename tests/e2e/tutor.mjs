@@ -51,7 +51,8 @@ const browser = await chromium.launch(
 // Set-up through the API: a school with the demo model, a course with the notes, a lesson, a student.
 const api = await browser.newContext();
 await register(api.request, { mode: "institution", institutionName: "Tutor Test School", kind: "school", name: "Lecturer", email: `tutor-l-${stamp}@example.com`, password: `TutorPass-${stamp}` });
-await json(api.request, "PUT", "/api/admin/provider", { name: "Demo", baseUrl: "http://localhost:4020/v1", apiKey: "demo-key", models: [{ id: "demo", label: "Demo" }], defaultModel: "demo", embeddingModel: "demo-embed" });
+// SERVER_MODEL=1 tests the server-wide model (GEMINI_API_KEY etc.) instead of a school's own provider.
+if (!process.env.SERVER_MODEL) await json(api.request, "PUT", "/api/admin/provider", { name: "Demo", baseUrl: "http://localhost:4020/v1", apiKey: "demo-key", models: [{ id: "demo", label: "Demo" }], defaultModel: "demo", embeddingModel: "demo-embed" });
 const spaceId = (await json(api.request, "POST", "/api/spaces", { name: "S5 Biology", subject: "Biology", level: "S5" })).id;
 const joinCode = (await json(api.request, "GET", `/api/spaces/${spaceId}`)).space.joinCode;
 const up = await api.request.post(`${BASE}/api/spaces/${spaceId}/documents`, { headers: { origin: BASE }, multipart: { purpose: "material", title: "Unit 3: Cell respiration", file: { name: "cell-respiration.pdf", mimeType: "application/pdf", buffer: fs.readFileSync(PDF) } } });

@@ -77,6 +77,7 @@ export async function searchPassages(opts: SearchOpts): Promise<Passage[]> {
                  1 - (c.embedding <=> ${JSON.stringify(vec)}::vector) as score
           from chunks c join documents d on d.id = c.document_id
           where c.space_id = ${opts.spaceId} and c.embedding is not null
+            and vector_dims(c.embedding) = ${vec.length}
             and d.status = 'ready' and d.purpose = any(${purposes})
             and (${docFilter}::uuid[] is null or c.document_id = any(${docFilter}::uuid[]))
           order by c.embedding <=> ${JSON.stringify(vec)}::vector

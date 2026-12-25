@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { aiAllowed, requireUser } from "@/lib/auth";
 import { spaceAccess, recordActivity, visibleDocumentIds } from "@/lib/access";
 import { forbidden, notFound, readJson, route } from "@/lib/http";
-import { providerFor, streamChat, pickModel, type ChatMessage } from "@/lib/ai/provider";
+import { providerFor, streamChat, pickModel, friendlyAiError, type ChatMessage } from "@/lib/ai/provider";
 import { searchPassages, openingPassages } from "@/lib/retrieval";
 import {
   chatTitle,
@@ -106,10 +106,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/chats/[id]/message
         send(ctl, { type: "done", messageId: msg.id, content: checked, citations: used, followups, tool, offline: !provider });
       } catch (err) {
         console.error("chat failed", err);
-        const message = err instanceof Error && /401|api key|auth/i.test(err.message)
-          ? "The AI provider rejected the key. An admin can fix it in Settings."
-          : "I couldn't finish that answer. Please try again.";
-        send(ctl, { type: "error", error: message });
+        send(ctl, { type: "error", error: friendlyAiError(err) });
       } finally {
         ctl.close();
       }

@@ -32,9 +32,18 @@ export interface Member {
   createdAt: string;
 }
 
-type PresetId = "deepseek" | "openrouter" | "custom";
+type PresetId = "gemini" | "deepseek" | "openrouter" | "custom";
 
 const PRESETS: Record<Exclude<PresetId, "custom">, { name: string; baseUrl: string; models: ModelRow[]; defaultModel: string }> = {
+  gemini: {
+    name: "Google Gemini",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    models: [
+      { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash" },
+      { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite" },
+    ],
+    defaultModel: "gemini-3.8-flash",
+  },
   deepseek: {
     name: "DeepSeek",
     baseUrl: "https://api.deepseek.com",
@@ -57,6 +66,7 @@ const PRESETS: Record<Exclude<PresetId, "custom">, { name: string; baseUrl: stri
 
 function presetFor(baseUrl: string): PresetId {
   const u = baseUrl.replace(/\/$/, "");
+  if (u === PRESETS.gemini.baseUrl) return "gemini";
   if (u === PRESETS.deepseek.baseUrl) return "deepseek";
   if (u === PRESETS.openrouter.baseUrl) return "openrouter";
   return "custom";
@@ -75,12 +85,18 @@ export function CardHead({ icon, title, children }: { icon: ReactNode; title: st
 }
 
 export function ProviderCard() {
-  const { data, mutate } = useApi<{ provider: SavedProvider | null }>("/api/admin/provider");
+  const { data, mutate } = useApi<{ provider: SavedProvider | null; serverDefault?: { name: string; model: string } | null }>("/api/admin/provider");
   return (
     <Card className="p-5 sm:p-6">
       <CardHead icon={<Cpu className="size-5" />} title="AI model">
         Algojua works with any provider that offers an OpenAI-compatible API, so you choose the model and pay the provider directly.
       </CardHead>
+      {data && !data.provider && data.serverDefault && (
+        <p className="mb-4 flex items-center gap-2 rounded-xl bg-mint/30 px-3.5 py-2.5 text-[13px]">
+          <Check className="size-4 shrink-0 text-moss" />
+          Using the server&apos;s {data.serverDefault.name} model ({data.serverDefault.model}). Add your own key below only if your school wants a different one.
+        </p>
+      )}
       {!data ? (
         <Spinner />
       ) : (
@@ -204,6 +220,7 @@ function ProviderForm({ saved, onChange }: { saved: SavedProvider | null; onChan
           options={[
             { value: "deepseek", label: "DeepSeek" },
             { value: "openrouter", label: "OpenRouter" },
+            { value: "gemini", label: "Google Gemini" },
             { value: "custom", label: "Custom" },
           ]}
         />

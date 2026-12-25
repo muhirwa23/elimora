@@ -88,3 +88,7 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - Real AI model never tested (needs Muhirwa's key) — not blocking.
 - Outgoing email needs an SMTP account at deploy time — development uses the outbox.
 - Payments for self-funded learners and licences — out of R1 until Muhirwa picks a provider.
+- [x] Whiteboard: video-style playback bar replaced by tutor controls (Raise hand, Pause the tutor / Continue, Part N/M with a More menu); tutor e2e 26/26 (Dec 25)
+- [x] Google Gemini as the server-wide AI model (GEMINI_API_KEY, optional GEMINI_MODEL / GEMINI_EMBEDDING_MODEL / GEMINI_REASONING_EFFORT); friendly AI error messages; Gemini preset in Settings; 14 unit tests; full tutor e2e run on the server-wide setting (Dec 25)
+- [ ] Gemini checked against Google's real API with a real key (needs the key in Vercel; not done from here)
+
