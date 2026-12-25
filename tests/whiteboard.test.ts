@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { estimateSpeechMs, planTimedWords, scoreVoice, speak, splitForSpeech } from "../src/lib/client/speech";
-import { buildBeats, LessonEngine, planBeat, restOfSpeech, recentBoardText, resolveMarkTarget, sectionStarts, splitWords, wordAt, type Narrator, type WhiteboardContent } from "../src/components/study/whiteboard/lesson";
+import { buildBeats, LessonEngine, visibleCheckKeys, planBeat, restOfSpeech, recentBoardText, resolveMarkTarget, sectionStarts, splitWords, wordAt, type Narrator, type WhiteboardContent } from "../src/components/study/whiteboard/lesson";
 import { layers, layoutDiagram, wrapLabel } from "../src/components/study/whiteboard/diagram";
 
 describe("splitForSpeech", () => {
@@ -440,6 +440,35 @@ describe("LessonEngine", () => {
     e.answerCheck(1);
     expect(e.getState().answers).toMatchObject({ "s0-0": 1, [copy.key]: 1 });
     expect(n.last().text).toBe("That's right!");
+  });
+
+  it("shows a quick question only once on the board, even when asked again twice", async () => {
+    const n = fakeNarrator();
+    const quiz: WhiteboardContent = { title: "T", sections: [{ title: "A", steps: [{ say: "Quick question.", board: [], mark: null, pages: [], check: { prompt: "2+2?", options: ["3", "4"], answer: 1, explain: "" } }] }] };
+    const e = new LessonEngine(quiz, { narrator: n.narrator, ask: async () => ({ steps: [{ say: "Count.", board: [], mark: null, pages: [] }] }) });
+    const shown = () => {
+      const st = e.getState();
+      const keys = visibleCheckKeys(st.beats.slice(0, st.idx + 1));
+      return st.beats.slice(0, st.idx + 1).filter((b) => b.check && keys.has(b.key)).map((b) => b.check!.prompt);
+    };
+    e.start();
+    n.last().end();
+    expect(shown()).toEqual(["2+2?"]);
+    for (let round = 0; round < 2; round++) {
+      await e.ask("I don't get it");
+      expect(shown()).toEqual(["2+2?"]); // while the tutor answers
+      n.last().end();
+      vi.advanceTimersByTime(5000);
+      n.last().end();
+      e.continueLesson();
+      n.last().end();
+      expect(e.getState().status).toBe("waiting");
+      expect(shown()).toEqual(["2+2?"]); // asked again: still one card, now at the bottom
+    }
+    const st = e.getState();
+    expect(visibleCheckKeys(st.beats).has(st.beats[st.idx].key)).toBe(true);
+    e.answerCheck(1);
+    expect(Object.values(e.getState().answers).every((v) => v === 1)).toBe(true);
   });
 
   it("skips a check question with next", () => {

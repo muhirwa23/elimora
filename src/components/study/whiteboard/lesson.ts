@@ -243,6 +243,16 @@ export function wordAt(words: { start: number; end: number }[], charIndex: numbe
 }
 
 /** The rest of `say` from the start of the sentence that was being spoken at `charIndex` ("" when it was finished). */
+/**
+ * Which steps show their quick-question card. When the tutor asks a question again after a student's question, only
+ * the newest copy shows (where the student is looking), so the same question is never on the board twice.
+ */
+export function visibleCheckKeys(beats: Beat[]): Set<string> {
+  const last = new Map<string, string>();
+  for (const b of beats) if (b.check) last.set(b.checkOf ?? b.key, b.key);
+  return new Set(last.values());
+}
+
 export function restOfSpeech(say: string, charIndex: number): string {
   if (charIndex <= 0 || charIndex >= say.trim().length) return charIndex <= 0 ? say : "";
   let start = 0;

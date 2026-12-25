@@ -180,6 +180,15 @@ const shot = (page, n) => page.screenshot({ path: path.join(OUT, `${n}.png`) });
     await sleep(3000);
     check("it keeps waiting until the student answers", await page.getByRole("button", { name: "Muscle cells" }).isEnabled());
     await shot(page, "03-check-question");
+    // Raising a hand during the quick question, then carrying on, brings the same question back once, still answerable.
+    await page.getByRole("button", { name: /raise your hand/i }).click();
+    await page.getByLabel("Ask the tutor a question").fill("Can you give me a hint?");
+    await page.getByLabel("Ask the tutor a question").press("Enter");
+    const hinted = await until(async () => (await page.getByRole("button", { name: "Yes, carry on" }).count()) > 0, 40000);
+    if (hinted) await page.getByRole("button", { name: "Yes, carry on" }).click();
+    const back = await until(async () => page.getByRole("button", { name: "Muscle cells" }).isEnabled().catch(() => false), 30000);
+    const cards = await page.locator('[aria-label="Quick question from your tutor"]').count();
+    check("after a question, the quick question comes back once and can be answered", hinted && back && cards === 1, `cards on the board: ${cards}`);
     // Answer with the keyboard while nothing in the lesson has focus (as after a button disappears).
     await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
     await page.keyboard.press("2"); // Fat cells

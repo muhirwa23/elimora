@@ -31,7 +31,7 @@ import { Button, cn, ErrorNote, Pages } from "@/components/ui";
 import { Avatar } from "../Avatar";
 import type { StudyViewProps } from "../types";
 import { BOARD_CSS, BoardItem, SectionTitle, type MarkSpec, type Timing } from "./Elements";
-import { LessonEngine, resolveMarkTarget, splitWords, startsSection, whyNotText, wordAt, type Beat, type LessonState, type Narrator, type WhiteboardContent } from "./lesson";
+import { LessonEngine, resolveMarkTarget, visibleCheckKeys, splitWords, startsSection, whyNotText, wordAt, type Beat, type LessonState, type Narrator, type WhiteboardContent } from "./lesson";
 
 type Content = z.infer<typeof whiteboardSchema>;
 
@@ -633,6 +633,8 @@ function Board({ st, titles, engine, onOpenTool, onAskAgain }: { st: LessonState
   const narrow = width > 0 && width < 560;
   const done = st.status === "done";
   const visible = useMemo(() => st.beats.slice(0, st.idx + 1), [st.beats, st.idx]);
+  // A quick question asked again shows once, at its newest place.
+  const shownChecks = useMemo(() => visibleCheckKeys(visible), [visible]);
 
   // Marks drawn so far, grouped by the element they sit on.
   const marks = useMemo(() => {
@@ -700,7 +702,7 @@ function Board({ st, titles, engine, onOpenTool, onAskAgain }: { st: LessonState
                   })}
                 </div>
               )}
-              {b.check && (bi < st.idx || (bi === st.idx && (st.waiting?.key === b.key || st.answers[b.key] !== undefined))) && (
+              {b.check && shownChecks.has(b.key) && (bi < st.idx || (bi === st.idx && (st.waiting?.key === b.key || st.answers[b.key] !== undefined))) && (
                 <div data-wb-key={`${b.key}/check`}>
                   <CheckCard beat={b} st={st} engine={engine} />
                 </div>
