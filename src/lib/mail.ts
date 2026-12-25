@@ -1,4 +1,5 @@
 import { db } from "./db";
+import { appBaseUrl } from "./base-url";
 
 export type MailKind = "verify_email" | "reset_password" | "invitation" | "notice";
 
@@ -33,6 +34,19 @@ export function smtpConfig(): { url: string } | { host: string; port: number; se
   const secure = secureRaw ? ["1", "true", "yes", "on"].includes(secureRaw) : portRaw === 465;
   const port = Number.isInteger(portRaw) && portRaw > 0 ? portRaw : secure ? 465 : 587;
   return { host, port, secure, auth: { user, pass } };
+}
+
+/**
+ * The sender: MAIL_FROM, or else "Algojua <the SMTP sign-in address>", since most mail servers only send from it.
+ * There is no made-up default address.
+ */
+export function mailFrom(): string {
+  const set = process.env.MAIL_FROM?.trim();
+  if (set) return set;
+  let user = process.env.SMTP_USER?.trim() ?? "";
+  const url = smtpUrl();
+  if (url) user = decodeURIComponent(url.username);
+  return user.includes("@") ? `Algojua <${user}>` : "Algojua";
 }
 
 /** Secrets that must never reach a log, the database or an error: every SMTP setting that can hold a credential. */
@@ -129,7 +143,7 @@ export async function sendMail(to: string, subject: string, text: string, kind: 
     return;
   }
   try {
-    await t.sendMail({ from: process.env.MAIL_FROM || "Algojua <no-reply@algojua.local>", to, subject, text });
+    await t.sendMail({ from: mailFrom(), to, subject, text });
     await sql`update mail_outbox set status = 'sent', sent_at = now() where id = ${row.id}`;
   } catch (err) {
     // The original error can carry the SMTP command and reply; only a redacted copy leaves this function.
@@ -140,6 +154,6 @@ export async function sendMail(to: string, subject: string, text: string, kind: 
 }
 
 export function appUrl(path = ""): string {
-  const base = (process.env.BETTER_AUTH_URL || process.env.APP_URL || (process.env.DOMAIN ? `https://${process.env.DOMAIN}` : "http://localhost:3000")).replace(/\/$/, "");
+  const base = appBaseUrl();
   return `${base}${path}`;
 }

@@ -36,16 +36,12 @@ Only transform and opacity animate. Everything stops when the device asks for re
 reads fully without JavaScript.
 
 ## The "how it works" video
-`public/media/how-it-works.mp4` (42 s, muted, loops, about 0.9 MB) is a screen recording of the real app: a lecturer
-uploads notes, a student asks a question and opens the cited page, the canvas teacher gives a whiteboard lesson, and
-the student takes a practice exam. The answers come from a scripted demo model (`scripts/demo/demo-llm.mjs`) because
-no paid model key is used for recordings; the landing page says so under the video. To record it again:
+Removed on Dec 25 2026: the first recording used a scripted test model, not real AI answers, and the landing page
+shows only real product output. The section now lists the four steps. To add a real recording later:
 
-1. `node scripts/demo/make-pdf.mjs /tmp/cell-respiration.pdf` (sample notes from `scripts/demo/notes.html`)
-2. `node scripts/demo/demo-llm.mjs` (scripted model on port 4020)
-3. `BASE=http://localhost:3100 node scripts/demo/record.mjs /tmp/demo-rec` (development database only)
-4. `python3 scripts/demo/encode.py /tmp/demo-rec public/media`, then copy the printed step times into `videoSteps`
-   in `src/app/page.tsx`.
+1. Run the app with a real AI model (`GEMINI_API_KEY` in its environment), on a development database.
+2. `node scripts/demo/make-pdf.mjs /tmp/cell-respiration.pdf` (the notes the lecturer uploads, from `scripts/demo/notes.html`)
+3. `BASE=http://localhost:3100 node scripts/demo/record.mjs /tmp/demo-rec` (uses the server's model; sets no provider)
+4. `python3 scripts/demo/encode.py /tmp/demo-rec public/media`, then add a video player back to the "How it works" section.
 
-The video only downloads once it scrolls into view, never autoplays with reduced motion or Save-Data (the poster
-shows with a play button), and pauses when scrolled away.
+The scripted model (`tests/e2e/demo-llm.mjs`) is a test fixture only; never record with it.

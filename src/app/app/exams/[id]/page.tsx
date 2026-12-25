@@ -252,7 +252,8 @@ function Stat({ icon, value, label }: { icon: React.ReactNode; value: string; la
   );
 }
 
-const STEPS = ["Reading your class material", "Writing the questions", "Checking answers and marks"];
+// Only the two states the server really reports: waiting in the queue, and being written.
+const STEPS = ["Waiting to start", "Reading your class material and writing the questions"];
 
 function Preparing({ status, count }: { status: string; count?: number }) {
   const step = status === "queued" ? 0 : 1;

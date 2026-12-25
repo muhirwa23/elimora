@@ -24,7 +24,6 @@ import {
 } from "lucide-react";
 import { Logo, LogoMark } from "@/components/ui";
 import { ScrollReveal } from "@/components/landing/ScrollReveal";
-import { HowItWorksVideo } from "@/components/landing/HowItWorksVideo";
 import "./landing.css";
 
 export const metadata: Metadata = {
@@ -131,12 +130,11 @@ function HeroScene() {
 
 const subjects = ["Human anatomy", "Financial accounting", "Calculus", "Programming", "Microbiology", "Economics", "Nursing practice", "Chemistry S5", "Physics S6", "Business law", "Statistics", "Pharmacology", "Biology S4", "Data structures"];
 
-// Where each step starts in public/media/how-it-works.mp4 (printed by scripts/demo/encode.py).
-const videoSteps = [
-  { start: 0, title: "Upload once", text: "A lecturer adds the notes, slides and past papers they already teach from." },
-  { start: 6.65, title: "Ask anything", text: "Students ask in their own words. Every answer links to the page it came from." },
-  { start: 16.39, title: "Watch the lesson", text: "The canvas teacher explains out loud while it writes and draws." },
-  { start: 33.25, title: "Practise for the exam", text: "Practice exams are marked the moment students hand in." },
+const howSteps = [
+  { title: "Upload once", text: "A lecturer adds the notes, slides and past papers they already teach from." },
+  { title: "Ask anything", text: "Students ask in their own words. Every answer links to the page it came from." },
+  { title: "Watch the lesson", text: "The canvas teacher explains out loud while it writes and draws." },
+  { title: "Practise for the exam", text: "Practice exams are marked the moment students hand in." },
 ];
 
 const smallFeatures: { icon: ReactNode; title: string; text: string }[] = [
@@ -283,10 +281,16 @@ export default function Landing() {
               <h2 className="mt-3 text-[34px] font-extrabold leading-tight tracking-[-0.03em] sm:text-[44px]">From your notes to a lesson, in four steps.</h2>
               <p className="mt-4 text-[17px] leading-relaxed text-ink-3">No new content to write. Algojua works with the material your lecturers already teach from, so students practise what they will really be examined on.</p>
             </div>
-            <div data-reveal className="mt-12">
-              <HowItWorksVideo src="/media/how-it-works.mp4" poster="/media/how-it-works-poster.webp" steps={videoSteps} duration={42.38} />
-              <p className="mt-4 text-[13px] text-muted">Recorded in the Algojua app with sample notes and answers, and sped up. Students join with a short course code.</p>
-            </div>
+            <ol className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {howSteps.map((st, i) => (
+                <li key={st.title} data-reveal style={d(i * 100)} className="rounded-3xl border border-line bg-paper p-6">
+                  <span className="grid size-9 place-items-center rounded-full bg-lime font-display text-[15px] font-extrabold text-ink" aria-hidden>{i + 1}</span>
+                  <h3 className="mt-4 text-[17px] font-extrabold text-ink">{st.title}</h3>
+                  <p className="mt-1.5 text-[14.5px] leading-relaxed text-ink-3">{st.text}</p>
+                </li>
+              ))}
+            </ol>
+            <p data-reveal className="mt-4 text-[13px] text-muted">Students join with a short course code.</p>
           </div>
         </section>
 
@@ -393,36 +397,39 @@ export default function Landing() {
                   <Link prefetch={false} href="/institution/login" className={`${btn} h-12 border border-paper/20 px-6 text-[15px] text-paper hover:bg-paper/10`}>Institution sign-in</Link>
                 </div>
               </div>
-              {/* Portal preview (illustration, sample numbers) */}
-              <div data-reveal style={d(150)} aria-hidden className="rounded-3xl border border-paper/10 bg-ink-2/80 p-5 shadow-[0_40px_80px_-40px_rgb(0_0_0/0.6)]">
-                <div className="mb-4 flex items-center justify-between">
-                  <div className="flex items-center gap-2"><LogoMark light className="size-6" /><span className="text-[13px] font-bold">Your institution · Admin</span></div>
-                  <span className="rounded-md bg-paper/10 px-2 py-0.5 text-[10px] font-bold text-paper/70">Sample view</span>
-                </div>
-                <div className="grid grid-cols-3 gap-2.5">
-                  {[["Students", "1,240"], ["Active this week", "873"], ["Courses", "46"]].map(([l, v]) => (
-                    <div key={l} className="rounded-2xl bg-paper/5 p-3">
-                      <div className="text-[10.5px] text-paper/60">{l}</div>
-                      <div className="mt-1 font-display text-[22px] font-extrabold">{v}</div>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-3 rounded-2xl bg-paper/5 p-3">
-                  <div className="mb-3 flex justify-between text-[11px] text-paper/60"><span>New students per week</span><span>code · invitation</span></div>
-                  <div className="flex h-24 items-end gap-2">
-                    {[30, 48, 40, 66, 58, 82, 74, 96].map((h, i) => (
-                      <div key={i} className="flex h-full flex-1 items-end gap-0.5">
-                        <div className="lp-col lp-on-reveal w-full rounded-t bg-lime" style={{ height: `${h}%`, ...d(200 + i * 70) }} />
-                        <div className="lp-col lp-on-reveal w-full rounded-t bg-mint/60" style={{ height: `${h * 0.4}%`, ...d(260 + i * 70) }} />
+              {/* Portal preview: an illustration of the layout, with no figures, since there are no real ones to show yet */}
+              <figure data-reveal style={d(150)} className="rounded-3xl border border-paper/10 bg-ink-2/80 p-5 shadow-[0_40px_80px_-40px_rgb(0_0_0/0.6)]">
+                <div aria-hidden>
+                  <div className="mb-4 flex items-center justify-between">
+                    <div className="flex items-center gap-2"><LogoMark light className="size-6" /><span className="text-[13px] font-bold">Your institution · Admin</span></div>
+                    <span className="rounded-md bg-paper/10 px-2 py-0.5 text-[10px] font-bold text-paper/70">Illustration</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {["Students", "Active this week", "Courses"].map((l) => (
+                      <div key={l} className="rounded-2xl bg-paper/5 p-3">
+                        <div className="text-[10.5px] text-paper/60">{l}</div>
+                        <div className="mt-2.5 h-3.5 w-12 rounded bg-paper/15" />
                       </div>
                     ))}
                   </div>
+                  <div className="mt-3 rounded-2xl bg-paper/5 p-3">
+                    <div className="mb-3 flex justify-between text-[11px] text-paper/60"><span>New students per week</span><span>code · invitation</span></div>
+                    <div className="flex h-24 items-end gap-2">
+                      {[30, 48, 40, 66, 58, 82, 74, 96].map((h, i) => (
+                        <div key={i} className="flex h-full flex-1 items-end gap-0.5">
+                          <div className="lp-col lp-on-reveal w-full rounded-t bg-paper/20" style={{ height: `${h}%`, ...d(200 + i * 70) }} />
+                          <div className="lp-col lp-on-reveal w-full rounded-t bg-paper/10" style={{ height: `${h * 0.4}%`, ...d(260 + i * 70) }} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="mt-3 rounded-2xl bg-paper/5 p-3">
+                    <div className="mb-1.5 text-[11px] text-paper/60">Licence places used</div>
+                    <div className="h-2 overflow-hidden rounded-full bg-paper/10"><div className="lp-bar lp-on-reveal h-full w-[60%] rounded-full bg-paper/25" style={d(600)} /></div>
+                  </div>
                 </div>
-                <div className="mt-3 rounded-2xl bg-paper/5 p-3">
-                  <div className="mb-1.5 flex justify-between text-[11px] text-paper/60"><span>Licence places used</span><span>1,240 / 1,500</span></div>
-                  <div className="h-2 overflow-hidden rounded-full bg-paper/10"><div className="lp-bar lp-on-reveal h-full w-[83%] rounded-full bg-sun" style={d(600)} /></div>
-                </div>
-              </div>
+                <figcaption className="mt-3 text-[12px] text-paper/50">How the portal is laid out. Your own students, courses and licence appear here once you set it up.</figcaption>
+              </figure>
             </div>
             <ul className="mt-16 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {portalPoints.map((p, i) => (

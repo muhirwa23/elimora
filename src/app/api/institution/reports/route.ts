@@ -4,6 +4,7 @@ import { audit } from "@/lib/access";
 import { forbidden, route } from "@/lib/http";
 import { courseScope, studentScope } from "@/lib/reports";
 import { csvCell } from "@/lib/csv";
+import { APP_TIME_ZONE } from "@/lib/timezone";
 
 /**
  * Monitoring: how students joined (by week and by code) and how each course is going (completion, scores, activity).
@@ -61,9 +62,9 @@ export const GET = route(async (req) => {
       count(mb.id)::int as joined,
       count(mb.id) filter (where mb.access_source in ('org_code','sponsored_code'))::int as by_code,
       count(mb.id) filter (where mb.access_source = 'invitation')::int as by_invitation
-    from generate_series(date_trunc('week', now() at time zone 'Africa/Kigali') - interval '11 weeks', date_trunc('week', now() at time zone 'Africa/Kigali'), interval '1 week') as w(week)
+    from generate_series(date_trunc('week', now() at time zone ${APP_TIME_ZONE}) - interval '11 weeks', date_trunc('week', now() at time zone ${APP_TIME_ZONE}), interval '1 week') as w(week)
     left join memberships mb on mb.institution_id = ${inst} and mb.role = 'student' and mb.user_id = any(${scope.ids}::uuid[])
-      and date_trunc('week', mb.created_at at time zone 'Africa/Kigali') = w.week
+      and date_trunc('week', mb.created_at at time zone ${APP_TIME_ZONE}) = w.week
     group by w.week order by w.week`;
   const codes = !scope.all ? [] : await sql`
     select c.id, c.label, c.code, c.purpose, c.created_at, c.revoked_at, c.expires_at, sp.name as course_name,

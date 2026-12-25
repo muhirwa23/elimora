@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { can, requirePermission, requireStaffInstitution, requireUser } from "@/lib/auth";
 import { route } from "@/lib/http";
 import { licenceSummary } from "@/lib/licensing";
+import { APP_TIME_ZONE } from "@/lib/timezone";
 
 /** The institution's licence, places, how codes use them, joins per month, and requests for more places. */
 export const GET = route(async () => {
@@ -18,7 +19,7 @@ export const GET = route(async () => {
     where c.institution_id = ${inst} and c.revoked_at is null and (c.expires_at is null or c.expires_at > now())
     order by c.created_at desc limit 50`;
   const joins = await sql`
-    select to_char(date_trunc('month', mb.created_at at time zone 'Africa/Kigali'), 'YYYY-MM') as month,
+    select to_char(date_trunc('month', mb.created_at at time zone ${APP_TIME_ZONE}), 'YYYY-MM') as month,
       count(*)::int as joined,
       count(*) filter (where mb.access_source in ('org_code','sponsored_code'))::int as by_code,
       count(*) filter (where mb.access_source = 'invitation')::int as by_invitation

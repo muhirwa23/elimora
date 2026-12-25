@@ -58,7 +58,6 @@ const PRESETS: Record<Exclude<PresetId, "custom">, { name: string; baseUrl: stri
     baseUrl: "https://openrouter.ai/api/v1",
     models: [
       { id: "deepseek/deepseek-chat", label: "DeepSeek V3" },
-      { id: "google/gemini-flash-1.5", label: "Gemini Flash" },
     ],
     defaultModel: "deepseek/deepseek-chat",
   },

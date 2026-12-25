@@ -93,4 +93,7 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [ ] Gemini checked against Google's real API with a real key (needs the key in Vercel; not done from here)
 - [x] Live canvas test fixes (Dec 25): busy Gemini fails fast and tries a backup model (GEMINI_FALLBACK_MODEL); no endless spinner (sets stuck over 4 min are failed); AI failures end the job at once; raise-hand limit 120 s; chat and quick answers think minimally; empty note cards fixed; wrong check answers explained on the card; citation links light up the passage (?chunk=); shortcuts work without tapping the board; personal library has no lecturer approval; vercel.json pins fra1. Unit 127, API 64, tutor 30/30, QA clean, UAT 11/11.
 - [ ] Re-run the live canvas test on Vercel after deploy (deploy thread)
+- [x] Remake keeps the current version until the new one is ready (remake jobs); tools list follows the set's state; /api/health shows VERCEL_REGION (Dec 25)
+- [x] Hardcoded and dummy content audit (Dec 25): landing portal preview has no invented figures (illustration); test-model how-it-works video removed; test model moved to tests/e2e; recorder uses the server's real model; time zone is a setting; mail sender and link address come from settings, not made-up defaults; exam progress shows only real states; outdated OpenRouter preset entry removed; guard test tests/no-dummy.test.ts
+- [ ] Record a real how-it-works video with the live Gemini model (needs a recording run against a server with the key)
 

@@ -1,5 +1,5 @@
 // Records the "how it works" video for the landing page from the real app.
-//   1. node scripts/demo/demo-llm.mjs            (scripted model on :4020)
+//   1. Run the app with a real AI model (GEMINI_API_KEY in its environment); never the test model
 //   2. BASE=http://localhost:3100 node scripts/demo/record.mjs /tmp/demo-rec
 //   3. bash scripts/demo/encode.sh /tmp/demo-rec  (cuts the scenes and writes public/media/*)
 // Development database only. The data it makes is fictional (a sample school, lecturer and student).
@@ -62,7 +62,7 @@ const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePa
 const api = await browser.newContext();
 const lect = { mode: "institution", institutionName: "Hillside Secondary School", kind: "school", name: "Ms. Uwase", email: `demo-l-${stamp}@example.com`, password: `DemoPass-${stamp}` };
 await register(api.request, lect);
-await json(api.request, "PUT", "/api/admin/provider", { name: "Demo", baseUrl: "http://localhost:4020/v1", apiKey: "demo-key", models: [{ id: "demo", label: "Demo" }], defaultModel: "demo", embeddingModel: "demo-embed" });
+// No provider is set here on purpose: the recording uses the server's own AI model (GEMINI_API_KEY), so what it shows is real.
 const spaceId = (await json(api.request, "POST", "/api/spaces", { name: "S5 Biology", subject: "Biology", level: "S5" })).id;
 const joinCode = (await json(api.request, "GET", `/api/spaces/${spaceId}`)).space.joinCode;
 const lectState = await api.storageState();

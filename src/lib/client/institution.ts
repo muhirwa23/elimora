@@ -1,5 +1,6 @@
 "use client";
 import { useApi } from "./api";
+import { APP_TIME_ZONE } from "../timezone";
 
 export interface Overview {
   institution: { id: string; name: string; kind: string; slug: string; status: string };
@@ -29,8 +30,8 @@ export function fmtDate(v: string | null | undefined, withTime = false): string 
   if (!v) return "—";
   const d = new Date(v);
   return withTime
-    ? d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Kigali" })
-    : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Kigali" });
+    ? d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: APP_TIME_ZONE })
+    : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: APP_TIME_ZONE });
 }
 
 export function ago(v: string | null | undefined): string {

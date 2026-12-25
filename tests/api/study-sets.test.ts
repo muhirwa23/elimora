@@ -51,14 +51,14 @@ describe("study sets that never finish", () => {
   });
 });
 
-describe("remaking a ready study set", () => {
+describe("remaking a ready study set", { timeout: 150_000 }, () => {
   async function readySummary(): Promise<string> {
     const made = await c.post(`/api/documents/${docId}/study-sets`, { kind: "summary", fresh: true });
     expect(made.status).toBe(200);
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 120; i++) {
       const r = await c.get(`/api/study-sets/${made.body.id}`);
       if (r.body.set.status === "ready") return made.body.id;
-      await new Promise((r) => setTimeout(r, 300));
+      await new Promise((r) => setTimeout(r, 500));
     }
     throw new Error("summary never became ready");
   }
@@ -71,10 +71,11 @@ describe("remaking a ready study set", () => {
     const during = await sql<{ status: string; overview: string }[]>`select status, content->>'overview' as overview from study_sets where id = ${id}`;
     expect(during[0]).toEqual({ status: "ready", overview: "OLD VERSION" });
     let after: { set: { status: string; content: { overview: string } }; remake: unknown } | null = null;
-    for (let i = 0; i < 60; i++) {
+    // Jobs from other test files can be queued ahead of this one, so allow up to a minute.
+    for (let i = 0; i < 120; i++) {
       after = (await c.get(`/api/study-sets/${id}`)).body;
       if (after!.remake === null && after!.set.content.overview !== "OLD VERSION") break;
-      await new Promise((r) => setTimeout(r, 300));
+      await new Promise((r) => setTimeout(r, 500));
     }
     expect(after!.set.status).toBe("ready");
     expect(after!.set.content.overview).not.toBe("OLD VERSION");

@@ -1,6 +1,6 @@
 // Browser test of the live whiteboard tutor: full-screen lesson, a 3D model, a check question, raising a hand
-// mid-lesson, "explain it more simply", and carrying on. Uses the scripted demo model (scripts/demo/demo-llm.mjs).
-//   node scripts/demo/demo-llm.mjs &
+// mid-lesson, "explain it more simply", and carrying on. Uses the scripted demo model (tests/e2e/demo-llm.mjs).
+//   node tests/e2e/demo-llm.mjs &
 //   BASE=http://localhost:3100 OUT=/tmp/tutor node tests/e2e/tutor.mjs
 import fs from "node:fs";
 import path from "node:path";
