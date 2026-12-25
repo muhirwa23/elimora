@@ -189,7 +189,14 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
     } else if (tab === "video" || (tab === "link" && isYouTubeLink(url))) {
       const link = (tab === "video" ? videoUrl : url).trim();
       if (!isYouTubeLink(link)) return setError("Paste a YouTube video link, like https://www.youtube.com/watch?v=… or https://youtu.be/…");
-      send = () => postJson(targetId, { kind: "video", url: /^https?:/.test(link) ? link : `https://${link}`, transcript: tab === "video" && transcript.trim() ? transcript : undefined, purpose: effectivePurpose });
+      send = () =>
+        postJson(targetId, {
+          kind: "video",
+          url: /^https?:/.test(link) ? link : `https://${link}`,
+          title: tab === "video" && title.trim() ? title.trim() : undefined,
+          transcript: tab === "video" && transcript.trim() ? transcript : undefined,
+          purpose: effectivePurpose,
+        });
     } else if (tab === "link") {
       const clean = normaliseUrl(url);
       if (!clean) return setError("Paste a full web address, like https://example.org/notes.");
@@ -382,6 +389,10 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
             <Label>YouTube video link</Label>
             <Input type="url" inputMode="url" placeholder="https://www.youtube.com/watch?v=…" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} disabled={busy} />
             <p className="mt-1.5 text-[12px] text-muted">The video plays from YouTube; Algojua keeps its transcript with times, so answers can jump to the moment.</p>
+          </label>
+          <label className="block">
+            <Label hint="optional">Title</Label>
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="The video's own title is used if you leave this empty" maxLength={160} disabled={busy} />
           </label>
           <label className="block">
             <Label hint="optional">Transcript</Label>

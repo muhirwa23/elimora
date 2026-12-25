@@ -50,6 +50,14 @@ describe("YouTube videos as material", { timeout: 120_000 }, () => {
     expect(meta.segments).toHaveLength(4);
   });
 
+  it("keeps a title someone typed", async () => {
+    const c = new Client();
+    await registerVerified(c, { mode: "personal" });
+    const lib = await myLibrary(c);
+    const r = await c.post(`/api/spaces/${lib}/documents`, { kind: "video", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", title: "Photosynthesis lecture", transcript: PASTED });
+    expect((await waitReady(c, r.body.id)).title).toBe("Photosynthesis lecture");
+  });
+
   // EXPECT_AI=1: a server with GEMINI_API_KEY (the demo model stands in for Gemini watching the video).
   it.runIf(!!process.env.EXPECT_AI)("with only a link: the AI watches the video and writes the transcript, chapters and summary", async () => {
     const c = new Client();

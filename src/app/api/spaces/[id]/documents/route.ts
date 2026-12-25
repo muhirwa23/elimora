@@ -11,6 +11,7 @@ export const maxDuration = 300;
 import { assertPublicUrl } from "@/lib/ingest/web";
 import { canWatchVideos, parsePastedTranscript, watchUrl, youTubeId } from "@/lib/ingest/youtube";
 import { ensureVideoKind } from "@/lib/ingest/schema-ensure";
+import { VIDEO_DEFAULT_TITLE } from "@/lib/ingest/youtube";
 
 const MAX_MB = Number(process.env.MAX_UPLOAD_MB || 50);
 
@@ -25,7 +26,7 @@ const MIME: Record<string, string> = {
 const purpose = z.enum(["material", "past_paper", "syllabus"]).default("material");
 const textBody = z.object({ kind: z.literal("text"), title: z.string().trim().min(1).max(160), text: z.string().min(20).max(400000), purpose });
 const webBody = z.object({ kind: z.literal("web"), url: z.string().trim().url(), purpose });
-const videoBody = z.object({ kind: z.literal("video"), url: z.string().trim().min(11).max(400), transcript: z.string().max(400000).optional(), purpose });
+const videoBody = z.object({ kind: z.literal("video"), url: z.string().trim().min(11).max(400), title: z.string().trim().max(160).optional(), transcript: z.string().max(400000).optional(), purpose });
 
 function looksLike(kind: string, bytes: Uint8Array): boolean {
   if (kind === "pdf") return bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46; // %PDF
@@ -79,7 +80,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/docume
       documentId = await sql.begin(async (tx) => {
         const [doc] = await tx<{ id: string }[]>`
           insert into documents (space_id, title, kind, purpose, source_url, uploaded_by, visibility, published_at, published_by)
-          values (${spaceId}, 'YouTube video', 'video', ${input.purpose}, ${watchUrl(id)}, ${user.id}, ${visibility},
+          values (${spaceId}, ${input.title || VIDEO_DEFAULT_TITLE}, 'video', ${input.purpose}, ${watchUrl(id)}, ${user.id}, ${visibility},
                   ${visibility === "published" ? new Date() : null}, ${visibility === "published" ? user.id : null}) returning id`;
         if (pasted.length) await tx`insert into document_files (document_id, mime, bytes) values (${doc.id}, 'text/plain', ${Buffer.from(input.transcript!, "utf8")})`;
         return doc.id;

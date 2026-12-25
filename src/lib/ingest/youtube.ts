@@ -13,6 +13,9 @@ import type { Paragraph, ParsedDocument, ParsedPage } from "./types";
 
 const ID = /^[A-Za-z0-9_-]{11}$/;
 
+/** A video's title until YouTube (or the AI) tells us the real one. */
+export const VIDEO_DEFAULT_TITLE = "YouTube video";
+
 /** The 11-character video id from any usual YouTube link, or null. */
 export function youTubeId(raw: string): string | null {
   let url: URL;

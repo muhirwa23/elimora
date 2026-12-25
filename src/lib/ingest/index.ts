@@ -118,8 +118,9 @@ export async function runIngest(documentId: string): Promise<void> {
     }
     // rects arrive as JSON text; store them as real JSON arrays
     await tx`update chunks set rects = (rects #>> '{}')::jsonb where document_id = ${documentId} and jsonb_typeof(rects) = 'string'`;
+    // A title someone typed is kept; a file name, or a video's placeholder, gives way to the real title.
     const betterTitle =
-      (doc.kind === "video" || /\.(pdf|docx|pptx|txt|md)$/i.test(doc.title)) && parsed.title ? parsed.title.slice(0, 160) : doc.title;
+      ((doc.kind === "video" && doc.title === "YouTube video") || /\.(pdf|docx|pptx|txt|md)$/i.test(doc.title)) && parsed.title ? parsed.title.slice(0, 160) : doc.title;
     await tx`update documents set status = 'ready', page_count = ${parsed.pages.length}, title = ${betterTitle} where id = ${documentId}`;
   });
 
