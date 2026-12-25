@@ -1,0 +1,153 @@
+"use client";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useState } from "react";
+import { ArrowLeft, RotateCcw, Sparkles } from "lucide-react";
+import { api, useApi } from "@/lib/client/api";
+import { Button, Card, EmptyState, ErrorNote, Spinner } from "@/components/ui";
+import { countAnswered, QuestionCard, ScoreRing, type AnswerValue, type QuestionResultLite, type ShownQuestion } from "@/components/study/QuestionCard";
+
+interface Item {
+  ref: string;
+  concept: string;
+  why: "due" | "mistake" | "weak" | "more";
+  question: ShownQuestion;
+}
+interface Graded {
+  results: (QuestionResultLite & { concept: string })[];
+  score: number;
+  maxScore: number;
+  weakConcepts: { concept: string; correct: number; total: number }[];
+  review: { explanation?: string; answer?: unknown; modelAnswer?: string }[];
+}
+
+const WHY: Record<Item["why"], string> = {
+  mistake: "You got this idea wrong last time",
+  due: "Due for review",
+  weak: "Still getting there",
+  more: "More practice",
+};
+
+/** Practice built from the class's own quiz questions, picked for what this student is due or weak on. */
+export default function PracticePage() {
+  const { id } = useParams<{ id: string }>();
+  const [round, setRound] = useState(0);
+  const { data, error, isLoading } = useApi<{ items: Item[] }>(`/api/spaces/${id}/practice?r=${round}`);
+  const [answers, setAnswers] = useState<Record<string, AnswerValue>>({});
+  const [graded, setGraded] = useState<Graded | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const back = (
+    <Link href={`/app/spaces/${id}`} className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-muted hover:text-ink">
+      <ArrowLeft className="size-4" /> Back to the class
+    </Link>
+  );
+  if (error) return <ErrorNote>{error.message}</ErrorNote>;
+  if (isLoading || !data) {
+    return (
+      <div className="grid min-h-[40vh] place-items-center">
+        <Spinner />
+      </div>
+    );
+  }
+  const items = data.items;
+  if (!items.length) {
+    return (
+      <div className="flex flex-col gap-4">
+        {back}
+        <EmptyState icon={<Sparkles className="size-5" />} title="No practice questions yet">
+          Practice is built from this class&apos;s quizzes. Open a document and make a quiz first, then come back here.
+        </EmptyState>
+      </div>
+    );
+  }
+
+  const submit = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      const out = await api<Graded>(`/api/spaces/${id}/practice`, { body: { items: items.map((it, i) => ({ ref: it.ref, answer: answers[String(i)] ?? null })) } });
+      setGraded(out);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : "Marking failed. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const again = () => {
+    setAnswers({});
+    setGraded(null);
+    setRound((r) => r + 1);
+  };
+  const answered = countAnswered(items.map((i) => i.question), answers);
+  const percent = graded && graded.maxScore ? Math.round((graded.score / graded.maxScore) * 100) : 0;
+
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+      {back}
+      <header>
+        <h1 className="text-[26px] font-extrabold sm:text-[30px]">Practise what&apos;s due</h1>
+        <p className="mt-1 text-sm text-muted">Questions from your class quizzes, picked for the ideas you&apos;re due to review or got wrong last time.</p>
+      </header>
+      {problem && <ErrorNote>{problem}</ErrorNote>}
+      {graded && (
+        <Card className="flex flex-wrap items-center gap-5 p-5" data-testid="practice-result">
+          <ScoreRing percent={percent} label="score" size={104} />
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <p className="text-[16px] font-bold">
+              {graded.weakConcepts.length ? "Saved. These ideas come back sooner:" : "Saved. Everything here is spaced out further now."}
+            </p>
+            {graded.weakConcepts.slice(0, 4).map((w) => (
+              <p key={w.concept} className="text-[13.5px] text-muted">
+                {w.concept}: {w.correct} of {w.total} right
+              </p>
+            ))}
+            <div className="mt-1 flex flex-wrap gap-2">
+              <Button variant="lime" onClick={again} icon={<RotateCcw className="size-4" />}>
+                Practise again
+              </Button>
+              <Link href="/app/memory" className="inline-flex h-10 items-center rounded-xl px-4 text-sm font-semibold hover:bg-sage">
+                See what I remember
+              </Link>
+            </div>
+          </div>
+        </Card>
+      )}
+      <div className="flex flex-col gap-4">
+        {items.map((it, i) => {
+          const r = graded?.review[i];
+          const shown: ShownQuestion = r
+            ? { ...it.question, explanation: r.explanation, modelAnswer: r.modelAnswer, ...(Array.isArray(r.answer) ? { answers: r.answer as number[] } : r.answer !== undefined ? { answer: r.answer as never } : {}) }
+            : it.question;
+          return (
+            <div key={it.ref} data-testid="practice-item" data-why={it.why}>
+              <p className="mb-1.5 text-[12px] font-semibold text-moss">
+                {it.concept} · {WHY[it.why]}
+              </p>
+              <QuestionCard
+                question={shown}
+                index={i}
+                total={items.length}
+                value={answers[String(i)]}
+                onChange={graded ? undefined : (v) => setAnswers((a) => ({ ...a, [String(i)]: v }))}
+                result={graded?.results[i] ?? null}
+              />
+            </div>
+          );
+        })}
+      </div>
+      {!graded && (
+        <div className="sticky bottom-3 flex items-center justify-between gap-3 rounded-2xl border border-line bg-paper/95 p-3 shadow-sm backdrop-blur">
+          <span className="text-[13px] text-muted">
+            {answered} of {items.length} answered
+          </span>
+          <Button variant="primary" loading={busy} onClick={submit} disabled={!answered}>
+            Check my answers
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -145,6 +145,15 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
           });
           return { steps };
         },
+        onCheckAnswer: ({ step, choice }) => {
+          void fetch(`/api/study-sets/${set.id}/check`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ step, choice }),
+            credentials: "same-origin",
+            keepalive: true,
+          }).then((r) => r.text()).catch(() => undefined);
+        },
       }),
   );
   const st = useSyncExternalStore(engine.subscribe, engine.getState, engine.getState);

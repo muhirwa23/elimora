@@ -166,6 +166,8 @@ export default function TeachPage() {
         />
       </div>
 
+      <ClassMemory spaceId={space.id} />
+
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Card className="p-5">
           <h2 className="text-[16px] font-bold">Concepts the class finds hard</h2>
@@ -491,5 +493,52 @@ function ConsentForm({ student, onClose, onSaved }: { student: Student; onClose:
         </Button>
       </div>
     </form>
+  );
+}
+
+interface ClassMemoryData {
+  concepts: { conceptKey: string; label: string; students: number; struggling: number; avgMastery: number; repeatWrong: number; due: number; mistakes: { text: string; students: number }[] }[];
+  impact: Record<"personal" | "holdout" | "none", { mistakes: number; repeated: number; repeatRate: number | null; gain: number | null }> & { holdoutPercent: number };
+}
+
+/** The tutor's memory, summed up for this class's lecturer: the most common mistakes, and whether reteaching helps. */
+function ClassMemory({ spaceId }: { spaceId: string }) {
+  const { data } = useApi<ClassMemoryData>(`/api/spaces/${spaceId}/memory`);
+  if (!data || !data.concepts.length) return null;
+  const hard = data.concepts.filter((c) => c.struggling > 0).slice(0, 5);
+  const { personal, none } = data.impact;
+  const rate = (r: number | null) => (r === null ? "–" : `${Math.round(r * 100)}%`);
+  return (
+    <Card className="p-5" data-testid="class-memory">
+      <h2 className="text-[16px] font-bold">Mistakes students keep making</h2>
+      <p className="mb-4 text-[13px] text-muted">From your students&apos; own quiz, exam, flashcard and lesson answers. The tutor goes over these exact mistakes with each student.</p>
+      {hard.length ? (
+        <ul className="grid gap-3">
+          {hard.map((c) => (
+            <li key={c.conceptKey} className="rounded-xl border border-line px-3 py-2.5">
+              <div className="flex items-baseline gap-2 text-[14px]">
+                <span className="min-w-0 flex-1 truncate font-semibold">{c.label}</span>
+                <span className="text-[12px] text-muted">
+                  {c.struggling} of {c.students} {c.students === 1 ? "student" : "students"} struggling
+                </span>
+              </div>
+              {c.mistakes.map((m) => (
+                <p key={m.text} className="mt-1 text-[13px] text-ink-2">
+                  {m.text} <span className="text-muted">({m.students})</span>
+                </p>
+              ))}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="rounded-xl bg-cream px-3 py-4 text-sm text-muted">No idea has students struggling right now.</p>
+      )}
+      {personal.mistakes + none.mistakes > 0 && (
+        <p className="mt-4 text-[13px] text-muted" data-testid="memory-impact">
+          After a mistake, students got the same idea wrong again {rate(personal.repeatRate)} of the time when the tutor went over it with them
+          ({personal.mistakes} cases), and {rate(none.repeatRate)} when it didn&apos;t ({none.mistakes} cases).
+        </p>
+      )}
+    </Card>
   );
 }

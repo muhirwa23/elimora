@@ -4,6 +4,9 @@ import { requireUser } from "@/lib/auth";
 import { recordActivity, studySetAccess } from "@/lib/access";
 import { badRequest, notFound, readJson, route } from "@/lib/http";
 import { reviewCard } from "@/lib/learning";
+import { recordOutcomes, safely } from "@/lib/memory";
+
+const SIGNAL = { again: 0, hard: 0.6, good: 0.9, easy: 1 } as const;
 
 const body = z.object({ cardNo: z.number().int().min(0), grade: z.enum(["again", "hard", "good", "easy"]) });
 
@@ -18,6 +21,19 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/re
   const card = set.content?.cards?.[input.cardNo];
   if (set.kind !== "flashcards" || !card) throw badRequest("Card not found.");
   const out = await reviewCard({ userId: user.id, spaceId: set.spaceId, setId: id, cardNo: input.cardNo, grade: input.grade, concept: card.concept });
+  await safely("flashcard", () =>
+    recordOutcomes(user.id, set.spaceId, [
+      {
+        label: card.concept,
+        outcome: SIGNAL[input.grade],
+        kind: "flashcard",
+        weight: 0.5,
+        mistake: input.grade === "again" ? "Didn't remember this flashcard." : null,
+        detail: { card: input.cardNo },
+        source: { type: "study_set", id },
+      },
+    ]),
+  );
   await recordActivity(user.id, set.spaceId);
   return Response.json(out);
 });

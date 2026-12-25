@@ -16,6 +16,7 @@ import {
   withoutIntro,
   validateCitations,
 } from "@/lib/tutor";
+import { memoryForTurn, recordTurn, safely } from "@/lib/memory";
 
 export const maxDuration = 120;
 
@@ -62,6 +63,8 @@ export const POST = route(async (req, ctx: RouteContext<"/api/chats/[id]/message
   if (!passages.length) passages = await openingPassages(chat.spaceId, docIds ?? null, 4);
   const sources = toSources(passages);
   const tool = detectTool(input.content);
+  // What the tutor remembers about this student that touches this question (often nothing; then it costs nothing).
+  const memory = provider ? await safely("chat recall", () => memoryForTurn(user.id, chat.spaceId, `${input.content} ${input.selection ?? ""}`)) : undefined;
 
   const encoder = new TextEncoder();
   const send = (ctl: ReadableStreamDefaultController, obj: unknown) => ctl.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
@@ -83,7 +86,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/chats/[id]/message
                 spaceName: space.name,
                 minor: access === "learn" && user.memberships.some((m) => m.institutionId === space.institutionId && m.institutionKind === "school"),
                 firstTurn: history.length === 0,
-              }),
+              }) + (memory?.block ? `\n\n${memory.block}` : ""),
             },
             ...history.map((m) => ({ role: m.role, content: (m.role === "assistant" ? withoutIntro(m.content) : m.content).slice(0, 3000) })),
             {
@@ -105,6 +108,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/chats/[id]/message
         const extras = { followups, tool, offline: !provider };
         const [msg] = await sql`insert into messages (chat_id, role, content, citations, extras, model)
           values (${id}, 'assistant', ${checked}, ${sql.json(used as never)}, ${sql.json(extras as never)}, ${model}) returning id`;
+        if (memory && provider) await safely("chat exposure", () => recordTurn(user.id, chat.spaceId, memory, { type: "chat_message", id: String(msg.id) }));
         send(ctl, { type: "done", messageId: msg.id, content: checked, citations: used, followups, tool, offline: !provider });
       } catch (err) {
         console.error("chat failed", err);

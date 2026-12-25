@@ -5,6 +5,7 @@ import { recordActivity, studySetAccess } from "@/lib/access";
 import { badRequest, notFound, readJson, route } from "@/lib/http";
 import { gradeAttempt } from "@/lib/study/grading";
 import type { Question } from "@/lib/study/schemas";
+import { recordAttempt, safely } from "@/lib/memory";
 
 const body = z.object({ answers: z.record(z.string(), z.unknown()) });
 
@@ -20,8 +21,10 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/at
   if (set.kind !== "quiz" || !set.content?.questions) throw badRequest("This study set isn't a quiz.");
   const graded = await gradeAttempt(set.content.questions, answers as never, { institutionId: space.institutionId, userId: user.id, spaceId: set.spaceId });
   const sql = db();
-  await sql`insert into attempts (user_id, space_id, set_id, submitted_at, answers, results, score, max_score)
-    values (${user.id}, ${set.spaceId}, ${id}, now(), ${sql.json(answers as never)}, ${sql.json(graded.results as never)}, ${graded.score}, ${graded.maxScore})`;
+  const [attempt] = await sql<{ id: string }[]>`insert into attempts (user_id, space_id, set_id, submitted_at, answers, results, score, max_score)
+    values (${user.id}, ${set.spaceId}, ${id}, now(), ${sql.json(answers as never)}, ${sql.json(graded.results as never)}, ${graded.score}, ${graded.maxScore})
+    returning id`;
+  await safely("quiz", () => recordAttempt(user.id, set.spaceId, "quiz", set.content!.questions!, answers, graded.results, { type: "attempt", id: attempt.id }));
   await recordActivity(user.id, set.spaceId);
   return Response.json(graded);
 });

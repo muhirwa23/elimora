@@ -16,7 +16,9 @@ export interface Res<T = any> { status: number; body: T; headers: Headers }
 /** A browser-like client: keeps cookies, sends Origin, and comes from its own IP so rate limits don't collide. */
 export class Client {
   cookies = new Map<string, string>();
-  ip = `10.99.${Math.floor(ipSeq / 250)}.${(ipSeq++ % 250) + 1}`;
+  // Addresses outside the private ranges, which the auth layer treats as our own proxies and would fold into one
+  // address: each test client then has its own sign-in and email-check limits, as real visitors do.
+  ip = `198.${18 + (Math.floor(ipSeq / 250) % 2)}.${Math.floor(ipSeq / 500) % 250}.${(ipSeq++ % 250) + 1}`;
   async req<T = any>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<Res<T>> {
     const headers: Record<string, string> = { origin: BASE, "x-forwarded-for": this.ip, ...extra };
     if (body !== undefined) headers["content-type"] = "application/json";

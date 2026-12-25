@@ -2,7 +2,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ArrowUp, Check, Copy, CornerDownRight, GraduationCap, Info, Mic, MicOff, Quote, Square, X } from "lucide-react";
+import { ArrowUp, Brain, Check, Copy, CornerDownRight, GraduationCap, Info, Mic, MicOff, Quote, Sparkles, Square, X } from "lucide-react";
 import { api, ApiError, streamNdjson, useApi, type Me } from "@/lib/client/api";
 import { cn, Spinner } from "@/components/ui";
 import type { StudyKind } from "@/lib/study/schemas";
@@ -281,6 +281,7 @@ export function ChatTab(props: ChatTabProps) {
                 Ask anything about <span className="font-semibold text-ink-3">{docTitle}</span>. {docKind === "video" ? "Every answer points to the moment in the video it came from." : "Every answer points to the page it came from."}
               </p>
             </div>
+            <Recap spaceId={spaceId} disabled={needsConsent} onAsk={(q) => send(q, null)} />
             <div className="flex flex-col gap-1.5">
               {suggestions.map((q) => (
                 <button
@@ -664,6 +665,56 @@ function Composer({
             )}
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+interface RecapData {
+  due: { key: string; label: string; status: string }[];
+  mistake: { key: string; label: string; text: string } | null;
+  strong: number;
+  total: number;
+  paused: boolean;
+}
+
+/**
+ * "Since last time": what the tutor remembers from the student's own answers in this class, read from memory
+ * with no AI call. Going over a mistake again sends a question that the tutor answers with that mistake in mind.
+ */
+function Recap({ spaceId, disabled, onAsk }: { spaceId: string; disabled: boolean; onAsk: (q: string) => void }) {
+  const { data } = useApi<RecapData>(`/api/spaces/${spaceId}/recap`);
+  if (!data || (!data.due.length && !data.mistake)) return null;
+  const others = data.due.filter((d) => d.key !== data.mistake?.key);
+  return (
+    <div className="rounded-2xl border border-moss/25 bg-sage/40 p-4" data-testid="chat-recap">
+      <div className="mb-1.5 flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.1em] text-moss">
+        <Brain className="size-4" /> Since last time
+      </div>
+      {data.mistake && (
+        <p className="text-[14px] leading-relaxed text-ink-2">
+          Last time on <span className="font-semibold">{data.mistake.label}</span>: {data.mistake.text}
+        </p>
+      )}
+      {others.length > 0 && (
+        <p className="mt-1 text-[14px] leading-relaxed text-ink-2">
+          {others.length === 1 ? "1 idea is" : `${others.length} ideas are`} due for review: {others.map((d) => d.label).join(", ")}.
+        </p>
+      )}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {data.mistake && (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onAsk(`Explain "${data.mistake!.label}" again. I got it wrong last time.`)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-ink px-3 text-[13px] font-semibold text-paper hover:bg-ink-3 disabled:opacity-60"
+          >
+            Go over {data.mistake.label.length > 28 ? "it" : data.mistake.label} again
+          </button>
+        )}
+        <Link href={`/app/spaces/${spaceId}/practice`} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-lime px-3 text-[13px] font-semibold text-ink hover:bg-lime-2">
+          <Sparkles className="size-3.5" /> Practise what&apos;s due
+        </Link>
       </div>
     </div>
   );

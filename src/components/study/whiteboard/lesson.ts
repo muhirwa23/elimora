@@ -338,6 +338,8 @@ export interface AskResult {
 export interface EngineDeps {
   narrator: Narrator;
   ask?: (input: { question: string; sectionTitle: string; recent: string }, signal: AbortSignal) => Promise<AskResult>;
+  /** Told about each answer to a quick question from the lesson itself ("s0-2"), so the tutor can remember it. */
+  onCheckAnswer?: (info: { step: string; choice: number }) => void;
   now?: () => number;
   setTimer?: (f: () => void, ms: number) => unknown;
   clearTimer?: (t: unknown) => void;
@@ -614,6 +616,14 @@ export class LessonEngine {
     beats.splice(i + 1, 0, fb);
     // An answer to a question asked again also answers the step that first asked it, so both cards show it.
     const answers = { ...this.state.answers, [beat.key]: choice, ...(beat.checkOf ? { [beat.checkOf]: choice } : {}) };
+    const step = beat.checkOf ?? beat.key;
+    if (/^s\d+-\d+$/.test(step)) {
+      try {
+        this.deps.onCheckAnswer?.({ step, choice });
+      } catch {
+        /* remembering the answer never stops the lesson */
+      }
+    }
     this.set({ beats, answers, status: "playing", waiting: null });
     this.go(i + 1, true);
   }

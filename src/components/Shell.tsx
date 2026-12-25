@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { BarChart3, BookOpen, Flame, Home, Layers, LogOut, Menu, Plus, Settings, X, GraduationCap, Building2 } from "lucide-react";
+import { BarChart3, BookOpen, Brain, Flame, Home, Layers, LogOut, Menu, Plus, Settings, X, GraduationCap, Building2 } from "lucide-react";
 import { api, useApi, useMe } from "@/lib/client/api";
 import { cn, Logo, Spinner } from "./ui";
 
@@ -65,6 +65,9 @@ export function Shell({ children }: { children: ReactNode }) {
       </NavLink>
       <NavLink href="/app/progress" icon={<BarChart3 className="size-[18px]" />} active={path.startsWith("/app/progress")} onClick={close}>
         My progress
+      </NavLink>
+      <NavLink href="/app/memory" icon={<Brain className="size-[18px]" />} active={path.startsWith("/app/memory")} onClick={close}>
+        What I remember
       </NavLink>
       <div className="mt-5 flex items-center justify-between px-3 pb-1 text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
         Spaces

@@ -20,6 +20,7 @@ import {
   Trash2,
   Users,
   Clapperboard,
+  Sparkles,
 } from "lucide-react";
 import { api, useApi, useMe } from "@/lib/client/api";
 import { AddMaterial, type MaterialPurpose } from "@/components/AddMaterial";
@@ -430,6 +431,14 @@ export default function SpacePage() {
             </div>
           </div>
         </div>
+        {(!manage || !isClass) && (
+          <Link
+            href={`/app/spaces/${space.id}/practice`}
+            className="inline-flex h-8 items-center gap-2 self-start rounded-xl bg-lime px-3 text-[13px] font-semibold text-ink hover:bg-lime-2"
+          >
+            <Sparkles className="size-4" /> Practise what&apos;s due
+          </Link>
+        )}
         {manage && (
           <div className="flex flex-wrap gap-2">
             {isClass && (

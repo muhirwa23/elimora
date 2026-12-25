@@ -5,6 +5,7 @@ import { recordActivity } from "@/lib/access";
 import { badRequest, notFound, readJson, route } from "@/lib/http";
 import { gradeAttempt } from "@/lib/study/grading";
 import type { Question } from "@/lib/study/schemas";
+import { recordAttempt, safely } from "@/lib/memory";
 
 export const maxDuration = 120;
 
@@ -22,6 +23,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/attempts/[id]/subm
   if (!claimed.length) throw badRequest("Already submitted.");
   const graded = await gradeAttempt(a.questions, answers as never, { institutionId: a.institutionId, userId: user.id, spaceId: a.spaceId });
   await sql`update attempts set results = ${sql.json(graded as never)}, score = ${graded.score}, max_score = ${graded.maxScore} where id = ${id}`;
+  await safely("exam", () => recordAttempt(user.id, a.spaceId, "exam", a.questions, answers, graded.results, { type: "attempt", id }));
   await recordActivity(user.id, a.spaceId);
   return Response.json({ ok: true });
 });
