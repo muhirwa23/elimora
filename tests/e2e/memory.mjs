@@ -117,6 +117,24 @@ const cmt = (await cm.innerText().catch(() => "")).replace(/\s+/g, " ");
 check("the lecturer sees the class's common mistake", cmt.includes('Chose "Blue" instead of "Green"') && /1 of 1 student struggling/.test(cmt), cmt.slice(0, 200));
 await lp.screenshot({ path: path.join(OUT, "05-lecturer.png"), fullPage: true });
 
+if (process.env.SERVER_MODEL) {
+  // With an AI model: the second student's question touches the idea they got wrong, so the tutor gets that mistake.
+  const sp = await s2.ctx.newPage();
+  await sp.goto(`${BASE}/app/docs/${doc.id}`);
+  await sp.getByTestId("chat-recap").getByRole("button", { name: /Go over/ }).click();
+  const answered = await (async () => {
+    for (let i = 0; i < 60; i++) {
+      if (q(`select count(*) from learner_events e join users u on u.id = e.user_id where u.email='${s2.em}' and e.kind='reteach' and e.source_type='chat_message'`) === "1") return true;
+      await sleep(500);
+    }
+    return false;
+  })();
+  check("going over the mistake in chat is logged as a personal reteach", answered);
+  const prompt = fs.existsSync("/tmp/demo-prompt-chat.txt") ? fs.readFileSync("/tmp/demo-prompt-chat.txt", "utf8") : "";
+  check("the tutor's prompt carries that exact mistake", prompt.includes('Last mistake: Chose "Blue" instead of "Green".') && prompt.includes("Address this exact mistake"), prompt ? "" : "no prompt file (start demo-llm with DEMO_DEBUG=1)");
+  await sp.screenshot({ path: path.join(OUT, "06-reteach-chat.png") });
+}
+
 check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 await browser.close();
 console.log(results.join("\n"));
