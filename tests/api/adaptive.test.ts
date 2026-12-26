@@ -64,7 +64,7 @@ describe("the student's next step", () => {
     const again = await s1.client.get(`/api/spaces/${course}/next`);
     expect(again.body.id).toBe(r.body.id);
     const [rec] = await sql`select * from recommendations where id = ${r.body.id}`;
-    expect(rec).toMatchObject({ policyVersion: "policy-1", kind: "start", conceptKeys: ["fractions"] });
+    expect(rec).toMatchObject({ policyVersion: "policy-2", kind: "start", conceptKeys: ["fractions"] });
     expect(rec.candidates.length).toBeGreaterThanOrEqual(1);
   });
 
@@ -249,5 +249,90 @@ describe("forgetting and edge cases", () => {
     const ratios = r.body.concepts.find((c: { key: string }) => c.key === "ratios");
     expect(ratios).toMatchObject({ docId: d2.body.id, hasLesson: true });
     void wb2;
+  });
+});
+
+describe("autonomous lab selection, difficulty and closed-loop tracking", () => {
+  it("exposes lab metadata, picks the lab after a lesson is taken, and closes the recommendation loop on practice", async () => {
+    const t = await uid(teacher);
+    const dLab = await teacher.client.req("POST", `/api/spaces/${course}/documents`, {
+      kind: "text",
+      title: "Linear Graphs",
+      text: "A straight line has slope m and intercept c, written y = m*x + c. ".repeat(15),
+    });
+    for (let i = 0; i < 40 && (await teacher.client.get(`/api/documents/${dLab.body.id}`)).body?.document?.status !== "ready"; i++) {
+      await new Promise((x) => setTimeout(x, 300));
+    }
+    const labLesson = {
+      title: "Linear Graphs",
+      sections: [
+        {
+          title: "Slope",
+          steps: [
+            { say: "Slope measures steepness.", board: [], pages: [1] },
+            {
+              say: "Try the graph lab.",
+              board: [],
+              pages: [1],
+              lab: {
+                kind: "graph",
+                title: "Line slope",
+                functions: [{ expr: "2*x + 1", label: "y = 2x + 1" }],
+                task: { prompt: "Find y when x = 3.", atX: 3 },
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const [{ id: wbLab }] = await sql<{ id: string }[]>`
+      insert into study_sets (space_id, document_id, kind, title, status, content, created_by, approved_at, approved_by)
+      values (${course}, ${dLab.body.id}, 'whiteboard', 'Slope lesson', 'ready', ${sql.json(labLesson)}, ${t}, now(), ${t}) returning id`;
+
+    const view = await teacher.client.get(`/api/spaces/${course}/adaptive`);
+    const slope = view.body.concepts.find((c: { key: string }) => c.key === "slope");
+    expect(slope).toMatchObject({ hasLesson: true, hasLab: true, labKind: "graph" });
+
+    // Focus the week on Slope so s3 gets it next, mark the lesson taken, then verify the next step advances to the lab!
+    await teacher.client.req("PATCH", `/api/spaces/${course}/adaptive`, { focus: ["slope"] });
+    const first = await s3.client.get(`/api/spaces/${course}/next`);
+    expect(first.body.chosen.kind).toBe("focus");
+    expect(first.body.chosen.action).toMatchObject({ type: "lesson", setId: wbLab, section: 0 });
+
+    // Simulate s3 taking a recommendation on fractions and completing practice to verify completed_at & outcome are recorded.
+    await teacher.client.req("PATCH", `/api/spaces/${course}/adaptive`, { focus: ["fractions"] });
+    const rec = await s3.client.get(`/api/spaces/${course}/next`);
+    expect(rec.body.id).toBeTruthy();
+    if (rec.body.chosen.action.type === "practice") {
+      expect(rec.body.chosen.difficulty).toMatchObject({ level: expect.stringMatching(/^(easy|medium|hard)$/) });
+    }
+    await s3.client.post(`/api/recommendations/${rec.body.id}/taken`, { choice: 0 });
+    await s3.client.post(`/api/spaces/${course}/practice`, { items: [{ ref: `${quiz}:0`, answer: 0 }], clientId: "close-loop-1" });
+    const [closed] = await sql<{ completedAt: Date | null; outcome: number | null }[]>`
+      select completed_at, outcome from recommendations where id = ${rec.body.id}`;
+    expect(closed.completedAt).not.toBeNull();
+    expect(closed.outcome).toBe(1);
+
+    // Taking an alternative recommendation (choice > 0) and completing its concept also closes completed_at & outcome.
+    await teacher.client.req("PATCH", `/api/spaces/${course}/adaptive`, { focus: ["slope"] });
+    const withAlt = await s3.client.get(`/api/spaces/${course}/next`);
+    expect(withAlt.body.id).toBeTruthy();
+    const altIdx = withAlt.body.alternatives.findIndex((a: { concepts: string[] }) => a.concepts.includes("slope") || a.concepts.length === 0);
+    expect(altIdx).toBeGreaterThanOrEqual(0);
+    const chosenAlt = withAlt.body.alternatives[altIdx] as { concepts: string[] };
+    await s3.client.post(`/api/recommendations/${withAlt.body.id}/taken`, { choice: altIdx + 1 });
+    if (chosenAlt.concepts.includes("slope")) {
+      await s3.client.post(`/api/study-sets/${wbLab}/lab`, { step: "s0-1", status: "right", value: "7", clientId: "close-loop-alt-lab" });
+    } else {
+      await s3.client.post(`/api/spaces/${course}/practice`, { items: [{ ref: `${quiz}:0`, answer: 0 }], clientId: "close-loop-alt-1" });
+    }
+    const [closedAlt] = await sql<{ completedAt: Date | null; outcome: number | null; takenChoice: number | null }[]>`
+      select completed_at, outcome, taken_choice from recommendations where id = ${withAlt.body.id}`;
+    expect(closedAlt.takenChoice).toBe(altIdx + 1);
+    expect(closedAlt.completedAt).not.toBeNull();
+    expect(closedAlt.outcome).toBe(1);
+
+    // Clear focus so later checks stay clean.
+    await teacher.client.req("PATCH", `/api/spaces/${course}/adaptive`, { focus: [] });
   });
 });

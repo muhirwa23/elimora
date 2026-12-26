@@ -4,8 +4,9 @@ import { db } from "../db";
 import { ensureMemorySchema } from "../memory/schema";
 import { cleanLabel, conceptKey } from "../memory/core";
 import type { Question } from "../study/schemas";
+import { normaliseLab } from "../study/lab";
 import { abilityNow, calibration, guessFor, PRIOR_B, predict, sigmoid, type Difficulty } from "./model";
-import { decide, POLICY_VERSION, readSettings, type AdaptiveSettings, type CatalogConcept, type ConceptState, type Decision, type Step, type Today } from "./policy";
+import { decide, POLICY_VERSION, readSettings, type AdaptiveSettings, type CatalogConcept, type CatalogLab, type ConceptState, type Decision, type Step, type StepKind, type TakenStep, type Today } from "./policy";
 
 export { readSettings, DEFAULT_SETTINGS } from "./policy";
 
@@ -59,8 +60,17 @@ export async function buildCatalog(spaceId: string, userId: string, visibleDocs:
       if (!sec.title) return;
       const c = add(sec.title, doc);
       if (!c.lesson) {
+        let lab: CatalogLab | undefined;
+        for (const [j, st] of (sec.steps ?? []).entries()) {
+          if (!st.lab) continue;
+          const norm = normaliseLab(st.lab);
+          if (norm) {
+            lab = { step: `s${i}-${j}`, kind: norm.kind, title: norm.title };
+            break;
+          }
+        }
         // The lesson link and the document it opens must match, even when a quiz in an earlier document named the idea first.
-        c.lesson = { setId: lesson!.id, section: i, parts: all.length, hasLab: (sec.steps ?? []).some((st) => Boolean(st.lab)) };
+        c.lesson = { setId: lesson!.id, section: i, parts: all.length, hasLab: Boolean(lab), ...(lab ? { lab } : {}) };
         c.docId = doc.id;
         c.docTitle = doc.title;
       }
@@ -77,6 +87,7 @@ type StateRow = {
   userId: string; conceptKey: string; label: string; delta: number; attempts: number; asked: number; lastOutcome: number | null; lastSeenAt: Date | null;
   intervalDays: number; nextReviewAt: Date | null; misconception: string | null; misconceptionAt: Date | null; repeatWrong: number; wrongStreak: number;
   correct: number; wrong: number; graded: number; hardOrMedium: number; last3: number[] | null; firstAt: Date | null;
+  labAttempts: number; labPassed: number; lastLabOutcome: number | null;
 };
 
 /** What the model knows about each idea, with the evidence "mastered" needs, for several students in one go. */
@@ -92,13 +103,17 @@ export async function loadStatesFor(userIds: string[], spaceId: string): Promise
         count(*) filter (where coalesce((x.detail->>'weight')::real, 1) >= 0.5)::int as graded,
         count(*) filter (where x.detail->>'difficulty' in ('medium','hard'))::int as hard_or_medium,
         (array_agg(x.outcome order by x.created_at desc, x.id desc))[1:3] as last3,
-        min(x.created_at) as first_at
+        min(x.created_at) as first_at,
+        count(*) filter (where x.kind = 'lab')::int as lab_attempts,
+        count(*) filter (where x.kind = 'lab' and x.outcome >= 0.7)::int as lab_passed,
+        (array_agg(x.outcome order by x.created_at desc, x.id desc) filter (where x.kind = 'lab'))[1] as last_lab_outcome
       from learner_events x where x.space_id = ${spaceId} and x.user_id = any(${userIds}) and x.outcome is not null
       group by x.user_id, x.concept_key
     )
     select c.user_id, c.concept_key, c.label, c.delta, c.attempts, c.asked, c.last_outcome, c.last_seen_at, c.interval_days, c.next_review_at,
       c.misconception, c.misconception_at, c.repeat_wrong, c.wrong_streak, c.correct, c.wrong,
-      coalesce(ev.graded, 0) as graded, coalesce(ev.hard_or_medium, 0) as hard_or_medium, ev.last3, ev.first_at
+      coalesce(ev.graded, 0) as graded, coalesce(ev.hard_or_medium, 0) as hard_or_medium, ev.last3, ev.first_at,
+      coalesce(ev.lab_attempts, 0) as lab_attempts, coalesce(ev.lab_passed, 0) as lab_passed, ev.last_lab_outcome
     from learner_concepts c left join ev on ev.user_id = c.user_id and ev.concept_key = c.concept_key
     where c.space_id = ${spaceId} and c.user_id = any(${userIds})`;
   for (const r of rows) {
@@ -123,6 +138,9 @@ export async function loadStatesFor(userIds: string[], spaceId: string): Promise
       hardOrMedium: r.hardOrMedium,
       last3: r.last3 ?? [],
       firstAt: r.firstAt ? new Date(r.firstAt) : null,
+      labAttempts: r.labAttempts ?? 0,
+      labPassed: r.labPassed ?? 0,
+      lastLabOutcome: r.lastLabOutcome ?? null,
     });
   }
   return out;
@@ -134,17 +152,31 @@ export async function loadStates(userId: string, spaceId: string): Promise<Conce
 
 async function loadToday(userId: string, spaceId: string): Promise<Today> {
   const sql = db();
-  const recs = await sql<{ kind: string; conceptKeys: string[]; taken: boolean }[]>`
-    select kind, concept_keys, taken_at is not null as taken from recommendations
-    where user_id = ${userId} and space_id = ${spaceId} and created_at > now() - interval '20 hours'`;
+  const recs = await sql<{ kind: string; conceptKeys: string[]; takenAt: Date | null; takenChoice: number | null; chosen: { chosen?: { kind?: string; concepts?: string[] }; alternatives?: { kind?: string; concepts?: string[] }[] } | null }[]>`
+    select kind, concept_keys, taken_at, taken_choice, chosen from recommendations
+    where user_id = ${userId} and space_id = ${spaceId} and created_at > now() - interval '20 hours'
+    order by coalesce(taken_at, created_at) desc`;
   const reteachEvents = await sql<{ conceptKey: string; n: number }[]>`
     select concept_key, count(*)::int as n from learner_events
     where user_id = ${userId} and space_id = ${spaceId} and kind = 'reteach' and created_at > now() - interval '20 hours' group by 1`;
   const reteaches: Record<string, number> = {};
   for (const e of reteachEvents) reteaches[e.conceptKey] = e.n;
   const taken: Record<string, number> = {};
-  for (const r of recs.filter((x) => x.taken)) taken[r.kind] = (taken[r.kind] ?? 0) + 1;
-  return { reteaches, taken };
+  const recentTaken: TakenStep[] = [];
+  const nowMs = Date.now();
+  for (const r of recs) {
+    if (!r.takenAt) continue;
+    const alt = r.takenChoice && r.takenChoice > 0 ? r.chosen?.alternatives?.[r.takenChoice - 1] : null;
+    const actualKind = (alt?.kind ?? r.kind) as StepKind;
+    const actualConcepts = Array.isArray(alt?.concepts) ? alt.concepts : r.conceptKeys;
+    taken[actualKind] = (taken[actualKind] ?? 0) + 1;
+    recentTaken.push({
+      kind: actualKind,
+      concepts: actualConcepts,
+      minutesAgo: Math.max(0, Math.round((nowMs - new Date(r.takenAt).getTime()) / 60_000)),
+    });
+  }
+  return { reteaches, taken, recentTaken };
 }
 
 export async function spaceSettings(spaceId: string): Promise<AdaptiveSettings> {
@@ -186,7 +218,7 @@ export async function nextStep(
   await tx`select pg_advisory_xact_lock(hashtext(${`rec:${userId}:${spaceId}`}))`;
   const [recent] = await tx<{ id: string }[]>`
     select id from recommendations where user_id = ${userId} and space_id = ${spaceId} and kind = ${decision.chosen.kind}
-      and concept_keys = ${keys}::text[] and created_at > now() - interval '20 minutes' order by created_at desc limit 1`;
+      and concept_keys = ${keys}::text[] and taken_at is null and created_at > now() - interval '20 minutes' order by created_at desc limit 1`;
   if (recent) return { id: recent.id, chosen: decision.chosen, alternatives: decision.alternatives, decision };
   const [row] = await tx<{ id: string }[]>`
     insert into recommendations (user_id, space_id, policy_version, kind, concept_keys, reason, chosen, candidates)
@@ -288,7 +320,7 @@ export async function classAdaptive(spaceId: string) {
   const counts = new Map(conceptCounts.map((c) => [c.conceptKey, c]));
   return {
     settings,
-    concepts: catalog.map((c) => ({ key: c.key, label: c.label, docId: c.docId, docTitle: c.docTitle, hasLesson: Boolean(c.lesson), hasLab: Boolean(c.lesson?.hasLab), questions: c.questions, hidden: settings.hidden.includes(c.key), students: counts.get(c.key)?.students ?? 0, known: counts.get(c.key)?.known ?? 0 })),
+    concepts: catalog.map((c) => ({ key: c.key, label: c.label, docId: c.docId, docTitle: c.docTitle, hasLesson: Boolean(c.lesson), hasLab: Boolean(c.lesson?.hasLab), labKind: c.lesson?.lab?.kind ?? null, questions: c.questions, hidden: settings.hidden.includes(c.key), students: counts.get(c.key)?.students ?? 0, known: counts.get(c.key)?.known ?? 0 })),
     documents: [...new Map(catalog.map((c) => [c.docId, { id: c.docId, title: c.docTitle }])).values()],
     students: perStudent,
     metrics: await adaptiveMetrics(spaceId),

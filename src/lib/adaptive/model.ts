@@ -222,3 +222,85 @@ export function calibration(rows: Scored[]) {
 }
 
 const round3 = (x: number) => Math.round(x * 1000) / 1000;
+
+/* ------------------------------------------------------------------ */
+/* Dynamic difficulty calibration (with hysteresis)                    */
+/* ------------------------------------------------------------------ */
+
+export interface DifficultyChoice {
+  level: Difficulty;
+  /** Predicted chance of a right answer to aim for (higher = gentler, lower = harder). */
+  target: number;
+  /** Short human-readable pacing badge. */
+  label: string;
+  /** One plain sentence explaining why this pacing was chosen (no jargon or decimals). */
+  why: string;
+}
+
+export interface DifficultyInput {
+  pNow: number;
+  attempts: number;
+  graded: number;
+  wrongStreak: number;
+  repeatWrong: number;
+  lastOutcome: number | null;
+  last3: number[];
+}
+
+/**
+ * Calibrates practice difficulty from mastery, recent trajectory and unresolved mistakes, with hysteresis so a
+ * single lucky or unlucky answer never causes erratic jumping:
+ * - Drops to "easy" (gentler target) only on sustained struggle: two wrong in a row, a recurring mistake whose
+ *   last answer missed, or low predicted mastery (< 45%) after at least two attempts.
+ * - Steps up to "hard" (stretch target) only on sustained strength: predicted mastery >= 80%, no active wrong
+ *   streak, at least two graded answers, and at least two of the last three answers right.
+ * - Otherwise holds steady at "medium" (the class's base target, 75% by default).
+ */
+export function calibrateDifficulty(state: DifficultyInput | null | undefined, baseTarget = 0.75): DifficultyChoice {
+  const base = clamp(Number.isFinite(baseTarget) ? baseTarget : 0.75, 0.65, 0.85);
+  if (!state || state.attempts === 0) {
+    return {
+      level: "medium",
+      target: round2(base),
+      label: "At your level",
+      why: "Starting at a steady pace while the tutor learns your level.",
+    };
+  }
+  const recentRight = state.last3.slice(0, 3).filter((o) => o >= 0.7).length;
+  const struggling =
+    state.wrongStreak >= 2 ||
+    (state.repeatWrong >= 1 && state.lastOutcome !== null && state.lastOutcome < 0.7) ||
+    (state.attempts >= 2 && state.pNow < 0.45);
+  if (struggling) {
+    const target = round2(clamp(Math.max(base + 0.1, 0.85), 0.8, 0.88));
+    const why =
+      state.wrongStreak >= 2
+        ? "Aiming gentler after two misses in a row so you can rebuild momentum."
+        : state.repeatWrong >= 1 && state.lastOutcome !== null && state.lastOutcome < 0.7
+          ? "Aiming gentler to clear up a recurring mistake before stepping back up."
+          : "Aiming gentler while this idea is still settling in.";
+    return { level: "easy", target, label: "Building confidence", why };
+  }
+  const readyToStretch =
+    state.pNow >= 0.8 &&
+    state.wrongStreak === 0 &&
+    state.graded >= 2 &&
+    recentRight >= 2;
+  if (readyToStretch) {
+    const target = round2(clamp(Math.min(base - 0.12, 0.62), 0.55, 0.65));
+    return {
+      level: "hard",
+      target,
+      label: "Stretch",
+      why: "Stepping up to harder questions after a strong run of right answers.",
+    };
+  }
+  return {
+    level: "medium",
+    target: round2(base),
+    label: "At your level",
+    why: "Pitched right where you're challenged without getting stuck.",
+  };
+}
+
+const round2 = (x: number) => Math.round(x * 100) / 100;
