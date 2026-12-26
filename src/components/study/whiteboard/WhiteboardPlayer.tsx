@@ -245,19 +245,30 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
 
   const offline = !!(content as Content & { offline?: boolean }).offline || !!set.content?.offline;
   const titles = engine.sectionTitles;
-  // A "next step" links to one part of the lesson with ?set=<this lesson>&section=<part>.
+  // A "next step" links to one part (or a specific lab beat) with ?set=<this lesson>&section=<part>[&step=s<part>-<idx>].
   const search = useSearchParams();
-  const asked = search?.get("set") === set.id ? Number(search?.get("section")) : 0;
-  const fromSection = Number.isInteger(asked) && asked > 0 && asked < content.sections.length ? asked : 0;
+  const forThisSet = search?.get("set") === set.id;
+  const asked = forThisSet ? Number(search?.get("section")) : 0;
+  const askedStep = forThisSet ? search?.get("step") ?? "" : "";
+  const matchedStep = /^s\d+-\d+$/.test(askedStep) ? askedStep : undefined;
+  const parsedStep = matchedStep
+    ? (() => {
+        const [secIdx, stepIdx] = matchedStep.slice(1).split("-").map(Number);
+        const target = content.sections[secIdx]?.steps?.[stepIdx];
+        return target ? { key: matchedStep, section: secIdx, isLab: Boolean(target.lab) } : undefined;
+      })()
+    : undefined;
+  const fromStep = parsedStep?.key;
+  const fromSection = parsedStep ? parsedStep.section : Number.isInteger(asked) && asked >= 0 && asked < content.sections.length ? asked : 0;
   const beat: Beat | undefined = st.beats[st.idx];
   const playing = st.status === "playing";
   const started = st.status !== "intro";
 
-  const start = (section = 0) => {
+  const start = (section = 0, stepKey?: string) => {
     unlockSpeech();
     unlockVoice();
     enterFocus();
-    engine.start(section);
+    engine.start(section, stepKey);
     rootRef.current?.focus({ preventScroll: true });
   };
   // "Raise your hand": the tutor stops talking straight away and the question box opens.
@@ -288,7 +299,7 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
     } else if (e.key === " " || e.code === "Space") {
       if (t.closest("button, a")) return; // the focused button handles Space itself
       e.preventDefault();
-      if (st.status === "intro") start(fromSection);
+      if (st.status === "intro") start(fromSection, fromStep);
       else if (st.status !== "waiting") toggle();
     } else if (e.key === "Escape" && focus && !native.current && !panel) {
       exitFocus();
@@ -395,7 +406,7 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
           </div>
         )}
 
-        {!started && <Intro content={content} offline={offline} canSpeak={canSpeak} sound={st.sound} onSound={(v) => engine.setSound(v)} from={fromSection} onStart={start} />}
+        {!started && <Intro content={content} offline={offline} canSpeak={canSpeak} sound={st.sound} onSound={(v) => engine.setSound(v)} from={fromSection} fromStep={fromStep} fromLab={parsedStep?.isLab} onStart={start} />}
       </div>
 
       <div className={cn("flex min-h-0 flex-col gap-2", sideAsk && "overflow-y-auto scroll-thin")}>
@@ -611,14 +622,18 @@ function Intro({
   onSound,
   onStart,
   from = 0,
+  fromStep,
+  fromLab = false,
 }: {
   content: Content;
   offline: boolean;
   canSpeak: boolean;
   sound: boolean;
   onSound: (v: boolean) => void;
-  onStart: (section?: number) => void;
+  onStart: (section?: number, stepKey?: string) => void;
   from?: number;
+  fromStep?: string;
+  fromLab?: boolean;
 }) {
   const words = content.sections.reduce((a, s) => a + s.steps.reduce((b, x) => b + (x.say ? x.say.split(/\s+/).length : 0), 0), 0);
   const minutes = Math.max(1, Math.round(words / 140 + content.sections.length * 0.15));
@@ -647,7 +662,16 @@ function Intro({
             ))}
           </ol>
           <div className="mt-5 flex flex-wrap items-center gap-2">
-            {from > 0 ? (
+            {fromStep ? (
+              <>
+                <Button variant="lime" size="lg" icon={<Play className="size-4 fill-current" />} onClick={() => onStart(from, fromStep)}>
+                  {fromLab ? `Open lab in part ${from + 1}` : `Start at part ${from + 1}`}
+                </Button>
+                <Button variant="outline" size="lg" onClick={() => onStart(0)}>
+                  From the beginning
+                </Button>
+              </>
+            ) : from > 0 ? (
               <>
                 <Button variant="lime" size="lg" icon={<Play className="size-4 fill-current" />} onClick={() => onStart(from)}>
                   Start at part {from + 1}

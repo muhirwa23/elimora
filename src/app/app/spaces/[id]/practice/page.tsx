@@ -46,7 +46,17 @@ export default function PracticePage() {
   // A "next step" can ask for particular ideas, how hard, how many, and where to go afterwards (after a warm-up).
   const concepts = search.get("concepts") ?? "";
   const target = search.get("target") ?? "";
+  const levelParam = search.get("level") ?? "";
   const n = search.get("n") ?? "";
+  const targetNum = Number(target);
+  const pace =
+    levelParam === "easy" || (Number.isFinite(targetNum) && targetNum >= 0.82)
+      ? { label: "Building confidence", note: "Pitched gently so you can rebuild momentum." }
+      : levelParam === "hard" || (Number.isFinite(targetNum) && targetNum > 0 && targetNum <= 0.65)
+        ? { label: "Stretch", note: "Pitched harder to stretch what you already know." }
+        : levelParam === "medium" || (Number.isFinite(targetNum) && targetNum > 0)
+          ? { label: "At your level", note: "Pitched right where you're challenged without getting stuck." }
+          : null;
   const thenHref = safeThen(search.get("then"));
   const thenLabel = (search.get("thenLabel") ?? "").slice(0, 80);
   const [round, setRound] = useState(0);
@@ -114,11 +124,23 @@ export default function PracticePage() {
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       {back}
       <header>
-        <h1 className="text-[26px] font-extrabold sm:text-[30px]">{focused ? `Practice: ${listOf(ideas.slice(0, 3))}` : "Practise what's due"}</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-[26px] font-extrabold sm:text-[30px]">{focused ? `Practice: ${listOf(ideas.slice(0, 3))}` : "Practise what's due"}</h1>
+          {pace && (
+            <span
+              className="inline-flex items-center rounded-full border border-moss/25 bg-sage/60 px-2.5 py-0.5 text-[12px] font-semibold text-moss"
+              data-testid="practice-difficulty"
+            >
+              {pace.label}
+            </span>
+          )}
+        </div>
         <p className="mt-1 text-sm text-muted">
-          {focused
-            ? `${items.length} ${items.length === 1 ? "question" : "questions"} from your class quizzes, picked to suit where you are now.`
-            : "Questions from your class quizzes, picked for the ideas you're due to review or got wrong last time."}
+          {pace
+            ? `${items.length} ${items.length === 1 ? "question" : "questions"} from your class quizzes. ${pace.note}`
+            : focused
+              ? `${items.length} ${items.length === 1 ? "question" : "questions"} from your class quizzes, picked to suit where you are now.`
+              : "Questions from your class quizzes, picked for the ideas you're due to review or got wrong last time."}
         </p>
       </header>
       {problem && <ErrorNote>{problem}</ErrorNote>}

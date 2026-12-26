@@ -182,7 +182,129 @@ await pcard.waitFor();
 check("a skipped topic drops out of a new student's steps", /Start with Decimals/.test(await pcard.innerText()) && (await pp.getByTestId("next-step-reason").innerText()) === "Your lecturer starts the course here.", (await pcard.innerText()).replace(/\n/g, " / ").slice(0, 160));
 await pp.screenshot({ path: path.join(OUT, "07-phone-after-skip.png") });
 
-check("no page errors", errors.length + lErrors.length + pErrors.length === 0, [...errors, ...lErrors, ...pErrors].slice(0, 3).join(" | "));
+// 6. Policy-2: Autonomous Lab Deep-Link, Dynamic Difficulty UI (desktop + 390px mobile), Anti-Looping & Closed-Loop Outcomes
+const labSpace = await (await lecturer.post("/api/spaces", { name: "Linear Graphs 101" })).json();
+const labCode = (await (await lecturer.ctx.request.get(`${BASE}/api/spaces/${labSpace.id}`)).json()).space.joinCode;
+const labDoc = await (await lecturer.post(`/api/spaces/${labSpace.id}/documents`, { kind: "text", title: "Straight lines", text: "A straight line has equation y = 2x + 1 where 2 is the slope and 1 is the intercept. ".repeat(10) })).json();
+for (let i = 0; i < 40 && q(`select status from documents where id='${labDoc.id}'`) !== "ready"; i++) await sleep(300);
+const labLessonJson = JSON.stringify({
+  title: "Straight lines",
+  sections: [
+    {
+      title: "Slope",
+      steps: [
+        { say: "A straight line has a constant slope.", board: [{ id: "h-sl", type: "heading", text: "Slope" }], pages: [1] },
+        {
+          say: "Try the graph lab to find y when x is 3.",
+          board: [{ id: "t-sl", type: "text", text: "y = 2x + 1" }],
+          pages: [1],
+          lab: {
+            kind: "graph",
+            title: "Line slope",
+            functions: [{ expr: "2*x + 1", label: "y = 2x + 1" }],
+            params: [],
+            xRange: [-5, 5],
+            points: [],
+            editable: true,
+            task: { prompt: "Find y when x = 3.", atX: 3, answer: 7, explain: "y = 2 * 3 + 1 = 7." },
+          },
+        },
+      ],
+    },
+    {
+      title: "Intercepts",
+      steps: [{ say: "The y-intercept is where the line crosses the y-axis.", board: [{ id: "h-in", type: "heading", text: "Intercepts" }], pages: [1] }],
+    },
+  ],
+}).replace(/'/g, "''");
+const labQuizJson = JSON.stringify({
+  questions: [
+    mcq("Slope", "What is the slope of y = 2x + 1?", ["2", "1", "3", "0"], 0, "easy"),
+    mcq("Slope", "What is y when x = 4 for y = 2x + 1?", ["9", "8", "7", "5"], 0, "medium"),
+    mcq("Slope", "If a line rises by 6 over a run of 2, what is its slope?", ["3", "4", "12", "2"], 0, "hard"),
+    mcq("Intercepts", "What is the y-intercept of y = 2x + 1?", ["1", "2", "0", "-1"], 0, "easy"),
+  ],
+}).replace(/'/g, "''");
+const labWb = q(`insert into study_sets (space_id, document_id, kind, title, status, content, created_by, approved_at, approved_by) values ('${labSpace.id}', '${labDoc.id}', 'whiteboard', 'Slope Lesson', 'ready', '${labLessonJson}'::jsonb, '${owner}', now(), '${owner}') returning id`).split("\n")[0];
+const labQuiz = q(`insert into study_sets (space_id, document_id, kind, title, status, content, created_by, approved_at, approved_by) values ('${labSpace.id}', '${labDoc.id}', 'quiz', 'Slope Quiz', 'ready', '${labQuizJson}'::jsonb, '${owner}', now(), '${owner}') returning id`).split("\n")[0];
+
+const s3 = await person({ mode: "personal", email: `ad-s3-${stamp}@example.com`, name: "Ineza Student" }, "198.51.100.63");
+await s3.post("/api/spaces/join", { code: labCode });
+const p3 = await s3.ctx.newPage();
+const p3Errors = [];
+watch(p3, p3Errors);
+
+// Take the opening lesson (Slope), then return: anti-looping + autonomous lab routing kicks in!
+await p3.goto(`${BASE}/app/spaces/${labSpace.id}`);
+const c3 = p3.getByTestId("next-step");
+await c3.waitFor({ timeout: 30000 });
+check("lab flow: starts with Slope lesson", (await c3.getAttribute("data-kind")) === "start" && /Start with Slope/.test(await c3.innerText()));
+await p3.getByTestId("next-step-go").click();
+await p3.waitForURL(/\/app\/docs\//);
+
+// Return to space: should NOT repeat Start with Slope; should autonomously recommend the graph lab!
+await p3.goto(`${BASE}/app/spaces/${labSpace.id}`);
+await c3.waitFor({ timeout: 30000 });
+const labKind = await c3.getAttribute("data-kind");
+check("anti-looping + autonomous lab: after opening the lesson, next step routes to the graph lab", labKind === "lab" && /graph lab/i.test(await c3.innerText()), `${labKind}: ${(await c3.innerText()).replace(/\s+/g, " ").slice(0, 120)}`);
+await p3.getByTestId("next-step-go").click();
+await p3.waitForURL(/\/app\/docs\//);
+const labUrl = new URL(p3.url());
+check("lab deep-link carries set, section, and step", labUrl.searchParams.get("set") === labWb && labUrl.searchParams.get("section") === "0" && labUrl.searchParams.get("step") === "s0-1", p3.url());
+const openLabBtn = p3.getByRole("button", { name: /^Open lab in part 1/ });
+check("WhiteboardPlayer offers 'Open lab in part 1'", await openLabBtn.waitFor({ timeout: 30000 }).then(() => true).catch(() => false));
+await openLabBtn.click();
+const graphCard = p3.locator('[data-testid="lab-card"][data-lab-kind="graph"]').first();
+check("clicking 'Open lab in part 1' jumps straight to the graph lab", await graphCard.getByRole("button", { name: "Check" }).waitFor({ timeout: 30000 }).then(() => true).catch(() => false));
+await graphCard.getByLabel("Your answer").fill("7");
+await graphCard.getByRole("button", { name: "Check" }).click();
+await sleep(1200);
+const labClosed = q(`select count(*) from recommendations r join users u on u.id = r.user_id where u.email='${s3.em}' and r.kind='lab' and r.completed_at is not null and r.outcome >= 0.7`);
+check("completing the graph lab closes the lab recommendation with passing outcome", labClosed === "1", `closed=${labClosed}`);
+
+// Return to space after passing the lab: engine advances cleanly past the lab!
+await p3.goto(`${BASE}/app/spaces/${labSpace.id}`);
+await c3.waitFor({ timeout: 30000 });
+const afterLabKind = await c3.getAttribute("data-kind");
+check("after passing the lab, engine moves on and does not recommend the same lab", afterLabKind !== "lab", `kind=${afterLabKind}`);
+
+// Dynamic difficulty + plain-English badges + closed-loop outcome on desktop and 390px mobile
+// Trigger a strong run on Slope so Stretch ("Stretch") is offered, or a struggling run ("Building confidence")
+await s3.post(`/api/study-sets/${labQuiz}/attempt`, { answers: { 0: 0, 1: 0, 2: 0, 3: 0 } });
+await s3.post(`/api/study-sets/${labQuiz}/attempt`, { answers: { 0: 0, 1: 0, 2: 0, 3: 0 } });
+await p3.goto(`${BASE}/app/spaces/${labSpace.id}`);
+await c3.waitFor({ timeout: 30000 });
+const diffBadge = p3.getByTestId("next-step-difficulty");
+const hasBadge = await diffBadge.isVisible().catch(() => false);
+const badgeText = hasBadge ? (await diffBadge.innerText()).trim() : "";
+check("desktop: plain-English difficulty badge renders without decimal scores or jargon", hasBadge && /^(Building confidence|At your level|Stretch|Review pace)$/.test(badgeText), badgeText);
+await p3.getByTestId("next-step-go").click();
+await p3.waitForURL(/\/practice/);
+await p3.getByTestId("practice-item").first().waitFor({ timeout: 20000 });
+const prBadge = (await p3.getByTestId("practice-difficulty").innerText()).trim();
+check("desktop: practice page renders plain-English difficulty badge", /^(Building confidence|At your level|Stretch)$/.test(prBadge), prBadge);
+
+// Finish practice and verify completed_at & outcome are written on the taken recommendation
+const prItems = p3.getByTestId("practice-item");
+const prCount = await prItems.count();
+for (let i = 0; i < prCount; i++) {
+  await prItems.nth(i).getByRole("radio").first().click();
+}
+await p3.getByRole("button", { name: "Check my answers" }).click();
+await p3.getByTestId("practice-result").waitFor({ timeout: 20000 });
+const prClosed = q(`select count(*) from recommendations r join users u on u.id = r.user_id where u.email='${s3.em}' and r.kind != 'lab' and r.completed_at is not null and r.outcome is not null`);
+check("finishing practice writes completed_at and outcome on the taken recommendation", Number(prClosed) >= 1, `closed=${prClosed}`);
+
+// 390px mobile check for difficulty badge & card layout
+await p3.setViewportSize({ width: 390, height: 844 });
+await p3.goto(`${BASE}/app/spaces/${labSpace.id}`);
+await c3.waitFor({ timeout: 30000 });
+const mobFits = await c3.evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1);
+const mobBadgeOk = await p3.getByTestId("next-step-difficulty").isVisible().catch(() => false);
+const mobText = await c3.innerText();
+check("390px mobile: card with difficulty badge fits cleanly with zero jargon/decimals", mobFits && mobBadgeOk && !/theta|delta|IRT|0\.\d{2}/i.test(mobText), `fits=${mobFits} badge=${mobBadgeOk}`);
+
+check("no page errors", errors.length + lErrors.length + pErrors.length + p3Errors.length === 0, [...errors, ...lErrors, ...pErrors, ...p3Errors].slice(0, 3).join(" | "));
 await browser.close();
 console.log(results.join("\n"));
 console.log(problems.length ? `\n${problems.length} FAILED` : `\nall ${results.length} passed`);

@@ -67,7 +67,9 @@ The candidates, in this order:
 5. **Harder questions** (target 60%) on an idea that comes easily, only when nothing is due.
 6. **A mix of 5 questions** from the course.
 
-**Practice difficulty.** Practice aims for a 75% chance of a right answer by default. The lecturer can choose 85, 75 or 65. After two wrong answers in a row on an idea, the target drops to 85%.
+**Practice difficulty (`calibrateDifficulty`).** Practice aims for a 75% chance of a right answer by default (lecturers can choose 85, 75 or 65), calibrated with hysteresis so a single slip or lucky guess never causes erratic jumps: it steps down to gentler pacing (~85%) after two misses in a row, a recurring mistake, or sustained low mastery, and steps up to stretch (~62%) only after sustained right answers. The chosen pacing is shown in plain words on the card and practice header.
+
+**Autonomous labs & anti-looping.** Lessons with interactive labs (graph, spreadsheet or code) are picked automatically for hands-on remediation (when a student failed a lab or still struggles after a tutor explanation) and for post-lesson / productive-zone application, linking straight to the lab beat (`?set=...&section=...&step=...`). Recently taken steps enter a short cooldown so the tutor rotates smoothly instead of looping, and practice/lab outcomes close out open taken recommendations (`completed_at`, `outcome`).
 
 **What a step carries.** Each step has:
 - a title, for example "Go over Fractions with the tutor";
@@ -95,7 +97,7 @@ Every answer stores the prediction made *before* it. The lecturer view shows, ov
 - how often suggested steps are started and finished;
 - how often a mistake comes back within 14 days.
 
-**Logging.** Every recommendation is logged with all candidates and their scores, plus the policy version (`policy-1`) and the model version (`elo-1`).
+**Logging.** Every recommendation is logged with all candidates and their scores, plus the policy version (`policy-2`) and the model version (`elo-1`).
 
 **Limits.** There is no comparison group (Muhirwa, Dec 26: "Keep it off"), so these figures show the trend over time. They are not a controlled test.
 

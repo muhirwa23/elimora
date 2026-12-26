@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   abilityNow,
+  calibrateDifficulty,
   calibration,
   guessFor,
   isMastered,
@@ -12,7 +13,7 @@ import {
   updateDifficulty,
   type ModelState,
 } from "@/lib/adaptive/model";
-import { decide, DEFAULT_SETTINGS, mistakeClause, mistakeSentence, readSettings, type CatalogConcept, type ConceptState } from "@/lib/adaptive/policy";
+import { decide, DEFAULT_SETTINGS, mistakeClause, mistakeSentence, readSettings, type CatalogConcept, type ConceptState, type Today } from "@/lib/adaptive/policy";
 
 /* A small seeded random generator so the simulations give the same result every run. */
 function rng(seed: number) {
@@ -189,8 +190,8 @@ function state(key: string, label: string, o: Partial<ConceptState> = {}): Conce
   };
 }
 
-const run = (states: ConceptState[], o: { settings?: Partial<typeof DEFAULT_SETTINGS>; reteaches?: Record<string, number>; taken?: Record<string, number>; cat?: CatalogConcept[] } = {}) =>
-  decide({ catalog: o.cat ?? catalog(), states, settings: { ...DEFAULT_SETTINGS, ...o.settings }, today: { reteaches: o.reteaches ?? {}, taken: o.taken ?? {} }, now: NOW });
+const run = (states: ConceptState[], o: { settings?: Partial<typeof DEFAULT_SETTINGS>; reteaches?: Record<string, number>; taken?: Record<string, number>; today?: Partial<Today>; cat?: CatalogConcept[] } = {}) =>
+  decide({ catalog: o.cat ?? catalog(), states, settings: { ...DEFAULT_SETTINGS, ...o.settings }, today: { reteaches: o.today?.reteaches ?? o.reteaches ?? {}, taken: o.today?.taken ?? o.taken ?? {}, recentTaken: o.today?.recentTaken }, now: NOW });
 
 describe("adaptive next step", () => {
   it("a new student starts at the beginning of the course, with the lesson part that teaches it", () => {
@@ -345,5 +346,222 @@ describe("adaptive next step", () => {
   it("reads lecturer settings safely", () => {
     expect(readSettings(undefined)).toEqual(DEFAULT_SETTINGS);
     expect(readSettings({ mode: "nope", target: 2, focus: ["a", 3], hidden: "x" })).toEqual({ ...DEFAULT_SETTINGS, target: 0.85, focus: ["a"] });
+  });
+});
+
+describe("dynamic difficulty calibration (hysteresis)", () => {
+  it("starts steady on cold start and holds steady after a single slip (no erratic drop)", () => {
+    const cold = calibrateDifficulty(null, 0.75);
+    expect(cold.level).toBe("medium");
+    expect(cold.target).toBe(0.75);
+
+    const singleSlip = calibrateDifficulty({
+      pNow: 0.68,
+      attempts: 3,
+      graded: 3,
+      wrongStreak: 1,
+      repeatWrong: 0,
+      lastOutcome: 0,
+      last3: [0, 1, 1],
+    });
+    expect(singleSlip.level).toBe("medium");
+    expect(singleSlip.target).toBe(0.75);
+  });
+
+  it("drops to gentler pacing after two misses in a row or a recurring mistake", () => {
+    const twoWrong = calibrateDifficulty({
+      pNow: 0.55,
+      attempts: 3,
+      graded: 3,
+      wrongStreak: 2,
+      repeatWrong: 0,
+      lastOutcome: 0,
+      last3: [0, 0, 1],
+    });
+    expect(twoWrong.level).toBe("easy");
+    expect(twoWrong.target).toBeGreaterThanOrEqual(0.85);
+    expect(twoWrong.label).toBe("Building confidence");
+
+    const recurring = calibrateDifficulty({
+      pNow: 0.6,
+      attempts: 4,
+      graded: 4,
+      wrongStreak: 1,
+      repeatWrong: 1,
+      lastOutcome: 0,
+      last3: [0, 1, 0],
+    });
+    expect(recurring.level).toBe("easy");
+  });
+
+  it("steps up to stretch only after sustained strength (never on a single lucky right answer)", () => {
+    const oneRight = calibrateDifficulty({
+      pNow: 0.84,
+      attempts: 1,
+      graded: 1,
+      wrongStreak: 0,
+      repeatWrong: 0,
+      lastOutcome: 1,
+      last3: [1],
+    });
+    expect(oneRight.level).toBe("medium");
+
+    const strong = calibrateDifficulty({
+      pNow: 0.86,
+      attempts: 4,
+      graded: 4,
+      wrongStreak: 0,
+      repeatWrong: 0,
+      lastOutcome: 1,
+      last3: [1, 1, 0],
+    });
+    expect(strong.level).toBe("hard");
+    expect(strong.target).toBeLessThanOrEqual(0.65);
+    expect(strong.label).toBe("Stretch");
+  });
+});
+
+describe("autonomous lab selection, anti-looping and sequencing", () => {
+  const labCatalog = (): CatalogConcept[] => [
+    {
+      key: "quadratics",
+      label: "Quadratics",
+      order: 0,
+      docId: "d1",
+      docTitle: "Algebra",
+      lesson: { setId: "wb1", section: 0, parts: 3, hasLab: true, lab: { step: "s0-2", kind: "graph", title: "Parabola lab" } },
+      questions: 4,
+    },
+    {
+      key: "budgets",
+      label: "Budgets",
+      order: 1,
+      docId: "d1",
+      docTitle: "Algebra",
+      lesson: { setId: "wb1", section: 1, parts: 3, hasLab: true, lab: { step: "s1-1", kind: "sheet", title: "Monthly budget" } },
+      questions: 4,
+    },
+    {
+      key: "loops",
+      label: "Loops",
+      order: 2,
+      docId: "d1",
+      docTitle: "Algebra",
+      lesson: { setId: "wb1", section: 2, parts: 3, hasLab: true, lab: { step: "s2-2", kind: "code", title: "For loop" } },
+      questions: 4,
+    },
+  ];
+
+  it("switches to the hands-on lab when a student still misses an idea after a tutor explanation or failed the lab", () => {
+    const failedLab = state("loops", "Loops", {
+      delta: -0.6,
+      lastOutcome: 0,
+      misconception: "Code passed 1 of 3 tests in the lab.",
+      labAttempts: 1,
+      labPassed: 0,
+      lastLabOutcome: 0,
+    });
+    const d1 = run([failedLab], { cat: labCatalog() });
+    expect(d1.chosen.kind).toBe("lab");
+    expect(d1.chosen.action).toEqual({
+      type: "lab",
+      docId: "d1",
+      setId: "wb1",
+      section: 2,
+      step: "s2-2",
+      labKind: "code",
+      labTitle: "For loop",
+    });
+    expect(d1.chosen.why).toContain("coding lab");
+
+    const afterReteach = state("quadratics", "Quadratics", {
+      delta: -0.5,
+      lastOutcome: 0,
+      misconception: 'Chose "x = 2" instead of "x = -2".',
+      labAttempts: 0,
+      labPassed: 0,
+    });
+    const d2 = run([afterReteach], { cat: labCatalog(), today: { reteaches: { quadratics: 1 }, taken: {} } });
+    expect(d2.chosen.kind).toBe("lab");
+    expect(d2.chosen.action).toMatchObject({ type: "lab", labKind: "graph", step: "s0-2" });
+  });
+
+  it("follows a newly opened lesson with its interactive lab, and stops suggesting the lab once passed", () => {
+    const afterLesson = run([], {
+      cat: labCatalog(),
+      today: { reteaches: {}, taken: { start: 1 }, recentTaken: [{ kind: "start", concepts: ["quadratics"], minutesAgo: 10 }] },
+    });
+    expect(afterLesson.chosen.kind).toBe("lab");
+    expect(afterLesson.chosen.action).toMatchObject({ type: "lab", labKind: "graph", step: "s0-2" });
+
+    const productive = run(
+      [state("budgets", "Budgets", { delta: 0.4, attempts: 2, graded: 2, last3: [1, 0], labAttempts: 0, labPassed: 0 })],
+      { cat: labCatalog() },
+    );
+    expect(productive.chosen.kind).toBe("lab");
+    expect(productive.chosen.action).toMatchObject({ type: "lab", labKind: "sheet", step: "s1-1" });
+
+    const passed = run(
+      [state("budgets", "Budgets", { delta: 0.4, attempts: 2, graded: 2, last3: [1, 0], labAttempts: 1, labPassed: 1, lastLabOutcome: 1 })],
+      { cat: labCatalog() },
+    );
+    expect(passed.chosen.kind).not.toBe("lab");
+  });
+
+  it("after opening a lesson with no lab, follows up with a quick check instead of looping the same lesson", () => {
+    const d = run([], {
+      today: { reteaches: {}, taken: { start: 1 }, recentTaken: [{ kind: "start", concepts: ["fractions"], minutesAgo: 8 }] },
+    });
+    expect(d.chosen.kind).toBe("retry");
+    expect(d.chosen.title).toBe("Quick check on Fractions");
+    expect(d.chosen.action).toMatchObject({ type: "practice", concepts: ["fractions"], n: 3 });
+    expect(d.chosen.difficulty?.level).toBe("medium");
+  });
+
+  it("avoids looping the exact same review or lab step when it was just taken", () => {
+    const st = [
+      state("fractions", "Fractions", { delta: 0.8, nextReviewAt: daysAgo(1) }),
+    ];
+    const first = run(st);
+    expect(first.chosen.kind).toBe("review");
+
+    const afterTakingReview = run(st, {
+      today: { reteaches: {}, taken: { review: 1 }, recentTaken: [{ kind: "review", concepts: ["fractions"], minutesAgo: 5 }] },
+    });
+    expect(afterTakingReview.chosen.kind).toBe("lesson");
+    expect(afterTakingReview.chosen.concepts).toEqual(["decimals"]);
+  });
+
+  it("catches a shaky prerequisite two steps earlier in the same document when the middle topic was skipped", () => {
+    const d = run(
+      [
+        state("fractions", "Fractions", { delta: -0.5, attempts: 2, graded: 2, last3: [0, 1] }),
+        state("decimals", "Decimals", { attempts: 0, asked: 1, graded: 0, last3: [] }),
+      ],
+    );
+    expect(d.chosen.kind).toBe("warmup");
+    expect(d.chosen.concepts).toEqual(["fractions", "percentages"]);
+  });
+
+  it("breaks ties deterministically and keeps every explanation in plain human words", () => {
+    const cat = labCatalog();
+    const st = [
+      state("quadratics", "Quadratics", { delta: -0.5, lastOutcome: 0, misconception: 'Chose "1" instead of "2".', repeatWrong: 1 }),
+      state("budgets", "Budgets", { delta: -0.5, lastOutcome: 0, misconception: 'Chose "10" instead of "20".', repeatWrong: 1 }),
+    ];
+    const a = run(st, { cat });
+    const b = run([...st].reverse(), { cat });
+    expect(a.chosen.title).toBe(b.chosen.title);
+    expect(a.chosen.kind).toBe(b.chosen.kind);
+    for (const c of a.candidates) {
+      expect(c.why).not.toMatch(/theta|delta|score|0\.\d/i);
+      for (const e of c.evidence) expect(e).not.toMatch(/theta|delta|score|0\.\d/i);
+    }
+  });
+
+  it("ignores whitespace-only misconceptions instead of emitting empty feedback quotes", () => {
+    const d = run([state("fractions", "Fractions", { delta: -0.5, lastOutcome: 0, misconception: "   " })]);
+    expect(d.chosen.kind).not.toBe("reteach");
+    expect(d.chosen.why).not.toContain('""');
   });
 });

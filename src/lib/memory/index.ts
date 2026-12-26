@@ -299,6 +299,27 @@ export async function recordOutcomes(userId: string, spaceId: string, items: Out
           updated_at = now()`;
       await tx`update learner_abilities set theta = ${model.theta}, theta_n = ${model.thetaN}, graded = ${graded}, right_sum = ${rightSum}, updated_at = now()
         where user_id = ${userId} and space_id = ${spaceId}`;
+      // Close the loop on the most recent open taken recommendation (main choice or alternative) matching this concept.
+      await tx`update recommendations set completed_at = now(), outcome = ${outcome}
+        where id in (
+          select id from recommendations
+          where user_id = ${userId} and space_id = ${spaceId}
+            and taken_at is not null and completed_at is null
+            and taken_at > now() - interval '24 hours'
+            and (
+              (coalesce(taken_choice, 0) = 0 and (${key} = any(concept_keys) or array_length(concept_keys, 1) is null))
+              or (
+                coalesce(taken_choice, 0) > 0 and (
+                  coalesce(jsonb_array_length(chosen->'alternatives'->(taken_choice - 1)->'concepts'), 0) = 0
+                  or exists (
+                    select 1 from jsonb_array_elements_text(coalesce(chosen->'alternatives'->(taken_choice - 1)->'concepts', '[]'::jsonb)) v
+                    where v = ${key}
+                  )
+                )
+              )
+            )
+          order by taken_at desc limit 1
+        )`;
     });
   }
   void purgeOld();

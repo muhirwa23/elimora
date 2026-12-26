@@ -3,16 +3,26 @@
 // behind it on request, and two other options. Opening a step tells the server which one was taken.
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, ChevronDown, Compass } from "lucide-react";
+import { ArrowRight, ChevronDown, Compass, FlaskConical } from "lucide-react";
 import { useApi } from "@/lib/client/api";
 import { cn } from "@/components/ui";
 
+type LabKind = "graph" | "sheet" | "code";
+
 type Action =
   | { type: "lesson"; docId: string; setId: string; section: number }
+  | { type: "lab"; docId: string; setId: string; section: number; step: string; labKind: LabKind; labTitle?: string }
   | { type: "practice"; concepts: string[]; target: number; n: number }
   | { type: "chat"; docId: string; prompt: string }
   | { type: "doc"; docId: string }
   | { type: "home" };
+
+export interface DifficultyView {
+  level: "easy" | "medium" | "hard";
+  target: number;
+  label: string;
+  why: string;
+}
 
 export interface StepView {
   kind: string;
@@ -21,6 +31,7 @@ export interface StepView {
   evidence: string[];
   concepts: string[];
   action: Action;
+  difficulty?: DifficultyView;
   then?: Action;
   thenLabel?: string;
 }
@@ -33,11 +44,19 @@ interface NextResponse {
   paused: boolean;
 }
 
+function labLabel(kind: LabKind): string {
+  if (kind === "graph") return "graph lab";
+  if (kind === "sheet") return "spreadsheet lab";
+  return "coding lab";
+}
+
 /** The button says what happens when it's pressed. */
 function actionLabel(a: Action): string {
   switch (a.type) {
     case "lesson":
       return `Open part ${a.section + 1}`;
+    case "lab":
+      return `Open ${labLabel(a.labKind)}`;
     case "practice":
       return `Start ${a.n} ${a.n === 1 ? "question" : "questions"}`;
     case "chat":
@@ -49,13 +68,16 @@ function actionLabel(a: Action): string {
   }
 }
 
-export function hrefFor(spaceId: string, a: Action, then?: { href: string; label: string }): string {
+export function hrefFor(spaceId: string, a: Action, then?: { href: string; label: string }, level?: "easy" | "medium" | "hard"): string {
   switch (a.type) {
     case "lesson":
       return `/app/docs/${a.docId}?set=${a.setId}&section=${a.section}`;
+    case "lab":
+      return `/app/docs/${a.docId}?set=${a.setId}&section=${a.section}&step=${encodeURIComponent(a.step)}`;
     case "practice": {
       const q = new URLSearchParams({ target: String(a.target), n: String(a.n) });
       if (a.concepts.length) q.set("concepts", a.concepts.join(","));
+      if (level) q.set("level", level);
       if (then) {
         q.set("then", then.href);
         q.set("thenLabel", then.label);
@@ -74,7 +96,7 @@ export function hrefFor(spaceId: string, a: Action, then?: { href: string; label
 function stepHref(spaceId: string, s: StepView): string {
   // A warm-up leads straight on to the lesson part it prepares for.
   const then = s.then ? { href: hrefFor(spaceId, s.then), label: s.thenLabel ?? "the lesson" } : undefined;
-  return hrefFor(spaceId, s.action, then);
+  return hrefFor(spaceId, s.action, then, s.difficulty?.level);
 }
 
 function taken(id: string | null, choice: number) {
@@ -101,8 +123,20 @@ export function NextStepCard({ spaceId, className }: { spaceId: string; classNam
       data-kind={chosen.kind}
       aria-labelledby="next-step-label next-step-title"
     >
-      <div id="next-step-label" className="mb-1.5 flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.1em] text-moss">
-        <Compass className="size-4" aria-hidden /> Your next step
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+        <div id="next-step-label" className="flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.1em] text-moss">
+          {chosen.action.type === "lab" ? <FlaskConical className="size-4" aria-hidden /> : <Compass className="size-4" aria-hidden />} Your next step
+        </div>
+        {chosen.difficulty && (
+          <span
+            className="inline-flex items-center rounded-full border border-moss/20 bg-paper/80 px-2.5 py-0.5 text-[11.5px] font-semibold text-ink-2"
+            title={chosen.difficulty.why}
+            data-testid="next-step-difficulty"
+            data-level={chosen.difficulty.level}
+          >
+            {chosen.difficulty.label}
+          </span>
+        )}
       </div>
       <h2 id="next-step-title" className="text-[18px] font-bold leading-snug text-ink">
         {chosen.title}
