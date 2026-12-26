@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { aiAllowed, requireUser } from "@/lib/auth";
+import { rateLimit } from "@/lib/ratelimit";
 import { recordActivity, spaceAccess, visibleDocumentIds } from "@/lib/access";
 import { badRequest, readJson, route } from "@/lib/http";
 import { gradeAttempt, redactQuestion } from "@/lib/study/grading";
@@ -35,6 +36,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/practi
   const user = await requireUser();
   const { id } = await ctx.params;
   const { space, access } = await spaceAccess(user, id);
+  await rateLimit(`ai-practice:${user.id}`, 20, 10 * 60_000);
   const input = body.parse(await readJson(req));
   const questions = await practiceQuestions(id, input.items.map((i) => i.ref), await visibleDocumentIds(user, id, access), user.id);
   if (!questions) throw badRequest("Some of these questions aren't in this class any more. Start the practice again.");

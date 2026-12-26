@@ -2,7 +2,8 @@ import { z } from "zod";
 import { aiAllowed, requireUser } from "@/lib/auth";
 import { spaceAccess, visibleDocumentIds } from "@/lib/access";
 import { db } from "@/lib/db";
-import { badRequest, readJson, route } from "@/lib/http";
+import { badRequest, forbidden, HttpError, readJson, route } from "@/lib/http";
+import { rateLimit } from "@/lib/ratelimit";
 import { providerFor } from "@/lib/ai/provider";
 import { ensureMemorySchema } from "@/lib/memory/schema";
 import { conceptKey } from "@/lib/memory/core";
@@ -20,6 +21,8 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/mistak
   const user = await requireUser();
   const { id } = await ctx.params;
   const { space, access } = await spaceAccess(user, id);
+  if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent first.");
+  await rateLimit(`mistake-fix:${user.id}`, 20, 10 * 60_000);
   await ensureMemorySchema();
 
   const raw = await readJson(req).catch(() => ({}));
@@ -42,25 +45,32 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/mistak
     throw badRequest("No recorded mistake to practice yet. Complete a quiz or lesson check first so the tutor can build a targeted mistake-spotting exercise.");
   }
 
+  const provider = await providerFor(space.institutionId);
+  if (!provider) {
+    throw new HttpError(503, "AI tutor is temporarily unavailable to build this exercise. Please try again.", "ai_unavailable");
+  }
+
   // Best-effort short source excerpt from visible class documents.
   let sourceContext: string | undefined;
   try {
     const vis = await visibleDocumentIds(user, id, access);
-    const chunks = vis
-      ? await sql<{ content: string }[]>`
-          select c.content from chunks c join documents d on d.id = c.document_id
-          where d.space_id = ${id} and d.id = any(${vis}) and c.content ilike ${`%${target.label.slice(0, 40)}%`}
-          limit 2`
-      : await sql<{ content: string }[]>`
-          select c.content from chunks c join documents d on d.id = c.document_id
-          where d.space_id = ${id} and c.content ilike ${`%${target.label.slice(0, 40)}%`}
-          limit 2`;
-    if (chunks.length) sourceContext = chunks.map((c) => c.content).join("\n\n").slice(0, 1200);
-  } catch {
-    // Optional context only.
+    const chunks =
+      vis && vis.length === 0
+        ? []
+        : vis
+          ? await sql<{ text: string }[]>`
+              select c.text from chunks c join documents d on d.id = c.document_id
+              where d.space_id = ${id} and d.status = 'ready' and d.id = any(${vis}::uuid[]) and c.text ilike ${`%${target.label.slice(0, 40)}%`}
+              limit 2`
+          : await sql<{ text: string }[]>`
+              select c.text from chunks c join documents d on d.id = c.document_id
+              where d.space_id = ${id} and d.status = 'ready' and c.text ilike ${`%${target.label.slice(0, 40)}%`}
+              limit 2`;
+    if (chunks.length) sourceContext = chunks.map((c) => c.text).join("\n\n").slice(0, 1200);
+  } catch (err) {
+    console.error("[mistake-fix] context query failed", err);
   }
 
-  const provider = aiAllowed(user) ? await providerFor(space.institutionId) : null;
   const exercise = await generateMistakeExercise({
     conceptName: target.label,
     misconception: target.misconception,

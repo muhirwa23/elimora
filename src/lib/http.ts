@@ -49,6 +49,7 @@ export function route<C>(handler: Handler<C>): Handler<C> {
         );
       }
       const pgCode = (err as { code?: string })?.code;
+      if (pgCode === "22P02") return Response.json({ error: "Not found.", code: "not_found" }, { status: 404 });
       if (pgCode === "23505") return Response.json({ error: "That already exists.", code: "conflict" }, { status: 409 });
       if (pgCode === "23514" || pgCode === "23503") {
         return Response.json({ error: "That change isn't allowed.", code: "constraint" }, { status: 400 });

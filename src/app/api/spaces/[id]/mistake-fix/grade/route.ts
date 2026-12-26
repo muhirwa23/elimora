@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { aiAllowed, requireUser } from "@/lib/auth";
+import { rateLimit } from "@/lib/ratelimit";
 import { recordActivity, spaceAccess } from "@/lib/access";
 import { db } from "@/lib/db";
-import { badRequest, HttpError, notFound, readJson, route } from "@/lib/http";
+import { badRequest, forbidden, HttpError, notFound, readJson, route } from "@/lib/http";
 import { providerFor } from "@/lib/ai/provider";
 import { ensureMemorySchema } from "@/lib/memory/schema";
 import { recordOutcomes, safely } from "@/lib/memory";
@@ -25,6 +26,8 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/mistak
   const user = await requireUser();
   const { id } = await ctx.params;
   const { space } = await spaceAccess(user, id);
+  if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent first.");
+  await rateLimit(`ai-mistake-grade:${user.id}`, 30, 10 * 60_000);
   await ensureMemorySchema();
 
   const input = gradeSchema.parse(await readJson(req));
@@ -68,7 +71,11 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/mistak
     expectedReasoning: row.expectedReasoning,
   };
 
-  const provider = aiAllowed(user) ? await providerFor(space.institutionId) : null;
+  const provider = await providerFor(space.institutionId);
+  if (input.selectedStepIndex === row.errorStepIndex && !provider) {
+    throw new HttpError(503, "AI tutor is temporarily unavailable to grade this exercise. Please try again.", "ai_unavailable");
+  }
+
   const grade = await gradeMistakeFix({
     exercise,
     selectedStepIndex: input.selectedStepIndex,

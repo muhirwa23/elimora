@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { spaceAccess, recordActivity, audit } from "@/lib/access";
 import { badRequest, forbidden, route } from "@/lib/http";
+import { rateLimit } from "@/lib/ratelimit";
 import { enqueue } from "@/lib/jobs";
 import { kickJobs } from "@/lib/background";
 
@@ -13,7 +14,12 @@ import { canWatchVideos, parsePastedTranscript, watchUrl, youTubeId } from "@/li
 import { ensureVideoKind } from "@/lib/ingest/schema-ensure";
 import { VIDEO_DEFAULT_TITLE } from "@/lib/ingest/youtube";
 
-const MAX_MB = Number(process.env.MAX_UPLOAD_MB || 50);
+const DEFAULT_MAX_UPLOAD_MB = process.env.VERCEL === "1" ? 4 : 50;
+const parsedMaxUploadMb = Number(process.env.MAX_UPLOAD_MB);
+const MAX_MB =
+  process.env.MAX_UPLOAD_MB && Number.isFinite(parsedMaxUploadMb) && parsedMaxUploadMb > 0
+    ? parsedMaxUploadMb
+    : DEFAULT_MAX_UPLOAD_MB;
 
 const KIND_BY_EXT: Record<string, "pdf" | "docx" | "pptx" | "text"> = { pdf: "pdf", docx: "docx", pptx: "pptx", txt: "text", md: "text" };
 const MIME: Record<string, string> = {
@@ -39,6 +45,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/docume
   const { id: spaceId } = await ctx.params;
   const { space, access } = await spaceAccess(user, spaceId);
   if (space.kind === "class" && access === "learn") throw forbidden("Only course staff add material to a course. Add your own books to My library.");
+  await rateLimit(`document-upload:${user.id}`, 20, 10 * 60_000);
   // Contributors' uploads wait as drafts for a teacher to publish; teachers choose (published by default).
   const wanted = new URL(req.url).searchParams.get("visibility") === "draft" ? "draft" : "published";
   const visibility = space.kind === "personal" ? "published" : access === "contribute" ? "draft" : wanted;
@@ -53,7 +60,13 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/docume
     const ext = file.name.split(".").pop()?.toLowerCase() || "";
     const kind = KIND_BY_EXT[ext];
     if (!kind) throw badRequest("Upload a PDF, Word (.docx), PowerPoint (.pptx) or text file.");
-    if (file.size > MAX_MB * 1024 * 1024) throw badRequest(`Files can be up to ${MAX_MB} MB.`);
+    if (file.size > MAX_MB * 1024 * 1024) {
+      throw badRequest(
+        process.env.VERCEL === "1" && !process.env.MAX_UPLOAD_MB
+          ? `Files can be up to ${MAX_MB} MB on this deployment. Try compressing or splitting larger files.`
+          : `Files can be up to ${MAX_MB} MB.`,
+      );
+    }
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (!looksLike(kind, bytes)) throw badRequest("That file doesn't look like a real " + ext.toUpperCase() + " file.");
     const p = purpose.parse(form.get("purpose") || "material");

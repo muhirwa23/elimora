@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { aiAllowed, requireUser } from "@/lib/auth";
 import { spaceAccess, recordActivity, visibleDocumentIds } from "@/lib/access";
 import { forbidden, notFound, readJson, route } from "@/lib/http";
+import { rateLimit } from "@/lib/ratelimit";
 import { providerFor, streamChat, pickModel, friendlyAiError, type ChatMessage } from "@/lib/ai/provider";
 import { searchPassages, openingPassages } from "@/lib/retrieval";
 import {
@@ -37,6 +38,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/chats/[id]/message
   if (!chat) throw notFound("Chat not found.");
   const { space, access } = await spaceAccess(user, chat.spaceId);
   if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent before you can use the AI tutor.");
+  await rateLimit(`ai-chat:${user.id}`, 30, 10 * 60_000);
 
   const history = await sql<{ role: "user" | "assistant"; content: string }[]>`
     select role, content from messages where chat_id = ${id} order by created_at desc limit 8`;

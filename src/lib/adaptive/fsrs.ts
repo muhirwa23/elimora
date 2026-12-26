@@ -66,9 +66,10 @@ function toCard(prev: Partial<FsrsState> | null | undefined, now: Date): Card {
   if (!prev || stability <= 0 || !lastReview) {
     return createEmptyCard(now);
   }
+  const effectiveLastReview = lastReview.getTime() > now.getTime() ? now : lastReview;
   const due = toDate(prev.dueAt) ?? now;
-  const elapsedDays = Math.max(0, (now.getTime() - lastReview.getTime()) / DAY_MS);
-  const scheduledDays = Math.max(0, (due.getTime() - lastReview.getTime()) / DAY_MS);
+  const elapsedDays = Math.max(0, (now.getTime() - effectiveLastReview.getTime()) / DAY_MS);
+  const scheduledDays = Math.max(0, (due.getTime() - effectiveLastReview.getTime()) / DAY_MS);
   const rawState = prev.state ?? State.Review;
   const cardState: State =
     rawState === State.New || rawState === State.Learning || rawState === State.Review || rawState === State.Relearning
@@ -76,7 +77,7 @@ function toCard(prev: Partial<FsrsState> | null | undefined, now: Date): Card {
       : State.Review;
   return {
     due,
-    stability,
+    stability: Math.max(0.01, stability),
     difficulty: Math.min(10, Math.max(1, finiteOr(prev.difficulty, 5))),
     elapsed_days: elapsedDays,
     scheduled_days: scheduledDays,
@@ -84,7 +85,7 @@ function toCard(prev: Partial<FsrsState> | null | undefined, now: Date): Card {
     reps: Math.max(0, Math.floor(finiteOr(prev.reps, 0))),
     lapses: Math.max(0, Math.floor(finiteOr(prev.lapses, 0))),
     state: cardState,
-    last_review: lastReview,
+    last_review: effectiveLastReview,
   };
 }
 

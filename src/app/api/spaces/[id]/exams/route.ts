@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { aiAllowed, requireUser } from "@/lib/auth";
+import { rateLimit } from "@/lib/ratelimit";
 import { learnerCanSee, spaceAccess } from "@/lib/access";
 import { badRequest, forbidden, readJson, route } from "@/lib/http";
 import { enqueue } from "@/lib/jobs";
@@ -29,6 +30,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/exams"
   const { id } = await ctx.params;
   const { space, access } = await spaceAccess(user, id);
   if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent first.");
+  await rateLimit(`ai-exam:${user.id}`, 10, 10 * 60_000);
   const input = body.parse(await readJson(req));
   const sql = db();
   const all = [...input.sourceDocumentIds, ...input.referenceDocumentIds];

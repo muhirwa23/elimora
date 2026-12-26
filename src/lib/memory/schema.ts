@@ -169,30 +169,72 @@ let ready: Promise<void> | null = null;
  * Creates the learner memory tables once per server (every statement is "if not exists"), because a host like
  * Vercel doesn't run migrations on its own.
  */
+// Unique deterministic 64-bit lock key serializing concurrent cold-start runtime DDL.
+const MEMORY_SCHEMA_LOCK_KEY = "7310948261547019";
+
+async function memorySchemaCurrent(sql: ReturnType<typeof db>): Promise<boolean> {
+  const [state] = await sql<{
+    profiles: boolean;
+    recommendations: boolean;
+    mistakeFix: boolean;
+    fsrsCol: boolean;
+    kindDef: string | null;
+  }[]>`
+    select
+      to_regclass('learner_profiles') is not null as profiles,
+      to_regclass('recommendations') is not null as recommendations,
+      to_regclass('mistake_fix_exercises') is not null as mistake_fix,
+      exists (
+        select 1 from information_schema.columns
+        where table_schema = current_schema()
+          and table_name = 'learner_concepts'
+          and column_name = 'fsrs_stability'
+      ) as fsrs_col,
+      (
+        select pg_get_constraintdef(oid)
+        from pg_constraint
+        where conrelid = to_regclass('learner_events')
+          and conname = 'learner_events_kind_check'
+      ) as kind_def`;
+  return Boolean(
+    state?.profiles &&
+      state.recommendations &&
+      state.mistakeFix &&
+      state.fsrsCol &&
+      state.kindDef &&
+      /'lab'/.test(state.kindDef) &&
+      /'mistake_fix'/.test(state.kindDef),
+  );
+}
+
 export function ensureMemorySchema(): Promise<void> {
   ready ??= (async () => {
     const sql = db();
-    const [row] = await sql<{ ok: boolean }[]>`select to_regclass('learner_profiles') is not null as ok`;
-    if (!row?.ok) await sql.unsafe(MEMORY_SCHEMA_SQL);
-    // Migration 0010: lab answers are a kind of event too.
-    const [kind] = await sql<{ def: string }[]>`
-      select pg_get_constraintdef(oid) as def from pg_constraint where conrelid = 'learner_events'::regclass and conname = 'learner_events_kind_check'`;
-    if (!kind || !/'lab'/.test(kind.def)) await sql.unsafe(LAB_KIND_SQL);
-    // Migration 0011: adaptive learning.
-    const [adaptive] = await sql<{ ok: boolean }[]>`select to_regclass('recommendations') is not null as ok`;
-    if (!adaptive?.ok) await sql.unsafe(ADAPTIVE_SQL);
-    // Migration 0013: FSRS forgetting-curve memory state + Fix the Tutor's Mistake exercises.
-    const [mf] = await sql<{ ok: boolean }[]>`select to_regclass('mistake_fix_exercises') is not null as ok`;
-    const [fsrsCol] = await sql<{ ok: boolean }[]>`
-      select exists (
-        select 1 from information_schema.columns
-        where table_schema = current_schema() and table_name = 'learner_concepts' and column_name = 'fsrs_stability'
-      ) as ok`;
-    const [mfKind] = await sql<{ def: string }[]>`
-      select pg_get_constraintdef(oid) as def from pg_constraint where conrelid = 'learner_events'::regclass and conname = 'learner_events_kind_check'`;
-    if (!mf?.ok || !fsrsCol?.ok || !mfKind || !/'mistake_fix'/.test(mfKind.def)) {
-      await sql.unsafe(FSRS_AND_MISTAKE_FIX_SQL);
-    }
+    if (await memorySchemaCurrent(sql)) return;
+    await sql.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(${MEMORY_SCHEMA_LOCK_KEY}::bigint)`;
+      const [row] = await tx<{ ok: boolean }[]>`select to_regclass('learner_profiles') is not null as ok`;
+      if (!row?.ok) await tx.unsafe(MEMORY_SCHEMA_SQL);
+      // Migration 0010: lab answers are a kind of event too.
+      const [kind] = await tx<{ def: string }[]>`
+        select pg_get_constraintdef(oid) as def from pg_constraint where conrelid = 'learner_events'::regclass and conname = 'learner_events_kind_check'`;
+      if (!kind || !/'lab'/.test(kind.def)) await tx.unsafe(LAB_KIND_SQL);
+      // Migration 0011: adaptive learning.
+      const [adaptive] = await tx<{ ok: boolean }[]>`select to_regclass('recommendations') is not null as ok`;
+      if (!adaptive?.ok) await tx.unsafe(ADAPTIVE_SQL);
+      // Migration 0013: FSRS forgetting-curve memory state + Fix the Tutor's Mistake exercises.
+      const [mf] = await tx<{ ok: boolean }[]>`select to_regclass('mistake_fix_exercises') is not null as ok`;
+      const [fsrsCol] = await tx<{ ok: boolean }[]>`
+        select exists (
+          select 1 from information_schema.columns
+          where table_schema = current_schema() and table_name = 'learner_concepts' and column_name = 'fsrs_stability'
+        ) as ok`;
+      const [mfKind] = await tx<{ def: string }[]>`
+        select pg_get_constraintdef(oid) as def from pg_constraint where conrelid = 'learner_events'::regclass and conname = 'learner_events_kind_check'`;
+      if (!mf?.ok || !fsrsCol?.ok || !mfKind || !/'mistake_fix'/.test(mfKind.def)) {
+        await tx.unsafe(FSRS_AND_MISTAKE_FIX_SQL);
+      }
+    });
   })().catch((err) => {
     ready = null;
     throw err;

@@ -16,7 +16,10 @@ function databaseUrl(): string {
 function create(): Sql {
   const url = databaseUrl();
   return postgres(url, {
-    max: Number(process.env.DB_POOL_MAX || 5),
+    max: (() => {
+      const parsed = Number(process.env.DB_POOL_MAX);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : (process.env.VERCEL === "1" ? 3 : 5);
+    })(),
     idle_timeout: 20,
     prepare: false, // works through connection poolers (Neon, PgBouncer)
     ssl: sslFor(url),

@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { aiAllowed, requireUser } from "@/lib/auth";
 import { studySetAccess } from "@/lib/access";
 import { HttpError, forbidden, notFound, readJson, route } from "@/lib/http";
+import { rateLimit } from "@/lib/ratelimit";
 import { providerFor, completeJson, friendlyAiError } from "@/lib/ai/provider";
 import { searchPassages } from "@/lib/retrieval";
 import { whiteboardStepSchema } from "@/lib/study/schemas";
@@ -25,6 +26,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/as
   if (!set || set.kind !== "whiteboard") throw notFound();
   const { space } = await studySetAccess(user, set);
   if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent first.");
+  await rateLimit(`ai-ask:${user.id}`, 30, 10 * 60_000);
   const provider = await providerFor(space.institutionId);
   const passages = await searchPassages({ spaceId: set.spaceId, query: input.question + " " + (input.sectionTitle ?? ""), documentIds: [set.documentId], limit: 5, provider, institutionId: space.institutionId });
   if (!provider) {

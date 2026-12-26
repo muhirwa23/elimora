@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { getSessionCookie } from "better-auth/cookies";
 import { db } from "./db";
 import { forbidden, notFound, unauthorized } from "./http";
 import { auth } from "./identity/server";
@@ -44,6 +45,7 @@ export interface Viewer {
 
 export async function currentUser(): Promise<Viewer | null> {
   const h = await headers();
+  if (!getSessionCookie(h, { cookiePrefix: "elimora" })) return null;
   const session = await auth().api.getSession({ headers: h }).catch(() => null);
   if (!session) return null;
   const sql = db();

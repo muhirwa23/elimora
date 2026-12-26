@@ -18,7 +18,9 @@ function pool(): pg.Pool {
   if (!g.__elimoraAuthPool) {
     const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
     if (!url) throw new Error("DATABASE_URL is not set");
-    g.__elimoraAuthPool = new pg.Pool({ connectionString: url, max: 5, ssl: sslFor(url) ? {} : undefined });
+    const parsed = Number(process.env.DB_POOL_MAX);
+    const max = Number.isFinite(parsed) && parsed > 0 ? parsed : (process.env.VERCEL === "1" ? 2 : 5);
+    g.__elimoraAuthPool = new pg.Pool({ connectionString: url, max, ssl: sslFor(url) ? {} : undefined });
   }
   return g.__elimoraAuthPool;
 }

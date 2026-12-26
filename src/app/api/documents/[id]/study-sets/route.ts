@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { aiAllowed, requireUser } from "@/lib/auth";
+import { rateLimit } from "@/lib/ratelimit";
 import { documentAccess, recordActivity } from "@/lib/access";
 import { forbidden, readJson, route, badRequest } from "@/lib/http";
 import { enqueue } from "@/lib/jobs";
@@ -45,6 +46,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/documents/[id]/stu
     const [existing] = await sql`select id from study_sets where document_id = ${id} and kind = ${input.kind} and status <> 'failed' order by created_at desc limit 1`;
     if (existing) return Response.json({ id: existing.id, existing: true });
   }
+  await rateLimit(`ai-study-set:${user.id}`, 10, 10 * 60_000);
   if ((input.fresh || hasOptions) && space.kind === "class" && access !== "manage") {
     const [n] = await sql`select count(*)::int as n from study_sets where document_id = ${id} and created_by = ${user.id} and created_at > now() - interval '1 day'`;
     if (n.n >= 12) throw forbidden("You've made a lot of study sets today. Use the ones already made, or try again tomorrow.");

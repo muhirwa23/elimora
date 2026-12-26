@@ -7,6 +7,7 @@ import {
   ratingToName,
   scheduleFsrsReview,
   scoreToFsrsRating,
+  State,
 } from "@/lib/adaptive/fsrs";
 import { decide, DEFAULT_SETTINGS, type CatalogConcept, type ConceptState } from "@/lib/adaptive/policy";
 
@@ -123,5 +124,19 @@ describe("FSRS forgetting-curve scheduler", () => {
     expect(decision.chosen.concepts).toContain("derivatives");
     expect(decision.chosen.why).toContain("recall is fading");
     expect(decision.chosen.retention?.status).toBe("due");
+  });
+
+  it("handles future lastReviewAt (clock skew) and sub-minimum stability without throwing", () => {
+    const future = addDays(BASE, 365);
+    const skewed = scheduleFsrsReview(
+      { stability: 1e-12, difficulty: 10, reps: 1, lapses: 0, state: State.Review, dueAt: BASE, lastReviewAt: future },
+      Rating.Good,
+      BASE,
+    );
+    expect(Number.isFinite(skewed.stability)).toBe(true);
+    expect(skewed.stability).toBeGreaterThan(0);
+    expect(skewed.difficulty).toBeGreaterThanOrEqual(1);
+    expect(skewed.difficulty).toBeLessThanOrEqual(10);
+    expect(Number.isFinite(skewed.dueAt.getTime())).toBe(true);
   });
 });

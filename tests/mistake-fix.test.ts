@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import { proxy } from "../src/proxy";
+import type { CallMeta, ProviderConfig } from "@/lib/ai/provider";
+import { HttpError } from "@/lib/http";
 import {
-  generateDeterministicMistakeExercise,
   generateMistakeExercise,
   gradeMistakeFix,
   MIN_EXPLANATION_LENGTH,
   sanitizeMistakeExercise,
+  type MistakeExercise,
 } from "@/lib/adaptive/mistake-fix";
 import { canRecommendFixMistake, decide, DEFAULT_SETTINGS, type CatalogConcept, type ConceptState } from "@/lib/adaptive/policy";
 import { Rating, scheduleFsrsReview } from "@/lib/adaptive/fsrs";
@@ -14,6 +16,40 @@ import { Rating, scheduleFsrsReview } from "@/lib/adaptive/fsrs";
 const DAY = 86_400_000;
 const NOW = new Date("2027-01-15T10:00:00Z");
 const daysAgo = (d: number) => new Date(NOW.getTime() - d * DAY);
+
+const TEST_PROVIDER: ProviderConfig = {
+  source: "environment",
+  name: "Unit Test Provider",
+  baseUrl: "https://unit-test.invalid/v1",
+  apiKey: "test-key",
+  models: [{ id: "test-model", label: "Test Model" }],
+  defaultModel: "test-model",
+  embeddingModel: null,
+};
+
+const TEST_META: CallMeta = {
+  institutionId: null,
+  userId: "u-test",
+  purpose: "mistake_fix_test",
+};
+
+function makeExercise(): MistakeExercise {
+  return {
+    conceptKey: "fractions",
+    conceptName: "Fractions",
+    misconception: "Added denominators directly instead of finding a common denominator",
+    difficulty: "medium",
+    problem: "Compute 1/2 + 1/3 and simplify the result.",
+    steps: [
+      { index: 0, title: "Write the two fractions to add", work: "Start with 1/2 + 1/3." },
+      { index: 1, title: "Combine the fractions", work: "Add numerators and denominators directly: (1 + 1)/(2 + 3) = 2/5." },
+      { index: 2, title: "State the final simplified value", work: "Write the reduced answer as 2/5." },
+    ],
+    errorStepIndex: 1,
+    correctStep: "Find the common denominator 6, rewrite as 3/6 + 2/6, and add only the numerators to get 5/6.",
+    expectedReasoning: "You cannot add denominators when adding fractions; both fractions must share a common denominator first.",
+  };
+}
 
 function makeState(overrides: Partial<ConceptState> = {}): ConceptState {
   return {
@@ -68,18 +104,56 @@ describe("Fix the Tutor's Mistake gating, generator, and grader", () => {
     expect(decision.chosen.action).toEqual({ type: "fix_mistake", concept: "fractions", conceptLabel: "Fractions" });
   });
 
-  it("deterministic generator builds a valid exercise and sanitized payload never leaks the answer", async () => {
+  it("throws 503 ai_unavailable when AI provider is missing or fails instead of serving hardcoded dummy exercises", async () => {
+    await expect(
+      generateMistakeExercise({
+        conceptName: "Fractions",
+        misconception: "Added denominators directly instead of finding a common denominator",
+        difficulty: "medium",
+        provider: null,
+        meta: TEST_META,
+      }),
+    ).rejects.toMatchObject({ status: 503, code: "ai_unavailable" });
+
+    await expect(
+      generateMistakeExercise({
+        conceptName: "Fractions",
+        misconception: "Added denominators directly instead of finding a common denominator",
+        difficulty: "medium",
+        provider: TEST_PROVIDER,
+        meta: TEST_META,
+        completeJsonFn: async () => {
+          throw new Error("upstream timeout");
+        },
+      }),
+    ).rejects.toMatchObject({ status: 503, code: "ai_unavailable" });
+  });
+
+  it("generates an AI exercise cleanly and sanitized payload never leaks the answer", async () => {
+    const mockAiResult = {
+      problem: "Compute 1/2 + 1/3 and simplify the result.",
+      steps: [
+        { title: "Write the fractions", work: "Start with 1/2 + 1/3." },
+        { title: "Combine the fractions", work: "Add numerators and denominators directly: (1 + 1)/(2 + 3) = 2/5." },
+        { title: "Write the final answer", work: "Final simplified value is 2/5." },
+      ],
+      errorStepIndex: 1,
+      correctStep: "Convert to a common denominator of 6: 3/6 + 2/6 = 5/6.",
+      expectedReasoning: "Denominators cannot be added directly; convert both fractions to a common denominator first.",
+    };
+
     const ex = await generateMistakeExercise({
       conceptName: "Fractions",
       misconception: "Added denominators directly instead of finding a common denominator",
       difficulty: "medium",
+      provider: TEST_PROVIDER,
+      meta: TEST_META,
+      completeJsonFn: (async () => mockAiResult) as never,
     });
-    expect(ex.steps.length).toBeGreaterThanOrEqual(3);
-    expect(ex.steps.length).toBeLessThanOrEqual(4);
-    expect(ex.errorStepIndex).toBeGreaterThanOrEqual(0);
-    expect(ex.errorStepIndex).toBeLessThan(ex.steps.length);
-    expect(ex.correctStep.length).toBeGreaterThan(10);
-    expect(ex.expectedReasoning.length).toBeGreaterThan(10);
+    expect(ex.steps).toHaveLength(3);
+    expect(ex.errorStepIndex).toBe(1);
+    expect(ex.correctStep).toBe(mockAiResult.correctStep);
+    expect(ex.expectedReasoning).toBe(mockAiResult.expectedReasoning);
 
     const pub = sanitizeMistakeExercise("ex-123", ex);
     expect(pub.id).toBe("ex-123");
@@ -90,29 +164,57 @@ describe("Fix the Tutor's Mistake gating, generator, and grader", () => {
   });
 
   it("enforces the self-explanation rule (rejects empty or trivial explanations)", async () => {
-    const ex = generateDeterministicMistakeExercise({
-      conceptName: "Fractions",
-      misconception: "Added denominators directly instead of finding a common denominator",
-    });
+    const ex = makeExercise();
     await expect(
       gradeMistakeFix({
         exercise: ex,
         selectedStepIndex: ex.errorStepIndex,
         explanation: "wrong",
+        provider: TEST_PROVIDER,
+        meta: TEST_META,
       }),
     ).rejects.toThrow(new RegExp(String(MIN_EXPLANATION_LENGTH)));
   });
 
-  it("passes a correct step + clear self-explanation and fails a wrong step while returning contrasting correct step", async () => {
-    const ex = generateDeterministicMistakeExercise({
-      conceptName: "Fractions",
-      misconception: "Added denominators directly instead of finding a common denominator",
-    });
+  it("throws 503 ai_unavailable when grading a right step without AI or when AI grading fails", async () => {
+    const ex = makeExercise();
+    await expect(
+      gradeMistakeFix({
+        exercise: ex,
+        selectedStepIndex: ex.errorStepIndex,
+        explanation: "You cannot add denominators directly; find a common denominator first.",
+        provider: null,
+        meta: TEST_META,
+      }),
+    ).rejects.toBeInstanceOf(HttpError);
+
+    await expect(
+      gradeMistakeFix({
+        exercise: ex,
+        selectedStepIndex: ex.errorStepIndex,
+        explanation: "You cannot add denominators directly; find a common denominator first.",
+        provider: TEST_PROVIDER,
+        meta: TEST_META,
+        completeJsonFn: async () => {
+          throw new Error("provider outage");
+        },
+      }),
+    ).rejects.toMatchObject({ status: 503, code: "ai_unavailable" });
+  });
+
+  it("passes a correct step + clear AI-graded self-explanation and fails a wrong step while returning contrasting correct step", async () => {
+    const ex = makeExercise();
 
     const good = await gradeMistakeFix({
       exercise: ex,
       selectedStepIndex: ex.errorStepIndex,
       explanation: "This step is wrong because it added denominators directly instead of finding a common denominator for fractions.",
+      provider: TEST_PROVIDER,
+      meta: TEST_META,
+      completeJsonFn: (async () => ({
+        explanationScore: 0.92,
+        feedback: "Spot on — you identified why adding denominators fails and how to find a common denominator.",
+      })) as never,
     });
     expect(good.stepCorrect).toBe(true);
     expect(good.passed).toBe(true);
@@ -126,6 +228,8 @@ describe("Fix the Tutor's Mistake gating, generator, and grader", () => {
       exercise: ex,
       selectedStepIndex: wrongIdx,
       explanation: "I think this step is wrong because the tutor skipped the setup.",
+      provider: TEST_PROVIDER,
+      meta: TEST_META,
     });
     expect(bad.stepCorrect).toBe(false);
     expect(bad.passed).toBe(false);
@@ -165,20 +269,6 @@ describe("Fix the Tutor's Mistake gating, generator, and grader", () => {
       now: NOW,
     });
     expect(followDecision.chosen.kind).toBe("lesson");
-  });
-
-  it("uses neutral voice across all deterministic fallback steps without telegraphing the flawed step", () => {
-    const ex = generateDeterministicMistakeExercise({
-      conceptName: "Fractions",
-      misconception: "Added denominators directly instead of finding a common denominator",
-    });
-    expect(ex.steps).toHaveLength(4);
-    for (const step of ex.steps) {
-      expect(step.work.toLowerCase()).not.toContain("tutor's move");
-      expect(step.work.toLowerCase()).not.toContain("without checking");
-      expect(step.work.toLowerCase()).not.toContain("mistake");
-      expect(step.work.toLowerCase()).not.toContain("wrong");
-    }
   });
 });
 
