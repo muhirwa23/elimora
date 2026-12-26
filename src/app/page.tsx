@@ -15,7 +15,6 @@ import {
   Volume2,
 } from "lucide-react";
 import { Logo } from "@/components/ui";
-import { ProductShowcase } from "@/components/landing/ProductShowcase";
 import { ScrollReveal } from "@/components/landing/ScrollReveal";
 import "./landing.css";
 
@@ -98,7 +97,6 @@ export default function Landing() {
           </Link>
 
           <nav className="hidden items-center gap-8 text-[14px] font-medium text-ink/75 md:flex" aria-label="Primary">
-            <a href="#workspace-preview" className="transition hover:text-ink">Workspace</a>
             <a href="#features" className="transition hover:text-ink">Features</a>
             <a href="#labs" className="transition hover:text-ink">Labs</a>
             <a href="#how" className="transition hover:text-ink">How it works</a>
@@ -273,28 +271,8 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* Interactive Tutor Workspace Preview */}
-        <section className="border-t border-black/[0.05] bg-gradient-to-b from-[#f4f2ee] via-[#f8f7f4] to-white py-16 sm:py-24 lg:py-28">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="mx-auto mb-9 max-w-2xl text-center sm:mb-12" data-reveal>
-              <div className="inline-flex items-center gap-2 rounded-full border border-black/[0.08] bg-white/85 px-3.5 py-1 text-[12px] font-semibold text-moss shadow-2xs">
-                <span className="lp-pulse-dot size-1.5 rounded-full bg-moss" />
-                Interactive preview
-              </div>
-              <h2 className="mt-4 text-[30px] font-extrabold leading-[1.08] tracking-[-0.035em] text-ink sm:text-[42px]">
-                Explore your tutor workspace
-              </h2>
-              <p className="mt-3 text-[15px] leading-relaxed text-ink/70 sm:text-[16.5px]">
-                Step through a live whiteboard lesson, grade an interactive lab, inspect adaptive memory, and verify cited notes.
-              </p>
-            </div>
-            <div data-reveal style={delay(80)}>
-              <ProductShowcase />
-            </div>
-          </div>
-        </section>
         {/* Feature Showcase — Studio 3D editorial graphics + smooth motion */}
-        <section id="features" className="scroll-mt-20 py-16 sm:py-24">
+        <section id="features" className="scroll-mt-20 border-t border-black/[0.05] bg-gradient-to-b from-[#f4f2ee]/45 via-white to-white py-16 sm:py-24">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <div className="mx-auto max-w-2xl text-center" data-reveal>
               <div className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.07] bg-[#f7f7f5] px-3 py-1 text-[12px] font-semibold text-moss">
