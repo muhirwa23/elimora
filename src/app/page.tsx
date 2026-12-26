@@ -274,14 +274,18 @@ export default function Landing() {
         </section>
 
         {/* Interactive Tutor Workspace Preview */}
-        <section className="border-t border-black/[0.05] bg-white py-16 sm:py-24">
+        <section className="border-t border-black/[0.05] bg-gradient-to-b from-[#f4f2ee] via-[#f8f7f4] to-white py-16 sm:py-24 lg:py-28">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="mx-auto mb-10 max-w-2xl text-center" data-reveal>
-              <h2 className="text-[30px] font-extrabold leading-[1.1] tracking-[-0.03em] text-ink sm:text-[40px]">
+            <div className="mx-auto mb-9 max-w-2xl text-center sm:mb-12" data-reveal>
+              <div className="inline-flex items-center gap-2 rounded-full border border-black/[0.08] bg-white/85 px-3.5 py-1 text-[12px] font-semibold text-moss shadow-2xs">
+                <span className="lp-pulse-dot size-1.5 rounded-full bg-moss" />
+                Interactive preview
+              </div>
+              <h2 className="mt-4 text-[30px] font-extrabold leading-[1.08] tracking-[-0.035em] text-ink sm:text-[42px]">
                 Explore your tutor workspace
               </h2>
-              <p className="mt-3 text-[15.5px] text-muted">
-                Switch between live sessions, hands-on labs, adaptive next steps, and cited notes.
+              <p className="mt-3 text-[15px] leading-relaxed text-ink/70 sm:text-[16.5px]">
+                Step through a live whiteboard lesson, grade an interactive lab, inspect adaptive memory, and verify cited notes.
               </p>
             </div>
             <div data-reveal style={delay(80)}>
