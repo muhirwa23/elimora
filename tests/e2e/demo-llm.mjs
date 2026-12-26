@@ -41,6 +41,51 @@ const lesson = {
   ],
 };
 
+// A lesson with one of each lab, made when the material's title says "Lab practice" (the browser test for labs).
+// The graph task's "answer" is wrong on purpose: Algojua must compute the right one (7) itself.
+const labLesson = {
+  title: "Straight lines and budgets",
+  sections: [
+    {
+      title: "Straight-line graphs",
+      steps: [
+        { say: "A straight line has the form y equals m x plus c.", board: [{ id: "h1", type: "heading", text: "y = mx + c" }, { id: "t1", type: "text", text: "m is the slope, c is where the line crosses the y axis" }], mark: null, pages: [1] },
+        {
+          say: "Now try it yourself on the graph below. Move the sliders and read off y.",
+          board: [],
+          mark: null,
+          pages: [1],
+          lab: { kind: "graph", title: "A straight line", functions: [{ expr: "m*x + c" }], params: [{ name: "m", min: -5, max: 5, value: 2 }, { name: "c", min: -5, max: 5, value: 1 }], xRange: [-5, 5], task: { prompt: "With m = 2 and c = 1, what is y when x = 3?", atX: 3, answer: 99, explain: "y = 2 × 3 + 1 = 7." } },
+        },
+      ],
+    },
+    {
+      title: "A monthly budget",
+      steps: [
+        {
+          say: "Here is a student's monthly budget. Work out the total in the spreadsheet.",
+          board: [],
+          mark: null,
+          pages: [2],
+          lab: { kind: "sheet", title: "Monthly budget", cols: 2, rows: 6, cells: { A1: "Item", B1: "Cost (RWF)", A2: "Rent", B2: "50000", A3: "Food", B3: "30000", A4: "Transport", B4: "12000", A5: "Data", B5: "5000", A6: "Total" }, task: { prompt: "Write a formula in B6 for the total cost.", cell: "B6", solution: "=SUM(B2:B5)", unit: "RWF", explain: "SUM adds the four costs: 97,000 RWF." } },
+        },
+      ],
+    },
+    {
+      title: "A first function in code",
+      steps: [
+        {
+          say: "Last, write a small function that works out the total for you.",
+          board: [],
+          mark: null,
+          pages: [3],
+          lab: { kind: "code", title: "Add two numbers", language: "javascript", starter: "function add(a, b) {\n  // return the sum of a and b\n}", tests: [{ call: "add(2, 3)", expect: "5" }, { call: "add(-1, 1)", expect: "0" }], task: { prompt: "Make add return the sum of a and b.", explain: "return a + b; sends the sum back." } },
+        },
+      ],
+    },
+  ],
+};
+
 const quiz = {
   questions: [
     { type: "mcq", prompt: "Where does aerobic respiration mainly take place?", options: ["Nucleus", "Mitochondria", "Ribosomes", "Cell membrane"], answer: 1, explanation: "The notes say mitochondria are where aerobic respiration happens.", concept: "Mitochondria", pages: [2], difficulty: "easy" },
@@ -90,7 +135,7 @@ function kindFor(text) {
 
 function answer(kind, prompt) {
   if (/single word: ready/.test(prompt)) return "ready";
-  if (kind === "whiteboard") return JSON.stringify(lesson);
+  if (kind === "whiteboard") return JSON.stringify(/Material title: Lab practice/.test(prompt) ? labLesson : lesson);
   if (kind === "quiz") return JSON.stringify(quiz);
   if (kind === "grade") return JSON.stringify({ score: 2, pointsMet: [0, 1], feedback: "Good: you linked energy use to respiration in the mitochondria." });
   if (kind === "ask") {

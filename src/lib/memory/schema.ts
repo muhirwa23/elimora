@@ -58,6 +58,11 @@ create table if not exists learner_profiles (
 );
 `;
 
+/** The same statements as db/migrations/0010_lab_memory.sql. */
+export const LAB_KIND_SQL = `alter table learner_events drop constraint if exists learner_events_kind_check;
+alter table learner_events add constraint learner_events_kind_check
+  check (kind in ('quiz','exam','practice','flashcard','lesson_check','chat','reteach','lab'));`;
+
 let ready: Promise<void> | null = null;
 
 /**
@@ -68,8 +73,11 @@ export function ensureMemorySchema(): Promise<void> {
   ready ??= (async () => {
     const sql = db();
     const [row] = await sql<{ ok: boolean }[]>`select to_regclass('learner_profiles') is not null as ok`;
-    if (row?.ok) return;
-    await sql.unsafe(MEMORY_SCHEMA_SQL);
+    if (!row?.ok) await sql.unsafe(MEMORY_SCHEMA_SQL);
+    // Migration 0010: lab answers are a kind of event too.
+    const [kind] = await sql<{ def: string }[]>`
+      select pg_get_constraintdef(oid) as def from pg_constraint where conrelid = 'learner_events'::regclass and conname = 'learner_events_kind_check'`;
+    if (!kind || !/'lab'/.test(kind.def)) await sql.unsafe(LAB_KIND_SQL);
   })().catch((err) => {
     ready = null;
     throw err;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normaliseLab } from "./lab";
 
 const pages = z.array(z.coerce.number().int()).catch([]).default([]);
 const str = z.coerce.string();
@@ -124,13 +125,18 @@ export const checkSchema = z
   .refine((c) => c.answer >= 0 && c.answer < c.options.length, "answer must point at an option");
 export type CheckQuestion = z.infer<typeof checkSchema>;
 
-export const whiteboardStepSchema = z.object({
-  say: str,
-  board: z.array(boardElementSchema).catch([]).default([]),
-  mark: z.object({ target: str, style: z.enum(["underline", "circle"]).catch("underline") }).nullish(),
-  pages,
-  check: checkSchema.nullish().catch(null),
-});
+export const whiteboardStepSchema = z
+  .object({
+    say: str,
+    board: z.array(boardElementSchema).catch([]).default([]),
+    mark: z.object({ target: str, style: z.enum(["underline", "circle"]).catch("underline") }).nullish(),
+    pages,
+    check: checkSchema.nullish().catch(null),
+    /** A graph, spreadsheet or code box the student works in while the lesson waits (see lab.ts). */
+    lab: z.unknown().transform((v) => (v ? normaliseLab(v) : null)).optional(),
+  })
+  // A step with a lab waits on the lab, not on a quick question as well.
+  .transform((st) => (st.lab ? { ...st, check: null } : st));
 export type WhiteboardStep = z.infer<typeof whiteboardStepSchema>;
 
 export const whiteboardSchema = z.object({

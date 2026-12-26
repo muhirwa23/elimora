@@ -482,6 +482,69 @@ describe("LessonEngine", () => {
   });
 });
 
+describe("labs in the lesson", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const labLesson = (): WhiteboardContent => ({
+    title: "T",
+    sections: [{ title: "Lines", steps: [
+      { say: "Try it on the graph.", board: [], mark: null, pages: [], lab: { kind: "graph", title: "Line", functions: [{ expr: "2*x+1" }], params: [], xRange: [-5, 5], points: [], editable: true, task: { prompt: "y at 3?", answer: 7, tolerance: 0.01, explain: "2 times 3 plus 1." } } },
+      { say: "Next part.", board: [], mark: null, pages: [] },
+    ] }],
+  });
+
+  it("waits on a lab, says the answer, tells the page, and carries on", () => {
+    const n = fakeNarrator();
+    const told: unknown[] = [];
+    const e = new LessonEngine(labLesson(), { narrator: n.narrator, onLabResult: (r) => told.push(r) });
+    e.start();
+    n.last().end();
+    expect(e.getState()).toMatchObject({ status: "waiting", waiting: { kind: "lab", key: "s0-0" } });
+    vi.advanceTimersByTime(60000);
+    expect(e.getState().idx).toBe(0);
+    e.finishLab({ status: "wrong", value: "8" });
+    expect(n.last().text).toBe("Not quite. The answer is 7. 2 times 3 plus 1.");
+    expect(e.getState().labs["s0-0"]).toMatchObject({ status: "wrong" });
+    expect(told).toEqual([{ step: "s0-0", outcome: { status: "wrong", value: "8" } }]);
+    n.last().end();
+    vi.advanceTimersByTime(5000);
+    expect(n.last().text).toBe("Next part.");
+  });
+
+  it("moves on quietly when the student skips the lab", () => {
+    const n = fakeNarrator();
+    const e = new LessonEngine(labLesson(), { narrator: n.narrator });
+    e.start();
+    n.last().end();
+    e.finishLab({ status: "skipped" });
+    expect(n.last().text).toBe("Next part.");
+  });
+
+  it("goes back to the lab after a question asked while it waited", async () => {
+    const n = fakeNarrator();
+    const e = new LessonEngine(labLesson(), {
+      narrator: n.narrator,
+      ask: async () => ({ steps: [{ say: "Slope is how steep it is.", board: [], mark: null, pages: [], check: null }] }),
+    });
+    e.start();
+    n.last().end();
+    await e.ask("What is slope?");
+    n.last().end(); // the answer
+    vi.advanceTimersByTime(5000);
+    n.last().end(); // "Does that make sense?"
+    expect(e.getState().waiting?.kind).toBe("confirm");
+    e.continueLesson();
+    expect(n.last().text).toBe("Now, back to the lab.");
+    n.last().end();
+    expect(e.getState()).toMatchObject({ status: "waiting", waiting: { kind: "lab" } });
+    const w = e.getState().waiting!;
+    expect(e.getState().beats.find((b) => b.key === w.key)?.labOf).toBe("s0-0");
+    e.finishLab({ status: "right", value: "7" });
+    expect(e.getState().labs["s0-0"]).toMatchObject({ status: "right" });
+    expect(n.last().text).toBe("That's right: 7. 2 times 3 plus 1.");
+  });
+});
+
 describe("3D models on the board", () => {
   it("keeps library models and turns unknown ones into a note", () => {
     const beats = buildBeats({ title: "T", sections: [{ title: "A", steps: [{ say: "", board: [{ id: "m1", type: "model3d", model: "atom:O" }, { id: "m2", type: "model3d", model: "dragon", text: "A dragon" }], mark: null, pages: [] }] }] });

@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { z } from "zod";
+import dynamic from "next/dynamic";
 import { estimateSpeechMs, speechSupported, splitForSpeech, stopAll, unlockSpeech } from "@/lib/client/speech";
 import { onVoiceStatus, prepareVoiceAhead, speakWithVoice, testVoice, unlockVoice, voiceStatus, type VoiceStatus } from "@/lib/client/voice";
 import { whiteboardStepSchema, type CheckQuestion, type whiteboardSchema } from "@/lib/study/schemas";
@@ -144,6 +145,15 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
             return p.success ? [p.data] : [];
           });
           return { steps };
+        },
+        onLabResult: ({ step, outcome }) => {
+          void fetch(`/api/study-sets/${set.id}/lab`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ step, ...outcome }),
+            credentials: "same-origin",
+            keepalive: true,
+          }).then((r) => r.text()).catch(() => undefined);
         },
         onCheckAnswer: ({ step, choice }) => {
           void fetch(`/api/study-sets/${set.id}/check`, {
@@ -465,6 +475,26 @@ function TutorCard({ st, mood, showAvatar, onRaiseHand }: { st: LessonState; moo
 
 const LETTERS = ["A", "B", "C", "D"];
 
+// The labs load only when a lesson has one, so other lessons stay light.
+const LabCard = dynamic(() => import("../labs/LabCard"), {
+  loading: () => <div className="mt-4 h-40 rounded-2xl border-2 border-dashed border-moss/30 bg-sage/30 motion-safe:animate-pulse" />,
+});
+
+/** A lab on the board: live while the tutor waits on it (also when it comes back after a student's question). */
+function LabSlot({ beat, st, engine }: { beat: Beat; st: LessonState; engine: LessonEngine }) {
+  const w = st.status === "waiting" && st.waiting?.kind === "lab" ? st.waiting.key : null;
+  const live = !!w && (w === beat.key || st.beats.some((b) => b.key === w && b.labOf === beat.key));
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (live) ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [live]);
+  return (
+    <div ref={ref} data-wb-key={`${beat.key}/lab`}>
+      <LabCard lab={beat.lab!} live={live} outcome={st.labs[beat.key]} onFinish={(o) => engine.finishLab(o)} />
+    </div>
+  );
+}
+
 function CheckCard({ beat, st, engine }: { beat: Beat; st: LessonState; engine: LessonEngine }) {
   const check = beat.check!;
   const picked = st.answers[beat.key];
@@ -712,6 +742,7 @@ function Board({ st, titles, engine, onOpenTool, onAskAgain }: { st: LessonState
                   })}
                 </div>
               )}
+              {b.lab && !b.labOf && (bi < st.idx || (bi === st.idx && (st.waiting?.key === b.key || st.labs[b.key] !== undefined))) && <LabSlot beat={b} st={st} engine={engine} />}
               {b.check && shownChecks.has(b.key) && (bi < st.idx || (bi === st.idx && (st.waiting?.key === b.key || st.answers[b.key] !== undefined))) && (
                 <div data-wb-key={`${b.key}/check`}>
                   <CheckCard beat={b} st={st} engine={engine} />

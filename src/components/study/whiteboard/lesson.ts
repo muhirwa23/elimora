@@ -4,6 +4,7 @@
  * It has no React in it so it can be tested in node; the view subscribes with useSyncExternalStore.
  */
 import type { BoardElement, CheckQuestion, WhiteboardStep } from "@/lib/study/schemas";
+import type { Lab } from "@/lib/study/lab";
 import { isKnownModel } from "@/lib/models3d/catalog";
 
 export interface WhiteboardContent {
@@ -30,12 +31,26 @@ export interface Beat {
   question?: string;
   /** A check question asked again after a student's question: the key of the step that first asked it. */
   checkOf?: string;
+  /** A graph, spreadsheet or code box the tutor waits on while the student works in it. */
+  lab?: Lab | null;
+  /** Going back to a lab after a student's question: the key of the step whose lab it is. */
+  labOf?: string;
+}
+
+/** How a lab ended: a task answered right or wrong, code tests run, or the student moved on. */
+export interface LabOutcome {
+  status: "right" | "wrong" | "done" | "skipped";
+  value?: string;
+  passed?: number;
+  total?: number;
+  /** A short note of what they did (their formula, code or sheet), for the tutor's memory. */
+  work?: string;
 }
 
 export type Status = "intro" | "playing" | "paused" | "asking" | "waiting" | "done";
 
 /** What the tutor is waiting for while status is "waiting". */
-export type Waiting = { kind: "check"; key: string } | { kind: "confirm"; key: string; question: string };
+export type Waiting = { kind: "check"; key: string } | { kind: "confirm"; key: string; question: string } | { kind: "lab"; key: string };
 
 export interface ElementTiming {
   key: string;
@@ -69,6 +84,8 @@ export interface LessonState {
   waiting: Waiting | null;
   /** Option picked for each check, by beat key. */
   answers: Record<string, number>;
+  /** How each lab ended, by the key of the step it belongs to. */
+  labs: Record<string, LabOutcome>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -108,6 +125,7 @@ export function buildBeats(content: WhiteboardContent): Beat[] {
         mark: st.mark ? { target: String(st.mark.target), style: st.mark.style === "circle" ? "circle" : "underline" } : null,
         pages: st.pages ?? [],
         check: st.check ?? null,
+        lab: st.lab ?? null,
       });
     });
   });
@@ -340,6 +358,8 @@ export interface EngineDeps {
   ask?: (input: { question: string; sectionTitle: string; recent: string }, signal: AbortSignal) => Promise<AskResult>;
   /** Told about each answer to a quick question from the lesson itself ("s0-2"), so the tutor can remember it. */
   onCheckAnswer?: (info: { step: string; choice: number }) => void;
+  /** Told how a lab from the lesson itself ended, so the tutor can remember it. */
+  onLabResult?: (info: { step: string; outcome: LabOutcome }) => void;
   now?: () => number;
   setTimer?: (f: () => void, ms: number) => unknown;
   clearTimer?: (t: unknown) => void;
@@ -347,6 +367,25 @@ export interface EngineDeps {
 
 /** Pause after the teacher stops talking, before the next step. */
 export const STEP_GAP_MS = 650;
+
+/** What the tutor says when a lab ends: the answer for a task, the tests for code, nothing when the student moves on. */
+export function labFeedback(lab: Lab, o: LabOutcome): string {
+  if (o.status === "skipped" || o.status === "done") return "";
+  if (lab.kind === "code") {
+    const why = lab.task?.explain ? ` ${sentence(lab.task.explain, false)}` : "";
+    if (o.total && o.passed === o.total) return `All ${o.total} tests pass. Well done.`;
+    return `${o.passed ?? 0} of ${o.total ?? 0} tests pass, so not quite yet.${why} You can keep working on it in the lab.`;
+  }
+  const t = lab.task;
+  if (!t || t.answer === undefined) return "";
+  const ans = `${formatAnswer(t.answer)}${t.unit ? ` ${t.unit}` : ""}`;
+  const why = t.explain ? ` ${sentence(t.explain, false)}` : "";
+  return o.status === "right" ? `That's right: ${ans}.${why}` : `Not quite. The answer is ${ans}.${why}`;
+}
+
+function formatAnswer(n: number): string {
+  return Number.isInteger(n) ? n.toLocaleString("en-US") : String(Number(n.toPrecision(8)));
+}
 
 export class LessonEngine {
   private state: LessonState;
@@ -361,7 +400,7 @@ export class LessonEngine {
   private writeElapsed = 0;
   private askAbort: AbortController | null = null;
   /** Where a question stopped the lesson: the rest of the sentence, or a check question still to answer. */
-  private interrupted: { section: number; rest: string; check: CheckQuestion | null; checkKey?: string } | null = null;
+  private interrupted: { section: number; rest: string; check: CheckQuestion | null; checkKey?: string; labKey?: string } | null = null;
   private askSeq = 0;
   private readonly now: () => number;
   private readonly setTimer: (f: () => void, ms: number) => unknown;
@@ -388,6 +427,7 @@ export class LessonEngine {
       reducedMotion: false,
       waiting: null,
       answers: {},
+      labs: {},
     };
   }
 
@@ -465,6 +505,12 @@ export class LessonEngine {
   private waitIfNeeded(): boolean {
     const beat = this.state.beats[this.state.idx];
     if (!beat || this.state.status !== "playing") return false;
+    const labKey = beat.labOf ?? beat.key;
+    if (beat.lab && this.state.labs[labKey] === undefined) {
+      this.pauseWriteClock();
+      this.set({ status: "waiting", waiting: { kind: "lab", key: beat.key } });
+      return true;
+    }
     if (beat.check && this.state.answers[beat.key] === undefined) {
       this.pauseWriteClock();
       this.set({ status: "waiting", waiting: { kind: "check", key: beat.key } });
@@ -526,7 +572,7 @@ export class LessonEngine {
   /* public controls */
   start() {
     this.interrupted = null;
-    this.set({ status: "playing", answers: {}, waiting: null, beats: buildBeats(this.content) });
+    this.set({ status: "playing", answers: {}, labs: {}, waiting: null, beats: buildBeats(this.content) });
     this.go(0, true);
   }
 
@@ -628,6 +674,29 @@ export class LessonEngine {
     this.go(i + 1, true);
   }
 
+  /** The student finished (or skipped) the lab the tutor is waiting on. */
+  finishLab(outcome: LabOutcome) {
+    const w = this.state.waiting;
+    if (this.state.status !== "waiting" || w?.kind !== "lab") return;
+    const i = this.state.beats.findIndex((b) => b.key === w.key);
+    const beat = this.state.beats[i];
+    if (!beat?.lab) return;
+    const step = beat.labOf ?? beat.key;
+    const say = labFeedback(beat.lab, outcome);
+    const beats = [...this.state.beats];
+    if (say) beats.splice(i + 1, 0, { key: `${beat.key}/lab`, section: beat.section, kind: "feedback", say, board: [], mark: null, pages: beat.pages });
+    if (/^s\d+-\d+$/.test(step)) {
+      try {
+        this.deps.onLabResult?.({ step, outcome });
+      } catch {
+        /* remembering the lab never stops the lesson */
+      }
+    }
+    this.set({ beats, labs: { ...this.state.labs, [step]: outcome }, status: "playing", waiting: null });
+    if (i + 1 < beats.length) this.go(i + 1, true);
+    else this.finish();
+  }
+
   /** "Yes, carry on" after an answer: the tutor picks the lesson up where the question stopped it. */
   continueLesson() {
     const w = this.state.waiting;
@@ -636,6 +705,10 @@ export class LessonEngine {
     const back: Beat[] = [];
     const it = this.interrupted;
     if (it?.rest) back.push({ key: `${w.key}/r`, section: it.section, kind: "resume", say: `So, back to where we were. ${it.rest}`, board: [], mark: null, pages: [] });
+    if (it?.labKey) {
+      const orig = this.state.beats.find((b) => b.key === it.labKey);
+      if (orig?.lab) back.push({ key: `${w.key}/l`, section: it.section, kind: "resume", say: back.length ? "" : "Now, back to the lab.", board: [], mark: null, pages: [], lab: orig.lab, labOf: it.labKey });
+    }
     if (it?.check)
       back.push({ key: `${w.key}/c`, section: it.section, kind: "resume", say: back.length ? "" : "Now, back to my question.", board: [], mark: null, pages: [], check: it.check, checkOf: it.checkKey });
     this.interrupted = null;
@@ -670,11 +743,12 @@ export class LessonEngine {
       const waitingOnCheck = w?.kind === "check" && !!cur0?.check;
       // A step's quick question is still to come (or still waiting for its answer): ask it again after the answer.
       const unanswered = cur0?.check && this.state.answers[cur0.key] === undefined ? cur0.check : null;
+      const labKey = cur0?.lab && this.state.labs[cur0.labOf ?? cur0.key] === undefined ? (cur0.labOf ?? cur0.key) : undefined;
       const midSentence =
         !wasIntro && !waitingOnCheck && !this.narrated && (cur0?.kind === "lesson" || cur0?.kind === "resume") ? restOfSpeech(cur0.say, this.resumeChar) : "";
       this.interrupted = wasIntro
         ? null
-        : { section: cur0?.section ?? 0, rest: midSentence, check: unanswered, checkKey: unanswered ? (cur0?.checkOf ?? cur0?.key) : undefined };
+        : { section: cur0?.section ?? 0, rest: midSentence, check: unanswered, checkKey: unanswered ? (cur0?.checkOf ?? cur0?.key) : undefined, labKey };
     }
     this.stopNarration();
     this.pauseWriteClock();

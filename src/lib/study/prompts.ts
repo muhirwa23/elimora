@@ -1,3 +1,4 @@
+import { labGuide } from "./lab";
 import { modelMenu } from "@/lib/models3d/catalog";
 import type { StudyKind } from "./schemas";
 
@@ -52,9 +53,10 @@ const SHAPES: Record<StudyKind, string> = {
    "board": [Element] (what appears on the board during this step; 1-3 elements),
    "mark": {"target": id of an element already on the board, "style":"underline"|"circle"} or null,
    "pages": number[],
-   "check": null, or a quick question the teacher asks and waits for: {"prompt": string, "options": [2-4 short strings], "answer": index of the correct option, "explain": one sentence on why it is right, "whyNot": [for each option, one short sentence on why it is wrong, "" for the right one]}}
+   "check": null, or a quick question the teacher asks and waits for: {"prompt": string, "options": [2-4 short strings], "answer": index of the correct option, "explain": one sentence on why it is right, "whyNot": [for each option, one short sentence on why it is wrong, "" for the right one]},
+   ${labGuide()}}
   ${boardElementGuide()}
-  Teach like a good teacher at a board: start with why the topic matters, build up step by step, write key words and formulas, use one diagram or table where it helps, check understanding with 1-3 "check" questions spread through the lesson (put a check on the last step of a section, not on every step), and end with a 3-point recap. 4-6 sections, 2-4 steps each.`,
+  Teach like a good teacher at a board: start with why the topic matters, build up step by step, write key words and formulas, use one diagram or table where it helps, check understanding with 1-3 "check" questions spread through the lesson (put a check on the last step of a section, not on every step), give one or two steps a "lab" when the topic is practical (a formula to plot, numbers to work out in a table, code to write) so the student tries it themselves, and end with a 3-point recap. 4-6 sections, 2-4 steps each.`,
 };
 
 export function studyUserPrompt(kind: StudyKind, material: string, opts: StudyOptions, title: string): string {

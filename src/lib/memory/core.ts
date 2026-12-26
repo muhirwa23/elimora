@@ -1,7 +1,7 @@
 // Pure parts of the learner memory: no database here, so they can be unit tested.
 import type { Question } from "../study/schemas";
 
-export type MemoryKind = "quiz" | "exam" | "practice" | "flashcard" | "lesson_check" | "chat" | "reteach";
+export type MemoryKind = "quiz" | "exam" | "practice" | "flashcard" | "lesson_check" | "chat" | "reteach" | "lab";
 export type Style = "steps" | "examples" | "short" | "visual";
 export type Pace = "slower" | "normal" | "faster";
 

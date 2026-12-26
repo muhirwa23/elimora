@@ -39,6 +39,7 @@ const KIND: Record<string, string> = {
   practice: "practice",
   flashcard: "flashcards",
   lesson_check: "a lesson question",
+  lab: "a lab in a lesson",
 };
 
 const STYLES = [
