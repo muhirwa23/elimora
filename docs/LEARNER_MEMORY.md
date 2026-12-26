@@ -45,3 +45,10 @@ less help, so it is the institution's decision.
 - Retention: events after 12 months (6 for students of a school), remembered mistakes after 6 months
   (`purgeOld`, run at most hourly in the background of a write).
 - The prompt tells the model not to quote the record or guess anything personal.
+
+## Adaptive next step
+
+The memory also feeds the adaptive model and the "Your next step" card; see docs/ADAPTIVE.md.
+
+Since Dec 26, a mistake counts as standing while the last answer on that idea wasn't fully right (below 0.7, so a partly right quiz counts) and it was made in the last week. Before, the line was below 0.5.
+

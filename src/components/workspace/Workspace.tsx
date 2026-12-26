@@ -22,6 +22,8 @@ export function Workspace({ id }: { id: string }) {
   // A citation from another document links here with ?page=N&chunk=ID so the cited paragraph lights up.
   const chunkParam = search.get("chunk");
   const setParam = search.get("set");
+  // ?ask= opens the chat with that question (the "next step" card uses it to go over a mistake again).
+  const askParam = search.get("ask");
   const { data: me } = useMe();
   const { data, error, mutate } = useApi<DocResponse>(`/api/documents/${id}`, {
     refreshInterval: (d) => (d && (d.document.status === "queued" || d.document.status === "processing") ? 2500 : 0),
@@ -32,7 +34,13 @@ export function Workspace({ id }: { id: string }) {
 
   const [jump, setJump] = useState<JumpTarget | null>(null);
   const [ask, setAsk] = useState<AskRequest | null>(null);
-  const [mobileView, setMobileView] = useState<"doc" | "learn">(setParam ? "learn" : "doc");
+  const [mobileView, setMobileView] = useState<"doc" | "learn">(setParam || askParam ? "learn" : "doc");
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!ready || !askParam || asked.current) return;
+    asked.current = true;
+    setAsk({ selection: "", question: askParam.slice(0, 500), nonce: Date.now() });
+  }, [ready, askParam]);
 
   // Later ?page= changes (the first one is handled by the viewer once pages exist).
   const firstPage = useRef(pageParam);

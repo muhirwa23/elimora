@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useState } from "react";
-import { ArrowLeft, RotateCcw, Sparkles } from "lucide-react";
+import { useParams, useSearchParams } from "next/navigation";
+import { useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, RotateCcw, Sparkles } from "lucide-react";
 import { api, useApi } from "@/lib/client/api";
 import { Button, Card, EmptyState, ErrorNote, Spinner } from "@/components/ui";
 import { countAnswered, QuestionCard, ScoreRing, type AnswerValue, type QuestionResultLite, type ShownQuestion } from "@/components/study/QuestionCard";
@@ -28,11 +28,32 @@ const WHY: Record<Item["why"], string> = {
   more: "More practice",
 };
 
+/** Only a link inside the app (a lesson or document) may follow a warm-up. */
+function safeThen(v: string | null): string | null {
+  if (!v || !v.startsWith("/app/") || v.startsWith("//") || /[\\\s]/.test(v)) return null;
+  return v;
+}
+
+function listOf(labels: string[]): string {
+  if (labels.length <= 1) return labels[0] ?? "";
+  return `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
+}
+
 /** Practice built from the class's own quiz questions, picked for what this student is due or weak on. */
 export default function PracticePage() {
   const { id } = useParams<{ id: string }>();
+  const search = useSearchParams();
+  // A "next step" can ask for particular ideas, how hard, how many, and where to go afterwards (after a warm-up).
+  const concepts = search.get("concepts") ?? "";
+  const target = search.get("target") ?? "";
+  const n = search.get("n") ?? "";
+  const thenHref = safeThen(search.get("then"));
+  const thenLabel = (search.get("thenLabel") ?? "").slice(0, 80);
   const [round, setRound] = useState(0);
-  const { data, error, isLoading } = useApi<{ items: Item[] }>(`/api/spaces/${id}/practice?r=${round}`);
+  const query = new URLSearchParams({ r: String(round), ...(concepts ? { concepts } : {}), ...(target ? { target } : {}), ...(n ? { n } : {}) });
+  const { data, error, isLoading } = useApi<{ items: Item[] }>(`/api/spaces/${id}/practice?${query}`);
+  // One id per round, so a resend after a dropped connection isn't counted twice.
+  const sent = useRef<{ round: number; id: string } | null>(null);
   const [answers, setAnswers] = useState<Record<string, AnswerValue>>({});
   const [graded, setGraded] = useState<Graded | null>(null);
   const [busy, setBusy] = useState(false);
@@ -64,10 +85,13 @@ export default function PracticePage() {
   }
 
   const submit = async () => {
+    // One id per round, made when first sent, so a resend after a dropped connection isn't counted twice.
+    if (!sent.current || sent.current.round !== round) sent.current = { round, id: globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}` };
+    const clientId = sent.current.id;
     setBusy(true);
     setProblem(null);
     try {
-      const out = await api<Graded>(`/api/spaces/${id}/practice`, { body: { items: items.map((it, i) => ({ ref: it.ref, answer: answers[String(i)] ?? null })) } });
+      const out = await api<Graded>(`/api/spaces/${id}/practice`, { body: { clientId, items: items.map((it, i) => ({ ref: it.ref, answer: answers[String(i)] ?? null })) } });
       setGraded(out);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
@@ -82,14 +106,20 @@ export default function PracticePage() {
     setRound((r) => r + 1);
   };
   const answered = countAnswered(items.map((i) => i.question), answers);
+  const ideas = [...new Set(items.map((i) => i.concept))];
+  const focused = Boolean(concepts);
   const percent = graded && graded.maxScore ? Math.round((graded.score / graded.maxScore) * 100) : 0;
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       {back}
       <header>
-        <h1 className="text-[26px] font-extrabold sm:text-[30px]">Practise what&apos;s due</h1>
-        <p className="mt-1 text-sm text-muted">Questions from your class quizzes, picked for the ideas you&apos;re due to review or got wrong last time.</p>
+        <h1 className="text-[26px] font-extrabold sm:text-[30px]">{focused ? `Practice: ${listOf(ideas.slice(0, 3))}` : "Practise what's due"}</h1>
+        <p className="mt-1 text-sm text-muted">
+          {focused
+            ? `${items.length} ${items.length === 1 ? "question" : "questions"} from your class quizzes, picked to suit where you are now.`
+            : "Questions from your class quizzes, picked for the ideas you're due to review or got wrong last time."}
+        </p>
       </header>
       {problem && <ErrorNote>{problem}</ErrorNote>}
       {graded && (
@@ -97,7 +127,7 @@ export default function PracticePage() {
           <ScoreRing percent={percent} label="score" size={104} />
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <p className="text-[16px] font-bold">
-              {graded.weakConcepts.length ? "Saved. These ideas come back sooner:" : "Saved. Everything here is spaced out further now."}
+              {graded.weakConcepts.length ? "Saved. These ideas come back sooner:" : "Saved. Nice work. These come back later, so they stick."}
             </p>
             {graded.weakConcepts.slice(0, 4).map((w) => (
               <p key={w.concept} className="text-[13.5px] text-muted">
@@ -105,7 +135,16 @@ export default function PracticePage() {
               </p>
             ))}
             <div className="mt-1 flex flex-wrap gap-2">
-              <Button variant="lime" onClick={again} icon={<RotateCcw className="size-4" />}>
+              {thenHref ? (
+                <Link href={thenHref} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-lime px-4 text-sm font-semibold text-ink hover:bg-lime-2" data-testid="practice-then">
+                  {thenLabel ? `Continue to ${thenLabel}` : "Continue"} <ArrowRight className="size-4" />
+                </Link>
+              ) : (
+                <Link href={`/app/spaces/${id}`} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-lime px-4 text-sm font-semibold text-ink hover:bg-lime-2" data-testid="practice-next">
+                  See my next step <ArrowRight className="size-4" />
+                </Link>
+              )}
+              <Button variant="outline" onClick={again} icon={<RotateCcw className="size-4" />}>
                 Practise again
               </Button>
               <Link href="/app/memory" className="inline-flex h-10 items-center rounded-xl px-4 text-sm font-semibold hover:bg-sage">

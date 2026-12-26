@@ -106,3 +106,10 @@ kind; a host that hasn't run it gets the same change from the app the first time
   labs still work. Check after a deploy: `https://<site>/pyodide/pyodide.asm.wasm` answers 200 with
   `Content-Type: application/wasm` and `Access-Control-Allow-Origin: *`.
 - Migration 0010 widens the learner memory event kinds; the app applies it by itself at first use if it hasn't run.
+
+## Adaptive next step (Dec 26)
+
+- Migration `0011_adaptive.sql`. It is applied at runtime by `ensureMemorySchema`, so Vercel needs no manual step; on Stretch Cloud the normal migrate step runs it.
+- No new environment variables. No AI calls: choosing a step uses the database only.
+- Existing students' answers are replayed into the model on their next answer, so nobody starts again from zero.
+

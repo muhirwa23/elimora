@@ -25,6 +25,7 @@ import {
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { z } from "zod";
 import dynamic from "next/dynamic";
+import { useSearchParams } from "next/navigation";
 import { estimateSpeechMs, speechSupported, splitForSpeech, stopAll, unlockSpeech } from "@/lib/client/speech";
 import { onVoiceStatus, prepareVoiceAhead, speakWithVoice, testVoice, unlockVoice, voiceStatus, type VoiceStatus } from "@/lib/client/voice";
 import { whiteboardStepSchema, type CheckQuestion, type whiteboardSchema } from "@/lib/study/schemas";
@@ -244,15 +245,19 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
 
   const offline = !!(content as Content & { offline?: boolean }).offline || !!set.content?.offline;
   const titles = engine.sectionTitles;
+  // A "next step" links to one part of the lesson with ?set=<this lesson>&section=<part>.
+  const search = useSearchParams();
+  const asked = search?.get("set") === set.id ? Number(search?.get("section")) : 0;
+  const fromSection = Number.isInteger(asked) && asked > 0 && asked < content.sections.length ? asked : 0;
   const beat: Beat | undefined = st.beats[st.idx];
   const playing = st.status === "playing";
   const started = st.status !== "intro";
 
-  const start = () => {
+  const start = (section = 0) => {
     unlockSpeech();
     unlockVoice();
     enterFocus();
-    engine.start();
+    engine.start(section);
     rootRef.current?.focus({ preventScroll: true });
   };
   // "Raise your hand": the tutor stops talking straight away and the question box opens.
@@ -283,7 +288,7 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
     } else if (e.key === " " || e.code === "Space") {
       if (t.closest("button, a")) return; // the focused button handles Space itself
       e.preventDefault();
-      if (st.status === "intro") start();
+      if (st.status === "intro") start(fromSection);
       else if (st.status !== "waiting") toggle();
     } else if (e.key === "Escape" && focus && !native.current && !panel) {
       exitFocus();
@@ -390,7 +395,7 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
           </div>
         )}
 
-        {!started && <Intro content={content} offline={offline} canSpeak={canSpeak} sound={st.sound} onSound={(v) => engine.setSound(v)} onStart={start} />}
+        {!started && <Intro content={content} offline={offline} canSpeak={canSpeak} sound={st.sound} onSound={(v) => engine.setSound(v)} from={fromSection} onStart={start} />}
       </div>
 
       <div className={cn("flex min-h-0 flex-col gap-2", sideAsk && "overflow-y-auto scroll-thin")}>
@@ -605,13 +610,15 @@ function Intro({
   sound,
   onSound,
   onStart,
+  from = 0,
 }: {
   content: Content;
   offline: boolean;
   canSpeak: boolean;
   sound: boolean;
   onSound: (v: boolean) => void;
-  onStart: () => void;
+  onStart: (section?: number) => void;
+  from?: number;
 }) {
   const words = content.sections.reduce((a, s) => a + s.steps.reduce((b, x) => b + (x.say ? x.say.split(/\s+/).length : 0), 0), 0);
   const minutes = Math.max(1, Math.round(words / 140 + content.sections.length * 0.15));
@@ -633,16 +640,28 @@ function Intro({
           </h2>
           <ol className="mt-3 space-y-1.5">
             {content.sections.map((s, i) => (
-              <li key={i} className="flex items-start gap-2.5 text-[14px] text-ink-3">
+              <li key={i} className={cn("flex items-start gap-2.5 text-[14px] text-ink-3", from > 0 && i === from && "font-semibold text-ink")}>
                 <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-sage text-[11px] font-bold text-moss">{i + 1}</span>
-                <span>{s.title}</span>
+                <span>{s.title}{from > 0 && i === from ? " · your next step" : ""}</span>
               </li>
             ))}
           </ol>
           <div className="mt-5 flex flex-wrap items-center gap-2">
-            <Button variant="lime" size="lg" icon={<Play className="size-4 fill-current" />} onClick={onStart}>
-              Start lesson
-            </Button>
+            {from > 0 ? (
+              <>
+                <Button variant="lime" size="lg" icon={<Play className="size-4 fill-current" />} onClick={() => onStart(from)}>
+                  Start at part {from + 1}
+                  {(content.sections[from]?.title ?? "").length <= 24 ? `: ${content.sections[from]?.title}` : ""}
+                </Button>
+                <Button variant="outline" size="lg" onClick={() => onStart(0)}>
+                  From the beginning
+                </Button>
+              </>
+            ) : (
+              <Button variant="lime" size="lg" icon={<Play className="size-4 fill-current" />} onClick={() => onStart(0)}>
+                Start lesson
+              </Button>
+            )}
             {canSpeak && (
               <Button variant="outline" size="lg" aria-pressed={sound} icon={sound ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />} onClick={() => onSound(!sound)}>
                 {sound ? "Sound on" : "Sound off"}

@@ -6,7 +6,10 @@ import { badRequest, notFound, readJson, route } from "@/lib/http";
 import { reviewCard } from "@/lib/learning";
 import { recordOutcomes, safely } from "@/lib/memory";
 
-const SIGNAL = { again: 0, hard: 0.6, good: 0.9, easy: 1 } as const;
+import { FLASHCARD_OUTCOME } from "@/lib/adaptive/model";
+
+// Self-ratings run high, so they are read cautiously (and count for little in the adaptive model).
+const SIGNAL = FLASHCARD_OUTCOME;
 
 const body = z.object({ cardNo: z.number().int().min(0), grade: z.enum(["again", "hard", "good", "easy"]) });
 

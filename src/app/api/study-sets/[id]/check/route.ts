@@ -7,7 +7,7 @@ import { recordOutcomes, safely } from "@/lib/memory";
 import { describeCheckMistake } from "@/lib/memory/core";
 import type { CheckQuestion } from "@/lib/study/schemas";
 
-const body = z.object({ step: z.string().regex(/^s\d{1,3}-\d{1,3}$/), choice: z.number().int().min(0).max(5) });
+const body = z.object({ step: z.string().regex(/^s\d{1,3}-\d{1,3}$/), choice: z.number().int().min(0).max(5), clientId: z.string().max(64).optional() });
 
 interface Content {
   title?: string;
@@ -40,6 +40,8 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/ch
         mistake: right ? null : describeCheckMistake(check.options, check.answer, input.choice, check.whyNot),
         detail: { question: check.prompt.slice(0, 160), step: input.step },
         source: { type: "study_set", id },
+        items: [{ ref: `${id}:${input.step}:check`, outcome: right ? 1 : 0, type: "check", options: check.options.length }],
+        clientId: input.clientId,
       },
     ]),
   );

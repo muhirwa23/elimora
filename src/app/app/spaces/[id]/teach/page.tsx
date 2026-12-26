@@ -7,6 +7,7 @@ import { KIND_LABEL, type StudyKind } from "@/lib/study/schemas";
 import { api, useApi } from "@/lib/client/api";
 import { Badge, Button, Card, cn, EmptyState, ErrorNote, Input, Label, Modal, Segmented, Spinner } from "@/components/ui";
 import { masteryTone, timeAgo } from "@/components/study/QuestionCard";
+import { AdaptivePath } from "@/components/adaptive/AdaptivePath";
 
 type Num = number | string | null;
 
@@ -167,6 +168,8 @@ export default function TeachPage() {
       </div>
 
       <ClassMemory spaceId={space.id} />
+
+      <AdaptivePath spaceId={space.id} />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Card className="p-5">

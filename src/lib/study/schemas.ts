@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { normaliseLab } from "./lab";
+import { normaliseLab, settleLessonLabs } from "./lab";
 
 const pages = z.array(z.coerce.number().int()).catch([]).default([]);
 const str = z.coerce.string();
@@ -139,10 +139,13 @@ export const whiteboardStepSchema = z
   .transform((st) => (st.lab ? { ...st, check: null } : st));
 export type WhiteboardStep = z.infer<typeof whiteboardStepSchema>;
 
-export const whiteboardSchema = z.object({
-  title: str,
-  sections: z.array(z.object({ title: str, steps: z.array(whiteboardStepSchema).min(1) })).min(1),
-});
+export const whiteboardSchema = z
+  .object({
+    title: str,
+    sections: z.array(z.object({ title: str, steps: z.array(whiteboardStepSchema).min(1) })).min(1),
+  })
+  // At most two labs, and a spreadsheet lab's data matches the formulas the lesson teaches around it.
+  .transform((c) => settleLessonLabs(c));
 
 export const STUDY_KINDS = ["summary", "notes", "chapters", "flashcards", "quiz", "lesson_plan", "podcast", "whiteboard"] as const;
 export type StudyKind = (typeof STUDY_KINDS)[number];

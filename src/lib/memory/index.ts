@@ -23,6 +23,22 @@ import {
   type Style,
   type TurnConcept,
 } from "./core";
+import { predictFor, type PoolItem } from "../adaptive";
+import {
+  abilityNow,
+  pickByTarget,
+  type Candidate,
+  guessFor,
+  MODEL_VERSION,
+  observe,
+  PRIOR_B,
+  roundFree,
+  sigmoid,
+  updateDifficulty,
+  WEIGHT,
+  type Difficulty,
+  type ItemType,
+} from "../adaptive/model";
 
 export { conceptKey } from "./core";
 
@@ -59,21 +75,97 @@ export async function memoryState(userId: string): Promise<{ allowed: boolean; p
   return { allowed: consent && !profile.paused, profile };
 }
 
+/** One question (or lab, quick question, flashcard) inside an outcome, for the adaptive model. */
+export interface ItemObservation {
+  /** Stable id of the question, e.g. "<setId>:3" for a quiz question; omitted for a lab or flashcard rating. */
+  ref?: string;
+  outcome: number;
+  type: ItemType;
+  options?: number;
+  answers?: number;
+  difficulty?: Difficulty;
+  weight?: number;
+}
+
 export interface OutcomeItem {
   label: string;
-  outcome: number; // 0..1
+  outcome: number; // 0..1, the mark for this idea in this attempt
   kind: MemoryKind;
   weight?: number;
   mistake?: string | null;
   detail?: Record<string, unknown>;
   variant?: "personal" | "default" | "holdout" | null;
   source?: { type: string; id: string };
+  /** The questions behind the mark. Without them the outcome counts as one medium question of the event's kind. */
+  items?: ItemObservation[];
+  /** A one-off id from the browser, so a retried request isn't counted twice. */
+  clientId?: string;
 }
 
 const EXPOSURE_TEXT: Record<string, string> = {
   reteach: "the tutor went over the exact mistake again",
   practice: "practising it with questions picked for them",
 };
+
+const KIND_ITEM: Record<MemoryKind, { type: ItemType; weight: number }> = {
+  quiz: { type: "fill", weight: WEIGHT.quiz },
+  exam: { type: "fill", weight: WEIGHT.exam },
+  practice: { type: "fill", weight: WEIGHT.practice },
+  flashcard: { type: "flashcard", weight: WEIGHT.flashcard },
+  lesson_check: { type: "check", weight: WEIGHT.check },
+  lab: { type: "lab", weight: WEIGHT.labFirst },
+  chat: { type: "fill", weight: 0 },
+  reteach: { type: "fill", weight: 0 },
+};
+
+type Tx = import("postgres").TransactionSql<Record<string, unknown>>;
+
+/**
+ * The student's model row for this class, created on first use. A student with history from before the model
+ * existed has it rebuilt by replaying their past answers in order, so nobody starts again from zero.
+ */
+async function abilityRow(tx: Tx, userId: string, spaceId: string): Promise<{ theta: number; thetaN: number; graded: number; rightSum: number }> {
+  const [row] = await tx<{ theta: number; thetaN: number; graded: number; rightSum: number; modelVersion: string | null }[]>`
+    select theta, theta_n, graded, right_sum, model_version from learner_abilities where user_id = ${userId} and space_id = ${spaceId} for update`;
+  if (row?.modelVersion === MODEL_VERSION) return row;
+  // Replay: past outcomes, oldest first, as medium questions with no guessing.
+  const past = await tx<{ conceptKey: string; outcome: number; kind: MemoryKind }[]>`
+    select concept_key, outcome, kind from learner_events
+    where user_id = ${userId} and space_id = ${spaceId} and outcome is not null order by created_at, id`;
+  let theta = 0;
+  let thetaN = 0;
+  let graded = 0;
+  let rightSum = 0;
+  const deltas = new Map<string, { delta: number; deltaN: number }>();
+  for (const e of past) {
+    const d = deltas.get(e.conceptKey) ?? { delta: 0, deltaN: 0 };
+    const w = KIND_ITEM[e.kind]?.weight ?? 1;
+    if (!w) continue;
+    const { next } = observe({ theta, thetaN, delta: d.delta, deltaN: d.deltaN }, { b: 0, g: 0, outcome: e.outcome, weight: w });
+    theta = next.theta;
+    thetaN = next.thetaN;
+    deltas.set(e.conceptKey, { delta: next.delta, deltaN: next.deltaN });
+    graded++;
+    rightSum += e.outcome;
+  }
+  for (const [key, d] of deltas) {
+    await tx`update learner_concepts set delta = ${d.delta}, delta_n = ${d.deltaN} where user_id = ${userId} and space_id = ${spaceId} and concept_key = ${key}`;
+  }
+  await tx`insert into learner_abilities (user_id, space_id, theta, theta_n, graded, right_sum, model_version, updated_at)
+    values (${userId}, ${spaceId}, ${theta}, ${thetaN}, ${graded}, ${rightSum}, ${MODEL_VERSION}, now())
+    on conflict (user_id, space_id) do update set theta = excluded.theta, theta_n = excluded.theta_n, graded = excluded.graded,
+      right_sum = excluded.right_sum, model_version = excluded.model_version, updated_at = now()`;
+  return { theta, thetaN, graded, rightSum };
+}
+
+/** Cold start for an idea the student hasn't met: the class's average offset on it, shrunk towards 0 when few have tried. */
+async function classOffset(tx: Tx, spaceId: string, key: string, userId: string): Promise<number> {
+  const [r] = await tx<{ n: number; mean: number | null }[]>`
+    select count(*)::int as n, avg(delta)::real as mean from learner_concepts
+    where space_id = ${spaceId} and concept_key = ${key} and user_id <> ${userId} and delta_n > 0`;
+  if (!r?.n || r.mean === null) return 0;
+  return (r.n / (r.n + 5)) * r.mean;
+}
 
 /** Records results for one student in one class. Returns false when memory is off for them. */
 export async function recordOutcomes(userId: string, spaceId: string, items: OutcomeItem[]): Promise<boolean> {
@@ -86,40 +178,114 @@ export async function recordOutcomes(userId: string, spaceId: string, items: Out
     const key = conceptKey(label);
     const outcome = Math.max(0, Math.min(1, it.outcome));
     const mistake = outcome < RIGHT && it.mistake ? scrub(it.mistake, 240) : null;
+    // A request sent twice (a retry on a poor connection) is counted once.
+    if (it.clientId) {
+      const [dup] = await sql`select 1 from learner_events where user_id = ${userId} and client_id = ${it.clientId} limit 1`;
+      if (dup) continue;
+    }
     await sql.begin(async (tx) => {
-      const [ev] = await tx<{ id: string }[]>`
-        insert into learner_events (user_id, space_id, concept_key, label, kind, outcome, variant, detail, source_type, source_id)
-        values (${userId}, ${spaceId}, ${key}, ${label}, ${it.kind}, ${outcome}, ${it.variant ?? null},
-                ${tx.json({ ...(it.detail ?? {}), ...(mistake ? { mistake } : {}) } as never)}, ${it.source?.type ?? null}, ${it.source?.id ?? null})
-        returning id`;
-      const [prev] = await tx<(ConceptState & { lastSeenAt: Date | null })[]>`
-        select mastery, attempts, correct, wrong, repeat_wrong, streak, last_outcome, interval_days, last_seen_at
+      // One student's answers in one class are written one at a time (two tabs, a resend), so counts can't be lost.
+      await tx`select pg_advisory_xact_lock(hashtext(${`learner:${userId}:${spaceId}`}))`;
+      // Question rows are created first and locked together in a fixed order, so two students can't deadlock.
+      const refs = [...new Set((it.items ?? []).flatMap((o) => (o.ref ? [o.ref] : [])))].sort();
+      if (refs.length) {
+        for (const o of it.items ?? []) {
+          if (!o.ref) continue;
+          await tx`insert into learner_item_stats (space_id, item_ref, b, n, first_tries, first_right, updated_at)
+            values (${spaceId}, ${o.ref}, ${PRIOR_B[o.difficulty ?? "medium"] ?? 0}, 0, 0, 0, now()) on conflict (space_id, item_ref) do nothing`;
+        }
+        await tx`select item_ref from learner_item_stats where space_id = ${spaceId} and item_ref = any(${refs}) order by item_ref for update`;
+      }
+      const ability = await abilityRow(tx, userId, spaceId);
+      const [prev] = await tx<(ConceptState & { lastSeenAt: Date | null; delta: number; deltaN: number; wrongStreak: number })[]>`
+        select mastery, attempts, correct, wrong, repeat_wrong, streak, last_outcome, interval_days, last_seen_at, delta, delta_n, wrong_streak
         from learner_concepts where user_id = ${userId} and space_id = ${spaceId} and concept_key = ${key} for update`;
+      let model = { theta: ability.theta, thetaN: ability.thetaN, delta: prev ? prev.delta : await classOffset(tx, spaceId, key, userId), deltaN: prev?.deltaN ?? 0 };
+      const daysSinceLast = prev?.lastSeenAt ? (Date.now() - new Date(prev.lastSeenAt).getTime()) / 86_400_000 : 0;
+      const def = KIND_ITEM[it.kind];
+      const obs: ItemObservation[] = it.items?.length ? it.items : [{ outcome, type: def.type, weight: (it.weight ?? 1) * def.weight }];
+      let graded = ability.graded;
+      let rightSum = ability.rightSum;
+      let firstEventId: string | null = null;
+      let mistakeEventId: string | null = null;
+      for (const [i, o] of obs.entries()) {
+        const out = o.type === "free" ? roundFree(o.outcome) : Math.max(0, Math.min(1, o.outcome));
+        let weight = o.weight ?? (o.type === "free" ? WEIGHT.free : def.weight);
+        const g = guessFor(o.type, o.options ?? 0, o.answers ?? 1);
+        let b = PRIOR_B[o.difficulty ?? "medium"] ?? 0;
+        let stats: { b: number; n: number; firstTries: number; firstRight: number } | undefined;
+        let repeat = false;
+        if (o.ref) {
+          [stats] = await tx<{ b: number; n: number; firstTries: number; firstRight: number }[]>`
+            select b, n, first_tries, first_right from learner_item_stats where space_id = ${spaceId} and item_ref = ${o.ref}`;
+          if (stats) b = stats.b;
+          const [seen] = await tx`select 1 from learner_events where user_id = ${userId} and item_ref = ${o.ref} limit 1`;
+          repeat = Boolean(seen);
+          if (repeat) weight = Math.min(weight, WEIGHT.repeatItem);
+        }
+        const priorN = model.deltaN;
+        const ab = abilityNow(model.theta + model.delta, prev?.lastSeenAt ? new Date(prev.lastSeenAt) : null, prev?.intervalDays ?? 0);
+        const decayed = { ...model, delta: ab - model.theta };
+        const { predicted, next } = observe(decayed, { b, g, outcome: out, weight, daysSinceLast });
+        // Keep the decay out of the stored offset: apply the change to the undecayed value.
+        model = { theta: next.theta, thetaN: next.thetaN, delta: model.delta + (next.delta - decayed.delta), deltaN: next.deltaN };
+        const baseStudent = graded ? rightSum / graded : null;
+        const baseItem = stats?.firstTries ? stats.firstRight / stats.firstTries : null;
+        if (weight >= 0.5) {
+          graded++;
+          rightSum += out;
+        }
+        // Question difficulty learns only from first tries of students with 3+ answers on the idea.
+        if (o.ref) {
+          const learn = !repeat && (prev?.deltaN ?? 0) >= 3;
+          const nb = learn ? updateDifficulty(b, stats?.n ?? 0, out, predicted, g) : b;
+          await tx`insert into learner_item_stats (space_id, item_ref, b, n, first_tries, first_right, updated_at)
+            values (${spaceId}, ${o.ref}, ${nb}, ${learn ? 1 : 0}, ${repeat ? 0 : 1}, ${repeat ? 0 : out}, now())
+            on conflict (space_id, item_ref) do update set b = ${nb}, n = learner_item_stats.n + ${learn ? 1 : 0},
+              first_tries = learner_item_stats.first_tries + ${repeat ? 0 : 1}, first_right = learner_item_stats.first_right + ${repeat ? 0 : out}, updated_at = now()`;
+        }
+        const wrongHere: boolean = Boolean(mistake) && !mistakeEventId && (it.items?.length ? out < RIGHT : true);
+        const rows: { id: string }[] = await tx<{ id: string }[]>`
+          insert into learner_events (user_id, space_id, concept_key, label, kind, outcome, variant, detail, source_type, source_id,
+            item_ref, predicted, base_student, base_item, client_id)
+          values (${userId}, ${spaceId}, ${key}, ${label}, ${it.kind}, ${out}, ${it.variant ?? null},
+                  ${tx.json({ ...(i === 0 ? (it.detail ?? {}) : {}), ...(wrongHere ? { mistake } : {}), ...(o.difficulty ? { difficulty: o.difficulty } : {}), ...(weight < 1 ? { weight } : {}), prior: priorN } as never)},
+                  ${it.source?.type ?? null}, ${it.source?.id ?? null}, ${o.ref ?? null}, ${predicted}, ${baseStudent}, ${baseItem},
+                  ${i === 0 ? (it.clientId ?? null) : null})
+          returning id`;
+        const evRowId: string = rows[0].id;
+        firstEventId ??= evRowId;
+        if (wrongHere) mistakeEventId = evRowId;
+      }
+      const evId = mistakeEventId ?? firstEventId!;
       const next = applyOutcome(
         prev ?? { mastery: 0.5, attempts: 0, correct: 0, wrong: 0, repeatWrong: 0, streak: 0, lastOutcome: null, intervalDays: 0 },
         outcome,
         it.weight ?? 1,
       );
+      const wrongStreak = outcome < WRONG ? (prev?.wrongStreak ?? 0) + 1 : outcome >= RIGHT ? 0 : (prev?.wrongStreak ?? 0);
       // A right answer after a mistake: was there a reteach or a personal practice in between? That is what helped.
       let helped: { text: string; id: string } | null = null;
       if (outcome >= RIGHT && next.wasWrongBefore && it.kind === "practice" && it.variant === "personal") {
-        helped = { text: EXPOSURE_TEXT.practice, id: ev.id };
+        helped = { text: EXPOSURE_TEXT.practice, id: evId };
       } else if (outcome >= RIGHT && next.wasWrongBefore) {
         const [ex] = await tx<{ id: string; kind: string }[]>`
           select e.id, e.kind from learner_events e
-          where e.user_id = ${userId} and e.space_id = ${spaceId} and e.concept_key = ${key} and e.id < ${ev.id}
+          where e.user_id = ${userId} and e.space_id = ${spaceId} and e.concept_key = ${key} and e.id < ${firstEventId}
             and e.variant = 'personal' and e.kind in ('reteach','practice')
             and e.created_at > coalesce((select max(w.created_at) from learner_events w where w.user_id = ${userId} and w.space_id = ${spaceId}
-                  and w.concept_key = ${key} and w.id < ${ev.id} and w.outcome < ${WRONG}), '-infinity')
+                  and w.concept_key = ${key} and w.id < ${firstEventId} and w.outcome < ${WRONG}), '-infinity')
           order by e.id desc limit 1`;
         if (ex) helped = { text: EXPOSURE_TEXT[ex.kind] ?? ex.kind, id: ex.id };
       }
       await tx`
         insert into learner_concepts (user_id, space_id, concept_key, label, mastery, attempts, correct, wrong, repeat_wrong, streak,
-          last_outcome, last_seen_at, interval_days, next_review_at, misconception, misconception_event_id, misconception_at, helped, helped_event_id, updated_at)
+          last_outcome, last_seen_at, interval_days, next_review_at, misconception, misconception_event_id, misconception_at, helped, helped_event_id,
+          delta, delta_n, wrong_streak, updated_at)
         values (${userId}, ${spaceId}, ${key}, ${label}, ${next.mastery}, ${next.attempts}, ${next.correct}, ${next.wrong}, ${next.repeatWrong}, ${next.streak},
           ${outcome}, now(), ${next.intervalDays}, now() + make_interval(secs => ${Math.round(next.dueInDays * 86400)}),
-          ${mistake}, ${mistake ? ev.id : null}, ${mistake ? new Date() : null}, ${helped?.text ?? null}, ${helped?.id ?? null}, now())
+          ${mistake}, ${mistake ? evId : null}, ${mistake ? new Date() : null}, ${helped?.text ?? null}, ${helped?.id ?? null},
+          ${model.delta}, ${model.deltaN}, ${wrongStreak}, now())
         on conflict (user_id, space_id, concept_key) do update set
           label = excluded.label, mastery = excluded.mastery, attempts = excluded.attempts, correct = excluded.correct, wrong = excluded.wrong,
           repeat_wrong = excluded.repeat_wrong, streak = excluded.streak, last_outcome = excluded.last_outcome, last_seen_at = now(),
@@ -129,7 +295,10 @@ export async function recordOutcomes(userId: string, spaceId: string, items: Out
           misconception_at = coalesce(excluded.misconception_at, learner_concepts.misconception_at),
           helped = coalesce(excluded.helped, learner_concepts.helped),
           helped_event_id = coalesce(excluded.helped_event_id, learner_concepts.helped_event_id),
+          delta = excluded.delta, delta_n = excluded.delta_n, wrong_streak = excluded.wrong_streak,
           updated_at = now()`;
+      await tx`update learner_abilities set theta = ${model.theta}, theta_n = ${model.thetaN}, graded = ${graded}, right_sum = ${rightSum}, updated_at = now()
+        where user_id = ${userId} and space_id = ${spaceId}`;
     });
   }
   void purgeOld();
@@ -145,8 +314,8 @@ export interface GradedQuestion {
 }
 
 /**
- * One quiz, exam or practice attempt becomes one memory per idea it tested: the average mark on that idea and
- * the first mistake made on it, linked to the attempt.
+ * One quiz, exam or practice attempt becomes one memory per idea it tested (the average mark on that idea and the
+ * first mistake made on it), and each question feeds the adaptive model on its own, with its difficulty.
  */
 export async function recordAttempt(
   userId: string,
@@ -156,18 +325,29 @@ export async function recordAttempt(
   answers: Record<string, unknown>,
   results: GradedQuestion[],
   source: { type: string; id: string },
+  opts: { refs?: string[]; clientId?: string } = {},
 ): Promise<boolean> {
-  const by = new Map<string, { label: string; score: number; max: number; n: number; mistake: string | null; question: string | null }>();
+  const by = new Map<string, { label: string; score: number; max: number; n: number; mistake: string | null; question: string | null; items: ItemObservation[] }>();
   results.forEach((r, i) => {
     const q = questions[i];
     if (!q) return;
     const label = cleanLabel(r.concept || q.concept);
     const key = conceptKey(label);
-    const c = by.get(key) ?? { label, score: 0, max: 0, n: 0, mistake: null, question: null };
+    const c = by.get(key) ?? { label, score: 0, max: 0, n: 0, mistake: null, question: null, items: [] };
     c.score += r.score;
     c.max += r.max || 1;
     c.n++;
-    if (!c.mistake && r.max && r.score / r.max < RIGHT) {
+    const mark = r.max ? r.score / r.max : 0;
+    c.items.push({
+      // Exam questions have no id that is shared between attempts, so they update the student, not a question's difficulty.
+      ref: opts.refs?.[i],
+      outcome: mark,
+      type: q.type,
+      options: "options" in q ? q.options.length : 0,
+      answers: q.type === "multi" ? q.answers.length : 1,
+      difficulty: q.difficulty,
+    });
+    if (!c.mistake && r.max && mark < RIGHT) {
       c.mistake = describeMistake(q, answers[String(i)] as AnswerValue, r.feedback);
       c.question = scrub(q.prompt, 160);
     }
@@ -176,7 +356,7 @@ export async function recordAttempt(
   return recordOutcomes(
     userId,
     spaceId,
-    [...by.values()].map((c) => ({
+    [...by.values()].map((c, i) => ({
       label: c.label,
       outcome: c.max ? c.score / c.max : 0,
       kind,
@@ -184,6 +364,8 @@ export async function recordAttempt(
       detail: { questions: c.n, ...(c.question ? { question: c.question } : {}) },
       variant: kind === "practice" ? "personal" : null,
       source,
+      items: c.items,
+      clientId: opts.clientId ? `${opts.clientId}:${i}` : undefined,
     })),
   );
 }
@@ -242,7 +424,10 @@ export async function memoryForTurn(userId: string, spaceId: string, question: s
   const shown: TurnConcept[] = [];
   for (const { c } of scored) {
     const variant = variantFor(userId, c.conceptKey, holdout);
-    const reteach = c.lastOutcome !== null && c.lastOutcome < WRONG && Boolean(c.misconception);
+    // A mistake still stands while the last answer on the idea wasn't fully right (a partly right quiz included) and it
+    // was made in the last week; an older one is history.
+    const fresh = Boolean(c.misconceptionAt) && now.getTime() - new Date(c.misconceptionAt!).getTime() < 7 * 86_400_000;
+    const reteach = c.lastOutcome !== null && c.lastOutcome < RIGHT && Boolean(c.misconception) && fresh;
     touched.push({ key: c.conceptKey, label: c.label, variant, reteach });
     if (variant === "holdout") continue;
     shown.push({
@@ -254,6 +439,7 @@ export async function memoryForTurn(userId: string, spaceId: string, question: s
       helped: c.helped,
       attempts: c.attempts,
       due: isDue(c, now),
+      recentMistake: reteach,
     });
   }
   return { block: learnerBlock(shown, profile), touched };
@@ -391,6 +577,12 @@ export async function forget(userId: string, scope: { spaceId?: string; key?: st
     and (${space}::uuid is null or space_id = ${space}::uuid)`;
   const drop = mastery.filter((m) => !key || conceptKey(m.concept) === key);
   for (const m of drop) await sql`delete from mastery where user_id = ${userId} and space_id = ${m.spaceId} and concept = ${m.concept}`;
+  // Suggested steps quote mistakes, so they go too. The overall rating is dropped with the whole memory, or rebuilt
+  // from what is left when one idea is forgotten.
+  await sql`delete from recommendations where user_id = ${userId} and (${space}::uuid is null or space_id = ${space}::uuid)
+    and (${key}::text is null or ${key}::text = any(concept_keys))`;
+  if (key) await sql`update learner_abilities set model_version = null where user_id = ${userId} and (${space}::uuid is null or space_id = ${space}::uuid)`;
+  else await sql`delete from learner_abilities where user_id = ${userId} and (${space}::uuid is null or space_id = ${space}::uuid)`;
   return gone.length;
 }
 
@@ -417,13 +609,23 @@ export interface PracticeItem {
   question: Question;
   concept: string;
   why: "due" | "mistake" | "weak" | "more";
+  /** The model's predicted chance of a right answer (not shown to students). */
+  chance?: number;
 }
 
 /**
- * Picks up to `limit` questions from the class's ready quizzes, weighted to the student's ideas that are due,
- * got wrong last time, or weak; then other questions to fill. No AI call.
+ * Picks practice questions from the class's ready quizzes, with no AI call. The adaptive model predicts this student's
+ * chance on each question, and questions are chosen near the target chance (0.75 by default; easier for a review,
+ * harder for a stretch), interleaved across ideas. Without a list of ideas, the ideas got wrong last time come first,
+ * then those due, then weak ones, then others to fill. After two wrong answers in a row on an idea, it aims easier.
  */
-export async function practiceItems(userId: string, spaceId: string, visibleDocs: string[] | undefined, limit = 8): Promise<PracticeItem[]> {
+export async function practiceItems(
+  userId: string,
+  spaceId: string,
+  visibleDocs: string[] | undefined,
+  limit = 8,
+  opts: { concepts?: string[]; target?: number } = {},
+): Promise<PracticeItem[]> {
   const { allowed } = await memoryState(userId);
   const sql = db();
   const sets = await sql<{ id: string; documentId: string | null; content: { questions?: Question[] } }[]>`
@@ -431,10 +633,14 @@ export async function practiceItems(userId: string, spaceId: string, visibleDocs
     where space_id = ${spaceId} and kind = 'quiz' and status = 'ready' and content is not null
       and (approved_at is not null or created_by = ${userId})
     order by created_at desc limit 30`;
-  const pool: { ref: string; q: Question; key: string }[] = [];
+  let pool: PoolItem[] = [];
   for (const s of sets) {
     if (visibleDocs && s.documentId && !visibleDocs.includes(s.documentId)) continue;
-    (s.content?.questions ?? []).forEach((q, i) => pool.push({ ref: `${s.id}:${i}`, q, key: conceptKey(cleanLabel(q.concept)) }));
+    (s.content?.questions ?? []).forEach((q, i) => pool.push({ ref: `${s.id}:${i}`, question: q, key: conceptKey(cleanLabel(q.concept)) }));
+  }
+  if (opts.concepts?.length) {
+    const wanted = new Set(opts.concepts);
+    pool = pool.filter((p) => wanted.has(p.key));
   }
   if (!pool.length) return [];
   const mine = allowed ? await concepts(userId, spaceId) : [];
@@ -448,33 +654,35 @@ export async function practiceItems(userId: string, spaceId: string, visibleDocs
     why.set(c.conceptKey, w);
     rank.set(c.conceptKey, (w === "mistake" ? 0 : w === "due" ? 1 : 2) + c.mastery);
   }
+  const streaks = allowed
+    ? await sql<{ conceptKey: string }[]>`select concept_key from learner_concepts where user_id = ${userId} and space_id = ${spaceId} and wrong_streak >= 2`.catch(() => [])
+    : [];
+  const frustrated = new Set(streaks.map((r) => r.conceptKey));
   // Questions answered right in the last day are left out so practice doesn't repeat itself.
   const recent = new Set(
-    (
-      await sql<{ sourceId: string }[]>`select distinct source_id from learner_events
-        where user_id = ${userId} and space_id = ${spaceId} and kind = 'practice' and outcome >= ${RIGHT} and created_at > now() - interval '1 day'`.catch(() => [])
-    ).map((r) => r.sourceId),
+    (!allowed ? [] :
+      await sql<{ itemRef: string }[]>`select distinct item_ref from learner_events
+        where user_id = ${userId} and space_id = ${spaceId} and item_ref is not null and outcome >= ${RIGHT} and created_at > now() - interval '1 day'`.catch(() => [])
+    ).map((r) => r.itemRef),
   );
-  const targets = [...rank.entries()].sort((a, b) => a[1] - b[1]).map(([k]) => k);
-  const picked: PracticeItem[] = [];
-  const used = new Set<string>();
-  const shuffle = <T,>(a: T[]) => a.map((x) => [Math.random(), x] as const).sort((p, q) => p[0] - q[0]).map(([, x]) => x);
-  for (let round = 0; round < 2 && picked.length < limit; round++) {
-    for (const key of targets) {
-      if (picked.length >= limit) break;
-      const q = shuffle(pool.filter((p) => p.key === key && !used.has(p.ref) && !recent.has(p.ref)))[0];
-      if (!q) continue;
-      used.add(q.ref);
-      picked.push({ ref: q.ref, question: q.q, concept: cleanLabel(q.q.concept), why: why.get(key)! });
-    }
-  }
-  const min = Math.min(limit, Math.max(5, picked.length));
-  for (const q of shuffle(pool.filter((p) => !used.has(p.ref)))) {
-    if (picked.length >= min) break;
-    used.add(q.ref);
-    picked.push({ ref: q.ref, question: q.q, concept: cleanLabel(q.q.concept), why: "more" });
-  }
-  return picked;
+  const fresh = pool.filter((p) => !recent.has(p.ref));
+  const usable = fresh.length >= Math.min(limit, 3) ? fresh : pool;
+  const p = allowed ? await predictFor(userId, spaceId, usable) : new Map<string, number>();
+  const target = opts.target ?? 0.75;
+  const cand = (list: PoolItem[]): Candidate[] => list.map((x) => ({ ref: x.ref, concept: x.key, p: p.get(x.ref) ?? 0.6 }));
+  const byRef = new Map(usable.map((x) => [x.ref, x]));
+  const toItem = (c: Candidate, w: PracticeItem["why"]): PracticeItem => {
+    const x = byRef.get(c.ref)!;
+    return { ref: x.ref, question: x.question, concept: cleanLabel(x.question.concept), why: w, chance: Math.round(c.p * 100) / 100 };
+  };
+  if (opts.concepts?.length) return pickByTarget(cand(usable), target, limit, { frustrated }).map((c) => toItem(c, why.get(c.concept) ?? "more"));
+  const targets = [...rank.entries()].sort((a, b) => a[1] - b[1]).map(([k]) => k).slice(0, 4);
+  const first = pickByTarget(cand(usable.filter((x) => targets.includes(x.key))), target, Math.min(limit, targets.length * 2), { frustrated, perConcept: 2 });
+  const order = new Map(targets.map((k, i) => [k, i]));
+  first.sort((a, b) => (order.get(a.concept) ?? 9) - (order.get(b.concept) ?? 9));
+  const taken = new Set(first.map((c) => c.ref));
+  const fill = pickByTarget(cand(usable.filter((x) => !taken.has(x.ref))), target, Math.max(0, Math.min(limit, Math.max(5, first.length)) - first.length), { frustrated });
+  return [...first.map((c) => toItem(c, why.get(c.concept)!)), ...fill.map((c) => toItem(c, "more"))];
 }
 
 /** Looks up practice questions by reference, only from ready quizzes of this class that the student may see. */
@@ -594,6 +802,7 @@ export async function purgeOld(force = false): Promise<void> {
         select 1 from memberships m join institutions i on i.id = m.institution_id where m.user_id = e.user_id and i.kind = 'school'))`;
     await sql`update learner_concepts set misconception = null, misconception_event_id = null, misconception_at = null
       where misconception_at < now() - interval '180 days'`;
+    await sql`delete from recommendations where created_at < now() - interval '180 days'`;
     await sql`update learner_concepts c set misconception_event_id = null where misconception_event_id is not null
       and not exists (select 1 from learner_events e where e.id = c.misconception_event_id)`;
   } catch (err) {

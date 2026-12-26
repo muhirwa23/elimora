@@ -570,10 +570,13 @@ export class LessonEngine {
   }
 
   /* public controls */
-  start() {
+  /** Starts the lesson, from the first beat of part `section` when given (a "next step" can point into a lesson). */
+  start(section = 0) {
     this.interrupted = null;
-    this.set({ status: "playing", answers: {}, labs: {}, waiting: null, beats: buildBeats(this.content) });
-    this.go(0, true);
+    const beats = buildBeats(this.content);
+    this.set({ status: "playing", answers: {}, labs: {}, waiting: null, beats });
+    const i = section > 0 ? beats.findIndex((b) => b.section === section) : 0;
+    this.go(Math.max(0, i), true);
   }
 
   play() {

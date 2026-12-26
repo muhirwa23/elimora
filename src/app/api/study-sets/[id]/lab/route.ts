@@ -15,6 +15,7 @@ const body = z.object({
   passed: z.number().int().min(0).max(20).optional(),
   total: z.number().int().min(0).max(20).optional(),
   work: z.string().max(300).optional(),
+  clientId: z.string().max(64).optional(),
 });
 
 interface Content {
@@ -70,6 +71,9 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/la
           mistake,
           detail: { lab: describeLab(lab).slice(0, 120), ...(lab.task?.prompt ? { question: lab.task.prompt.slice(0, 160) } : {}), ...(input.work ? { work: scrub(input.work, 300) } : {}), step: input.step },
           source: { type: "study_set", id },
+          // A second go at the same lab counts for less (it may be remembered rather than understood).
+          items: [{ ref: `${id}:${input.step}:lab`, outcome: outcome!, type: lab.kind === "code" ? "code" : "lab", weight: weight }],
+          clientId: input.clientId,
         },
       ]),
     );

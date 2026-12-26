@@ -56,15 +56,26 @@ const lecturer = await person({ mode: "institution", institutionName: `Lab Colle
 if (!process.env.SERVER_MODEL) await lecturer.call("PUT", "/api/admin/provider", { name: "Demo", baseUrl: "http://localhost:4020/v1", apiKey: "demo-key", models: [{ id: "demo", label: "Demo" }], defaultModel: "demo", embeddingModel: "demo-embed" });
 const space = await lecturer.call("POST", "/api/spaces", { name: "Maths and money" });
 const code = (await lecturer.call("GET", `/api/spaces/${space.id}`)).space.joinCode;
-const doc = await lecturer.call("POST", `/api/spaces/${space.id}/documents`, { kind: "text", title: "Lab practice: lines and budgets", text: "A straight line is y = mx + c. ".repeat(6) + "A budget lists costs and adds them up. ".repeat(6) + "A function in code returns a value. ".repeat(6) });
-await until(async () => q(`select status from documents where id='${doc.id}'`) === "ready");
-const wb = (await lecturer.call("POST", `/api/documents/${doc.id}/study-sets`, { kind: "whiteboard" })).id;
-await until(async () => q(`select status from study_sets where id='${wb}'`) === "ready", 90000);
-const stored = JSON.parse(q(`select content::text from study_sets where id='${wb}'`));
+const makeLesson = async (title, text) => {
+  const d = await lecturer.call("POST", `/api/spaces/${space.id}/documents`, { kind: "text", title, text });
+  await until(async () => q(`select status from documents where id='${d.id}'`) === "ready");
+  const set = (await lecturer.call("POST", `/api/documents/${d.id}/study-sets`, { kind: "whiteboard" })).id;
+  await until(async () => q(`select status from study_sets where id='${set}'`) === "ready", 90000);
+  return { doc: d, wb: set, stored: JSON.parse(q(`select content::text from study_sets where id='${set}'`)) };
+};
+const one = await makeLesson("Lab practice: lines and budgets", "A straight line is y = mx + c. ".repeat(6) + "A budget lists costs and adds them up. ".repeat(6));
+const two = await makeLesson("Lab practice: code", "A function in code returns a value. ".repeat(6) + "A Monte Carlo simulation uses random tries. ".repeat(4));
+const doc = one.doc, wb = one.wb, stored = one.stored;
 const labs = stored.sections.flatMap((s) => s.steps.filter((st) => st.lab).map((st) => st.lab));
-check("the lesson keeps its four labs", labs.map((l) => l.kind + (l.language ? `:${l.language}` : "")).join(",") === "graph,sheet,code:javascript,code:python", labs.map((l) => l.kind).join(","));
+const codeLabs = two.stored.sections.flatMap((s) => s.steps.filter((st) => st.lab).map((st) => st.lab));
+check("a lesson keeps at most two labs (the AI's third is dropped)", labs.map((l) => l.kind).join(",") === "graph,sheet" && stored.sections[2].steps.length === 1 && !stored.sections[2].steps[0].lab, labs.map((l) => l.kind).join(","));
+check("the code lesson keeps its two labs", codeLabs.map((l) => `${l.kind}:${l.language}`).join(",") === "code:javascript,code:python");
 check("the graph task's answer is computed by Algojua (7), not the AI's 99", labs[0]?.task?.answer === 7, String(labs[0]?.task?.answer));
 check("the sheet task's answer comes from its solution formula, and its cell starts empty", labs[1]?.task?.answer === 97000 && labs[1]?.cells?.B6 === undefined);
+check("the sheet's solution covers the costs (B2:B5), not the heading", labs[1]?.task?.solution === "=SUM(B2:B5)", labs[1]?.task?.solution);
+const teach = stored.sections[1].steps[0];
+check("the lesson teaches the same range as the lab's data", teach.say.includes("=SUM(B2:B5)") && teach.board[0].text === "Total: =SUM(B2:B5)", teach.say);
+check("the Python starter's missing indent is put back", codeLabs[1]?.starter === "def square(n):\n    # return n times n\n    return 0\n", JSON.stringify(codeLabs[1]?.starter));
 
 const student = await person({ mode: "personal", email: `lab-s-${stamp}@example.com` }, "198.51.100.41");
 await student.call("POST", "/api/spaces/join", { code });
@@ -109,7 +120,13 @@ await page.screenshot({ path: path.join(OUT, "02-sheet-lab.png") });
 await sh.getByRole("button", { name: "Check" }).click();
 check("the right sheet answer is marked right", await until(async () => (await sh.locator('[data-lab-outcome="right"]').count()) > 0, 5000));
 
-// 3. Code lab
+// The lesson moves on to its last part, whose extra lab was dropped: no third lab shows.
+await sleep(1500);
+check("no third lab shows in the first lesson", (await page.locator('[data-testid="lab-card"]').count()) === 2);
+
+// 3. Code lab, in the second lesson
+await page.goto(`${BASE}/app/docs/${two.doc.id}?set=${two.wb}`);
+await page.getByRole("button", { name: /start lesson/i }).first().click();
 const codeUp = await until(async () => (await liveLab("code").getByRole("button", { name: "Run" }).count()) > 0, 90000);
 check("the lesson carries on to the code lab", codeUp);
 const cl = liveLab("code");
@@ -138,6 +155,12 @@ check("finishing the code lab shows the tests passed", await until(async () => (
 const pyLab = page.locator('[data-testid="lab-card"][data-lab-kind="code"]').nth(1);
 const pyUp = await until(async () => (await pyLab.getByRole("button", { name: "Run" }).count()) > 0, 90000);
 check("the lesson carries on to the Python lab", pyUp && /Python/.test(await pyLab.innerText()));
+check("the Python code box shows the fixed starter", /def square\(n\):\n    # return n times n\n    return 0/.test(await pyLab.getByLabel("Your code").inputValue()));
+await pyLab.getByRole("button", { name: "Run" }).click();
+await until(async () => (await pyLab.locator("[data-pass]").count()) === 2, 120000, 500);
+const asGiven = await pyLab.getByTestId("code-result").innerText().catch(() => "");
+check("the starter runs as given, with no error of its own (its tests just fail)", !/IndentationError|SyntaxError/.test(asGiven) && (await pyLab.locator('[data-pass="false"]').count()) === 2, asGiven.replace(/\n/g, " / ").slice(0, 160));
+await page.screenshot({ path: path.join(OUT, "06-python-starter.png") });
 await pyLab.getByLabel("Your code").fill(`def square(n):\n    print("squaring", n)\n    return n * n\nimport js\ntry:\n    r = await js.fetch("${BASE}/api/me")\n    print("net:", r.status)\nexcept Exception as e:\n    print("net: blocked")`);
 const tPy = Date.now();
 await pyLab.getByRole("button", { name: "Run" }).click();
@@ -157,10 +180,19 @@ check("Python starts again after being stopped", await until(async () => (await 
 await page.screenshot({ path: path.join(OUT, "05-python-lab.png") });
 await pyLab.getByRole("button", { name: /Done, carry on/ }).click();
 
+// A raised hand about the material gets an answer, not the board's code copied back.
+await page.getByRole("button", { name: /raise your hand/i }).click();
+const askBox = page.getByLabel("Ask the tutor a question");
+await askBox.fill("What is a Monte Carlo simulation?");
+await askBox.press("Enter");
+const mcAnswered = await until(async () => (await page.getByText("Many random tries → an estimate").count()) > 0, 40000);
+check("a raised-hand question is answered, not met with the code on the board", mcAnswered && (await page.getByText("Here is the code.").count()) === 0);
+await page.screenshot({ path: path.join(OUT, "07-raised-hand.png") });
+
 // Memory
 await sleep(1500);
 const events = q(`select string_agg(e.label || ':' || e.outcome || ':' || coalesce(e.detail->>'mistake',''), ' | ' order by e.id) from learner_events e join users u on u.id = e.user_id where u.email='${student.em}' and e.kind='lab'`);
-check("the tutor's memory has all four labs", events.split(" | ").length === 4, events);
+check("the tutor's memory has all four labs from the two lessons", events.split(" | ").length === 4, events);
 check("the graph mistake is remembered in plain words", /Straight-line graphs:0:Got 8 instead of 7 in the graph lab/.test(events), events);
 check("the sheet and code results are remembered as right", /A monthly budget:1:/.test(events) && /A first function in code:1:/.test(events) && /The same idea in Python:1:/.test(events));
 check("what the student did is kept with it", q(`select detail->>'work' from learner_events e join users u on u.id = e.user_id where u.email='${student.em}' and e.kind='lab' and e.label='A monthly budget'`) === "B6: =SUM(B2:B5)");

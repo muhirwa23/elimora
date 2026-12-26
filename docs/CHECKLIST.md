@@ -113,3 +113,20 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [x] Labs inside lessons (Dec 26): graph (formulas in x, sliders, read-off), spreadsheet (cells, formulas, SUM/AVERAGE/MIN/MAX/COUNT/MEDIAN/ROUND) and JavaScript code box (tests) open on the whiteboard; the lesson waits, then says the answer. Own formula engine, no eval; graph and sheet answers computed by Algojua (atX / solution formula), never taken from the AI; code runs in a sandboxed iframe + worker with no network and a 4 s stop. Answers checked on the server (/api/study-sets/:id/lab) and remembered (kind 'lab', migration 0010). No third-party tools (GeoGebra, PhET, CircuitJS1 not used). Tests: unit 11 + engine 3, API 3, browser 24/24 (computer and phone)
 - [x] Python in the code lab (Dec 26): Pyodide 314.0.8 (MPL-2.0, unmodified) copied to public/pyodide by postinstall and served from our own site with CORS; runs in a sandboxed frame's module worker (data: URL), CSP allows only /pyodide/ files; starts in about 3 s here, kept for the page, stopped after 6 s of running and restarted. Browser test 30/30 (3100 and the production build on 3300)
 - [ ] Labs with the real Gemini model on the live site: does it add a lab when the topic needs one, and are its formulas valid (deploy thread)
+- [x] Adaptive next step (Dec 26, docs/ADAPTIVE.md). Built:
+  - an Elo-style student model (overall rating, per-idea offset, learned question difficulty, guessing, forgetting) fed by every answer, with no double counting;
+  - a next-step picker (recent mistake, lecturer focus, capped review, next part with warm-up, stretch, mix) with a plain reason, evidence and two alternatives;
+  - lessons open at the suggested part, and a step's practice asks only about its ideas, near a target chance;
+  - lecturer controls (mode, difficulty, focus, course order, skip topics) and where each student is heading;
+  - recommendation logging and "Is it working?" measures.
+
+  Reviewed by a learning-science reviewer (plan), a code and test reviewer (14 findings fixed) and a design reviewer (12 wording and phone fixes). Tests: unit 27 (including simulated students: predictions close about 74% of the gap to perfect), API 14, browser 24/24 on desktop and phone.
+- [ ] Adaptive steps with real students on the live site: check the acceptance and calibration figures after a week of use
+- [x] Lab fixes from the live test (Dec 26):
+  - at most 2 labs per lesson, enforced in code;
+  - sheet formula ranges in the lab and in the lesson text of that part are moved onto the data (=SUM(B1:B4) becomes B2:B5 when B1 is the heading); a range wholly on numbers is left as written;
+  - Python starter code is re-indented, or replaced by a skeleton built from the tests;
+  - a raised-hand answer that only copies the board is asked again once, and answers never add labs.
+
+  Labs browser test 38/38.
+

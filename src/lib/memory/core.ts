@@ -193,6 +193,8 @@ export interface TurnConcept {
   helped: string | null;
   attempts: number;
   due: boolean;
+  /** The mistake is recent and still stands (the tutor addresses it). Defaults to judging by the last outcome. */
+  recentMistake?: boolean;
 }
 
 const STYLE_TEXT: Record<Style, string> = {
@@ -216,8 +218,9 @@ export function learnerBlock(concepts: TurnConcept[], profile: { style: Style | 
   for (const c of concepts.slice(0, 3)) {
     const level = c.attempts === 0 ? "not practised yet" : c.mastery >= 0.8 ? "knows it well" : c.mastery >= 0.5 ? "partly knows it" : "finds it hard";
     let line = `- "${c.label}": ${level}`;
-    if (c.misconception && c.lastOutcome !== null && c.lastOutcome < WRONG) line += `. Last mistake: ${c.misconception} Address this exact mistake, then check it with one short question.`;
-    else if (c.misconception) line += `. An earlier mistake, now fixed: ${c.misconception}`;
+    if (c.misconception && c.lastOutcome !== null && c.lastOutcome < RIGHT && c.recentMistake !== false) line += `. Last mistake: ${c.misconception} Address this exact mistake, then check it with one short question.`;
+    else if (c.misconception && c.lastOutcome !== null && c.lastOutcome >= RIGHT) line += `. An earlier mistake, now fixed: ${c.misconception}`;
+    else if (c.misconception) line += `. An earlier mistake (some time ago): ${c.misconception}`;
     if (c.helped) line += ` What helped before: ${c.helped}.`;
     if (c.due && !(c.lastOutcome !== null && c.lastOutcome < WRONG)) line += " It is due for review: add one quick recall question at the end.";
     lines.push(line);

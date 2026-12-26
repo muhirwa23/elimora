@@ -41,8 +41,12 @@ const lesson = {
   ],
 };
 
-// A lesson with one of each lab, made when the material's title says "Lab practice" (the browser test for labs).
-// The graph task's "answer" is wrong on purpose: Algojua must compute the right one (7) itself.
+// Lessons with labs, made when the material's title says "Lab practice" (the browser test for labs). Both carry
+// the mistakes a real model made in the Dec 26 live test, which Algojua must fix itself:
+// - the graph task's "answer" is wrong on purpose: Algojua computes the right one (7);
+// - the budget part teaches =SUM(B1:B4) and the lab's solution says the same, but the costs sit in B2:B5;
+// - a third lab (more than two in one lesson) must be dropped;
+// - the Python starter has a line missing its indent.
 const labLesson = {
   title: "Straight lines and budgets",
   sections: [
@@ -62,23 +66,38 @@ const labLesson = {
     {
       title: "A monthly budget",
       steps: [
+        { say: "To add up a column of costs, type =SUM(B1:B4) in the total cell.", board: [{ id: "f1", type: "text", text: "Total: =SUM(B1:B4)" }], mark: null, pages: [2] },
         {
           say: "Here is a student's monthly budget. Work out the total in the spreadsheet.",
           board: [],
           mark: null,
           pages: [2],
-          lab: { kind: "sheet", title: "Monthly budget", cols: 2, rows: 6, cells: { A1: "Item", B1: "Cost (RWF)", A2: "Rent", B2: "50000", A3: "Food", B3: "30000", A4: "Transport", B4: "12000", A5: "Data", B5: "5000", A6: "Total" }, task: { prompt: "Write a formula in B6 for the total cost.", cell: "B6", solution: "=SUM(B2:B5)", unit: "RWF", explain: "SUM adds the four costs: 97,000 RWF." } },
+          lab: { kind: "sheet", title: "Monthly budget", cols: 2, rows: 6, cells: { A1: "Item", B1: "Cost (RWF)", A2: "Rent", B2: "50000", A3: "Food", B3: "30000", A4: "Transport", B4: "12000", A5: "Data", B5: "5000", A6: "Total" }, task: { prompt: "Write a formula in B6 for the total cost.", cell: "B6", solution: "=SUM(B1:B4)", unit: "RWF", explain: "SUM adds the four costs: 97,000 RWF." } },
         },
       ],
     },
     {
+      title: "One more graph",
+      steps: [
+        { say: "A curve, for comparison.", board: [{ id: "c1", type: "text", text: "y = x squared" }], mark: null, pages: [1] },
+        { say: "Try this graph too.", board: [], mark: null, pages: [1], lab: { kind: "graph", title: "A curve", functions: [{ expr: "x^2" }], task: { prompt: "What is y at x = 2?", atX: 2 } } },
+      ],
+    },
+  ],
+};
+
+const codeLesson = {
+  title: "First functions",
+  sections: [
+    {
       title: "A first function in code",
       steps: [
+        { say: "A function takes inputs and returns a value.", board: [{ id: "k1", type: "text", text: "function add(a, b) {\n  return a + b;\n}" }], mark: null, pages: [1] },
         {
-          say: "Last, write a small function that works out the total for you.",
+          say: "Now write a small function that works out a total for you.",
           board: [],
           mark: null,
-          pages: [3],
+          pages: [1],
           lab: { kind: "code", title: "Add two numbers", language: "javascript", starter: "function add(a, b) {\n  // return the sum of a and b\n}", tests: [{ call: "add(2, 3)", expect: "5" }, { call: "add(-1, 1)", expect: "0" }], task: { prompt: "Make add return the sum of a and b.", explain: "return a + b; sends the sum back." } },
         },
       ],
@@ -90,8 +109,8 @@ const labLesson = {
           say: "Now the same kind of function in Python.",
           board: [],
           mark: null,
-          pages: [3],
-          lab: { kind: "code", title: "Square a number", language: "python", starter: "def square(n):\n    pass", tests: [{ call: "square(4)", expect: "16" }, { call: "square(-3)", expect: "9" }], task: { prompt: "Make square return n times n.", explain: "return n * n sends the square back." } },
+          pages: [1],
+          lab: { kind: "code", title: "Square a number", language: "python", starter: "def square(n):\n# return n times n\nreturn 0", tests: [{ call: "square(4)", expect: "16" }, { call: "square(-3)", expect: "9" }], task: { prompt: "Make square return n times n.", explain: "return n * n sends the square back." } },
         },
       ],
     },
@@ -147,11 +166,19 @@ function kindFor(text) {
 
 function answer(kind, prompt) {
   if (/single word: ready/.test(prompt)) return "ready";
-  if (kind === "whiteboard") return JSON.stringify(/Material title: Lab practice/.test(prompt) ? labLesson : lesson);
+  if (kind === "whiteboard") return JSON.stringify(/Material title: Lab practice: code/.test(prompt) ? codeLesson : /Material title: Lab practice/.test(prompt) ? labLesson : lesson);
   if (kind === "quiz") return JSON.stringify(quiz);
   if (kind === "grade") return JSON.stringify({ score: 2, pointsMet: [0, 1], feedback: "Good: you linked energy use to respiration in the mitochondria." });
   if (kind === "ask") {
     const q = /Student question: (.*)/.exec(prompt)?.[1] ?? "";
+    // The Dec 26 live test: asked about Monte Carlo during a code lesson, the model copied the board's code back.
+    if (/monte carlo/i.test(q)) {
+      if (!/repeated what was on the board/.test(prompt)) {
+        const board = /What was just on the board \(context only\): ([\s\S]*?)\nStudent question/.exec(prompt)?.[1] ?? "";
+        return JSON.stringify({ steps: [{ say: "Here is the code.", board: [{ id: "q9", type: "text", text: board }], mark: null, pages: [1] }] });
+      }
+      return JSON.stringify({ steps: [{ say: "A Monte Carlo simulation uses lots of random tries to estimate a number, like guessing an area by throwing darts.", board: [{ id: "q8", type: "note", text: "Many random tries → an estimate" }], mark: null, pages: [1] }] });
+    }
     if (/simpl/i.test(q)) return JSON.stringify({ steps: [{ say: "Think of glucose as fuel and the mitochondrion as an engine. Oxygen lets the engine burn the fuel fully and make lots of ATP.", board: [{ id: "q2", type: "diagram", nodes: [{ id: "f", label: "Glucose (fuel)" }, { id: "e", label: "Mitochondrion (engine)" }, { id: "p", label: "ATP (energy)" }], edges: [{ from: "f", to: "e", label: "+ oxygen" }, { from: "e", to: "p" }] }], mark: null, pages: [1, 2] }] });
     if (/molecule|water|shape/i.test(q)) return JSON.stringify({ steps: [{ say: "Respiration also makes water. Here is a water molecule: two hydrogens joined to one oxygen, bent at about 104 degrees.", board: [{ id: "q3", type: "model3d", model: "molecule:water", text: "A water molecule" }], mark: null, pages: [1] }] });
     return JSON.stringify({ steps: [{ say: "Good question. Without oxygen, muscles make lactic acid instead, and get only 2 ATP from each glucose.", board: [{ id: "q1", type: "note", content: "No oxygen → lactic acid + 2 ATP" }], mark: null, pages: [2] }] });

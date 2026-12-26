@@ -25,6 +25,7 @@ import {
 import { api, useApi, useMe } from "@/lib/client/api";
 import { AddMaterial, type MaterialPurpose } from "@/components/AddMaterial";
 import { ExamBuilder, type ExamBuilderDoc } from "@/components/exams/ExamBuilder";
+import { NextStepCard } from "@/components/adaptive/NextStepCard";
 import { Badge, Button, Card, cn, EmptyState, ErrorNote, Input, Label, Spinner } from "@/components/ui";
 
 type DocStatus = "queued" | "processing" | "ready" | "failed";
@@ -461,6 +462,8 @@ export default function SpacePage() {
           </div>
         )}
       </header>
+
+      {(!manage || !isClass) && readyMaterial && <NextStepCard spaceId={space.id} className="mt-6" />}
 
       {manage && isClass && (
         <div className="mt-6">
