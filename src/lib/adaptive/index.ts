@@ -88,6 +88,8 @@ type StateRow = {
   intervalDays: number; nextReviewAt: Date | null; misconception: string | null; misconceptionAt: Date | null; repeatWrong: number; wrongStreak: number;
   correct: number; wrong: number; graded: number; hardOrMedium: number; last3: number[] | null; firstAt: Date | null;
   labAttempts: number; labPassed: number; lastLabOutcome: number | null;
+  fsrsStability: number | null; fsrsDifficulty: number | null; fsrsReps: number; fsrsLapses: number; fsrsState: number;
+  fsrsDueAt: Date | null; fsrsLastReviewAt: Date | null;
 };
 
 /** What the model knows about each idea, with the evidence "mastered" needs, for several students in one go. */
@@ -113,7 +115,8 @@ export async function loadStatesFor(userIds: string[], spaceId: string): Promise
     select c.user_id, c.concept_key, c.label, c.delta, c.attempts, c.asked, c.last_outcome, c.last_seen_at, c.interval_days, c.next_review_at,
       c.misconception, c.misconception_at, c.repeat_wrong, c.wrong_streak, c.correct, c.wrong,
       coalesce(ev.graded, 0) as graded, coalesce(ev.hard_or_medium, 0) as hard_or_medium, ev.last3, ev.first_at,
-      coalesce(ev.lab_attempts, 0) as lab_attempts, coalesce(ev.lab_passed, 0) as lab_passed, ev.last_lab_outcome
+      coalesce(ev.lab_attempts, 0) as lab_attempts, coalesce(ev.lab_passed, 0) as lab_passed, ev.last_lab_outcome,
+      c.fsrs_stability, c.fsrs_difficulty, c.fsrs_reps, c.fsrs_lapses, c.fsrs_state, c.fsrs_due_at, c.fsrs_last_review_at
     from learner_concepts c left join ev on ev.user_id = c.user_id and ev.concept_key = c.concept_key
     where c.space_id = ${spaceId} and c.user_id = any(${userIds})`;
   for (const r of rows) {
@@ -141,6 +144,17 @@ export async function loadStatesFor(userIds: string[], spaceId: string): Promise
       labAttempts: r.labAttempts ?? 0,
       labPassed: r.labPassed ?? 0,
       lastLabOutcome: r.lastLabOutcome ?? null,
+      fsrs: r.fsrsStability && r.fsrsLastReviewAt
+        ? {
+            stability: r.fsrsStability,
+            difficulty: r.fsrsDifficulty ?? 5,
+            reps: r.fsrsReps ?? 0,
+            lapses: r.fsrsLapses ?? 0,
+            state: r.fsrsState ?? 0,
+            dueAt: r.fsrsDueAt ? new Date(r.fsrsDueAt) : new Date(),
+            lastReviewAt: new Date(r.fsrsLastReviewAt),
+          }
+        : null,
     });
   }
   return out;

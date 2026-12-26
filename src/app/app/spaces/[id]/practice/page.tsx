@@ -2,10 +2,11 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, RotateCcw, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, RotateCcw, SearchCheck, Sparkles } from "lucide-react";
 import { api, useApi } from "@/lib/client/api";
 import { Button, Card, EmptyState, ErrorNote, Spinner } from "@/components/ui";
 import { countAnswered, QuestionCard, ScoreRing, type AnswerValue, type QuestionResultLite, type ShownQuestion } from "@/components/study/QuestionCard";
+import { FixMistakeCard } from "@/components/adaptive/FixMistakeCard";
 
 interface Item {
   ref: string;
@@ -44,6 +45,12 @@ export default function PracticePage() {
   const { id } = useParams<{ id: string }>();
   const search = useSearchParams();
   // A "next step" can ask for particular ideas, how hard, how many, and where to go afterwards (after a warm-up).
+  const modeParam = search.get("mode") ?? "";
+  const conceptParam = search.get("concept") ?? "";
+  const urlMode: "questions" | "fix-mistake" = modeParam === "fix-mistake" ? "fix-mistake" : "questions";
+  const [modeOverride, setModeOverride] = useState<{ param: string; value: "questions" | "fix-mistake" } | null>(null);
+  const mode = modeOverride && modeOverride.param === modeParam ? modeOverride.value : urlMode;
+  const setMode = (value: "questions" | "fix-mistake") => setModeOverride({ param: modeParam, value });
   const concepts = search.get("concepts") ?? "";
   const target = search.get("target") ?? "";
   const levelParam = search.get("level") ?? "";
@@ -61,7 +68,9 @@ export default function PracticePage() {
   const thenLabel = (search.get("thenLabel") ?? "").slice(0, 80);
   const [round, setRound] = useState(0);
   const query = new URLSearchParams({ r: String(round), ...(concepts ? { concepts } : {}), ...(target ? { target } : {}), ...(n ? { n } : {}) });
-  const { data, error, isLoading } = useApi<{ items: Item[] }>(`/api/spaces/${id}/practice?${query}`);
+  const { data, error, isLoading } = useApi<{ items: Item[] }>(
+    mode === "fix-mistake" ? null : `/api/spaces/${id}/practice?${query}`,
+  );
   // One id per round, so a resend after a dropped connection isn't counted twice.
   const sent = useRef<{ round: number; id: string } | null>(null);
   const [answers, setAnswers] = useState<Record<string, AnswerValue>>({});
@@ -74,6 +83,40 @@ export default function PracticePage() {
       <ArrowLeft className="size-4" /> Back to the class
     </Link>
   );
+  const modeTabs = (
+    <div role="tablist" aria-label="Practice mode" className="inline-flex w-fit items-center rounded-xl border border-line bg-sage/30 p-1">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={mode === "questions"}
+        onClick={() => setMode("questions")}
+        className={`rounded-lg px-3 py-1.5 text-[13px] font-semibold transition-colors ${mode === "questions" ? "bg-ink text-paper" : "text-ink-2 hover:text-ink"}`}
+      >
+        Practice questions
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={mode === "fix-mistake"}
+        onClick={() => setMode("fix-mistake")}
+        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold transition-colors ${mode === "fix-mistake" ? "bg-ink text-paper" : "text-ink-2 hover:text-ink"}`}
+      >
+        <SearchCheck className="size-3.5" aria-hidden /> Fix the tutor&apos;s mistake
+      </button>
+    </div>
+  );
+  if (mode === "fix-mistake") {
+    return (
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+        {back}
+        <header className="flex flex-col gap-3">
+          <h1 className="text-[26px] font-extrabold sm:text-[30px]">Fix the tutor&apos;s mistake</h1>
+          {modeTabs}
+        </header>
+        <FixMistakeCard spaceId={id} concept={conceptParam || undefined} autoStart onSwitchToPractice={() => setMode("questions")} />
+      </div>
+    );
+  }
   if (error) return <ErrorNote>{error.message}</ErrorNote>;
   if (isLoading || !data) {
     return (
@@ -85,10 +128,11 @@ export default function PracticePage() {
   const items = data.items;
   if (!items.length) {
     return (
-      <div className="flex flex-col gap-4">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
         {back}
+        {modeTabs}
         <EmptyState icon={<Sparkles className="size-5" />} title="No practice questions yet">
-          Practice is built from this class&apos;s quizzes. Open a document and make a quiz first, then come back here.
+          Practice is built from this class&apos;s quizzes. Open a document and make a quiz first, or switch to Fix the tutor&apos;s mistake above.
         </EmptyState>
       </div>
     );
@@ -123,7 +167,8 @@ export default function PracticePage() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       {back}
-      <header>
+      <header className="flex flex-col gap-3">
+        {modeTabs}
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-[26px] font-extrabold sm:text-[30px]">{focused ? `Practice: ${listOf(ideas.slice(0, 3))}` : "Practise what's due"}</h1>
           {pace && (

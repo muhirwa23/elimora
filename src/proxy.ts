@@ -8,7 +8,7 @@ export function proxy(req: NextRequest) {
   if (path === login || path === "/institution/signup") return NextResponse.next();
   if (!getSessionCookie(req, { cookiePrefix: "elimora" })) {
     const url = new URL(login, req.url);
-    url.searchParams.set("next", path);
+    url.searchParams.set("next", `${path}${req.nextUrl.search}`);
     return NextResponse.redirect(url);
   }
   return NextResponse.next();

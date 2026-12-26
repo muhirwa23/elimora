@@ -3,7 +3,7 @@
 // behind it on request, and two other options. Opening a step tells the server which one was taken.
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, ChevronDown, Compass, FlaskConical } from "lucide-react";
+import { ArrowRight, ChevronDown, Clock, Compass, FlaskConical, SearchCheck } from "lucide-react";
 import { useApi } from "@/lib/client/api";
 import { cn } from "@/components/ui";
 
@@ -13,6 +13,7 @@ type Action =
   | { type: "lesson"; docId: string; setId: string; section: number }
   | { type: "lab"; docId: string; setId: string; section: number; step: string; labKind: LabKind; labTitle?: string }
   | { type: "practice"; concepts: string[]; target: number; n: number }
+  | { type: "fix_mistake"; concept: string; conceptLabel: string }
   | { type: "chat"; docId: string; prompt: string }
   | { type: "doc"; docId: string }
   | { type: "home" };
@@ -32,6 +33,7 @@ export interface StepView {
   concepts: string[];
   action: Action;
   difficulty?: DifficultyView;
+  retention?: { retrievability: number | null; status: "new" | "due" | "fading" | "fresh"; label: string; dueAt?: string | null };
   then?: Action;
   thenLabel?: string;
 }
@@ -59,6 +61,8 @@ function actionLabel(a: Action): string {
       return `Open ${labLabel(a.labKind)}`;
     case "practice":
       return `Start ${a.n} ${a.n === 1 ? "question" : "questions"}`;
+    case "fix_mistake":
+      return "Spot the tutor's mistake";
     case "chat":
       return "Ask the tutor";
     case "doc":
@@ -82,6 +86,10 @@ export function hrefFor(spaceId: string, a: Action, then?: { href: string; label
         q.set("then", then.href);
         q.set("thenLabel", then.label);
       }
+      return `/app/spaces/${spaceId}/practice?${q}`;
+    }
+    case "fix_mistake": {
+      const q = new URLSearchParams({ mode: "fix-mistake", concept: a.concept });
       return `/app/spaces/${spaceId}/practice?${q}`;
     }
     case "chat":
@@ -125,8 +133,20 @@ export function NextStepCard({ spaceId, className }: { spaceId: string; classNam
     >
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
         <div id="next-step-label" className="flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.1em] text-moss">
-          {chosen.action.type === "lab" ? <FlaskConical className="size-4" aria-hidden /> : <Compass className="size-4" aria-hidden />} Your next step
+          {chosen.action.type === "lab" ? <FlaskConical className="size-4" aria-hidden /> : chosen.action.type === "fix_mistake" ? <SearchCheck className="size-4" aria-hidden /> : <Compass className="size-4" aria-hidden />} Your next step
         </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {chosen.retention && (chosen.retention.status === "due" || chosen.retention.status === "fading") && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-50/90 px-2.5 py-0.5 text-[11.5px] font-semibold text-amber-900"
+              data-testid="next-step-retention"
+              data-status={chosen.retention.status}
+            >
+              <Clock className="size-3" aria-hidden />
+              {chosen.retention.label}
+              {chosen.retention.retrievability !== null ? ` · ${Math.round(chosen.retention.retrievability * 100)}% recall` : ""}
+            </span>
+          )}
         {chosen.difficulty && (
           <span
             className="inline-flex items-center rounded-full border border-moss/20 bg-paper/80 px-2.5 py-0.5 text-[11.5px] font-semibold text-ink-2"
@@ -137,6 +157,7 @@ export function NextStepCard({ spaceId, className }: { spaceId: string; classNam
             {chosen.difficulty.label}
           </span>
         )}
+        </div>
       </div>
       <h2 id="next-step-title" className="text-[18px] font-bold leading-snug text-ink">
         {chosen.title}

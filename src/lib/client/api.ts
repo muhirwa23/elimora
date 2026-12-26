@@ -22,7 +22,7 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
       const login = p.startsWith("/institution") ? "/institution/login" : p.startsWith("/platform") ? "/platform/login" : p.startsWith("/app") ? "/login" : null;
       // A full page load on purpose: the session has ended, so every cached screen and SWR cache should be dropped.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      if (login && !p.startsWith(login)) location.href = `${login}?next=${encodeURIComponent(p)}`;
+      if (login && !p.startsWith(login)) location.href = `${login}?next=${encodeURIComponent(`${p}${location.search}`)}`;
     }
     const d = data as { error?: string; message?: string; code?: string };
     throw new ApiError(res.status, d.error || d.message || `Request failed (${res.status})`, d.code);

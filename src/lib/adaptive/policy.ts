@@ -2,6 +2,7 @@
 // knows about each idea, today's history and the lecturer's settings. Every candidate gets a score and a plain
 // reason; the best one is the recommendation and two others are offered as alternatives.
 import { abilityNow, calibrateDifficulty, isMastered, sigmoid, type DifficultyChoice, type DifficultyInput } from "./model";
+import { isDueForRefresh, type FsrsRefreshStatus, type FsrsState } from "./fsrs";
 
 export const POLICY_VERSION = "policy-2";
 
@@ -53,6 +54,8 @@ export interface ConceptState {
   labAttempts?: number;
   labPassed?: number;
   lastLabOutcome?: number | null;
+  /** FSRS forgetting-curve state (optional for backward compatibility with older rows/tests). */
+  fsrs?: Partial<FsrsState> | null;
 }
 
 export interface AdaptiveSettings {
@@ -96,12 +99,13 @@ export interface Today {
   recentTaken?: TakenStep[];
 }
 
-export type StepKind = "start" | "reteach" | "retry" | "lab" | "focus" | "review" | "lesson" | "warmup" | "stretch" | "explore";
+export type StepKind = "start" | "reteach" | "retry" | "fix_mistake" | "lab" | "focus" | "review" | "lesson" | "warmup" | "stretch" | "explore";
 
 export type StepAction =
   | { type: "lesson"; docId: string; setId: string; section: number }
   | { type: "lab"; docId: string; setId: string; section: number; step: string; labKind: LabKind; labTitle?: string }
   | { type: "practice"; concepts: string[]; target: number; n: number }
+  | { type: "fix_mistake"; concept: string; conceptLabel: string }
   | { type: "chat"; docId: string; prompt: string }
   | { type: "doc"; docId: string }
   | { type: "home" };
@@ -121,6 +125,8 @@ export interface Step {
   action: StepAction;
   /** Dynamic pacing chosen for practice steps, surfaced to the student in plain words. */
   difficulty?: DifficultyChoice;
+  /** FSRS memory retention badge when a concept is fading or due for refresh. */
+  retention?: { retrievability: number | null; status: FsrsRefreshStatus["status"]; label: string; dueAt?: string | null };
   /** After a warm-up, the lesson part it leads into, and its name. */
   then?: StepAction;
   thenLabel?: string;
@@ -141,16 +147,28 @@ const RIGHT = 0.7;
 
 const KIND_PRIORITY: Record<StepKind, number> = {
   reteach: 0,
-  lab: 1,
-  focus: 2,
-  retry: 3,
-  review: 4,
-  warmup: 5,
-  start: 6,
-  lesson: 7,
-  stretch: 8,
-  explore: 9,
+  fix_mistake: 1,
+  lab: 2,
+  focus: 3,
+  retry: 4,
+  review: 5,
+  warmup: 6,
+  start: 7,
+  lesson: 8,
+  stretch: 9,
+  explore: 10,
 };
+
+/**
+ * Pedagogical gating rule for "Fix the Tutor's Mistake" (2025 erroneous worked-example meta-analysis):
+ * NEVER show erroneous worked examples cold to a beginner (attempts === 0) or without a recorded misconception.
+ */
+export function canRecommendFixMistake(st: ConceptState, now: Date = new Date()): boolean {
+  if (st.attempts < 1) return false;
+  if (!st.misconception || !st.misconception.trim()) return false;
+  if (st.misconceptionAt && now.getTime() - st.misconceptionAt.getTime() > 21 * DAY) return false;
+  return true;
+}
 
 /** The first sentence of a stored mistake (quotes may hold full stops, as in "0.5"). */
 function firstSentence(m: string): string {
@@ -340,6 +358,50 @@ export function decide(input: { catalog: CatalogConcept[]; states: ConceptState[
     }
   }
 
+  // 1b. Fix the Tutor's Mistake: erroneous worked example seeded from the student's real recorded misconception.
+  // Strictly gated by prior exposure (attempts >= 1) and a non-empty misconception so beginners never get it cold.
+  for (const st of states) {
+    if (!canRecommendFixMistake(st, now)) continue;
+    const p = pNow(st);
+    const fsrsStatus = isDueForRefresh(st.fsrs, now);
+    const reteachCount = input.today.reteaches[st.key] ?? 0;
+    const activeMistake = hasMistake(st);
+    if (!activeMistake && !fsrsStatus.due) continue;
+    const moderateMastery = p >= 0.45;
+    let score = 85;
+    if (activeMistake && (fsrsStatus.due || (st.repeatWrong >= 1 && reteachCount >= 1))) {
+      score = 106;
+    } else if (!activeMistake && fsrsStatus.due) {
+      score = 96;
+    } else if (activeMistake && moderateMastery && reteachCount >= 1) {
+      score = 102;
+    }
+    if (s.mode === "follow" && !activeMistake) {
+      score = Math.min(score, 72);
+    }
+    const retention = fsrsStatus.retrievability !== null
+      ? { retrievability: fsrsStatus.retrievability, status: fsrsStatus.status, label: fsrsStatus.label, dueAt: st.fsrs?.dueAt ? new Date(st.fsrs.dueAt).toISOString() : null }
+      : undefined;
+    const recallPct = fsrsStatus.retrievability !== null ? Math.round(fsrsStatus.retrievability * 100) : null;
+    add({
+      kind: "fix_mistake",
+      title: `Spot the tutor's mistake on ${st.label}`,
+      why: fsrsStatus.due
+        ? `${mistakeSentence(st.misconception!)} Recall is fading — catching this exact mistake in a worked solution locks it in.`
+        : `${mistakeSentence(st.misconception!)} Spot the same slip in a worked example and explain why it's wrong.`,
+      forTeacher: `Spotting a worked-example mistake on ${st.label}: ${mistakeClause(st.misconception!)}`,
+      evidence: [
+        record(st),
+        ...(recallPct !== null && fsrsStatus.due ? [`Estimated recall: ${recallPct}% (${fsrsStatus.label.toLowerCase()})`] : []),
+        "Explaining why a step is wrong builds stronger recall than re-reading",
+      ],
+      concepts: [st.key],
+      action: { type: "fix_mistake", concept: st.key, conceptLabel: st.label },
+      ...(retention ? { retention } : {}),
+      score,
+    });
+  }
+
   // 2. The lecturer's focus for the week (no more than about half of a day's steps).
   const focusOn = s.focus.length && (!s.focusUntil || new Date(s.focusUntil).getTime() >= now.getTime() - DAY);
   if (focusOn) {
@@ -434,11 +496,23 @@ export function decide(input: { catalog: CatalogConcept[]; states: ConceptState[
     });
   }
 
-  // 4. Spaced review of what's due, interleaved, at most about a third of the day's steps when new material is waiting.
+  // 4. Spaced review of what's due (combining legacy nextReviewAt and FSRS forgetting-curve retrievability),
+  // interleaved, at most about a third of the day's steps when new material is waiting.
   const due = states
-    .filter((st) => st.attempts > 0 && st.nextReviewAt && st.nextReviewAt.getTime() <= now.getTime() && !hasMistake(st))
-    .map((st) => ({ st, p: pNow(st) }))
-    .sort((a, b) => a.p - b.p);
+    .map((st) => ({ st, p: pNow(st), fsrsStatus: isDueForRefresh(st.fsrs, now) }))
+    .filter(({ st, p, fsrsStatus }) => {
+      if (st.attempts <= 0 || hasMistake(st)) return false;
+      const legacyDue = Boolean(st.nextReviewAt && st.nextReviewAt.getTime() <= now.getTime());
+      const fsrsFading = fsrsStatus.due && (p >= 0.45 || st.correct >= 1);
+      return legacyDue || fsrsFading;
+    })
+    .sort((a, b) => {
+      const ar = a.fsrsStatus.retrievability ?? 1;
+      const br = b.fsrsStatus.retrievability ?? 1;
+      if (a.fsrsStatus.due !== b.fsrsStatus.due) return a.fsrsStatus.due ? -1 : 1;
+      if (Math.abs(ar - br) > 0.02) return ar - br;
+      return a.p - b.p;
+    });
   const dueWithQuestions = due.filter((d) => (concept(d.st.key)?.questions ?? 0) > 0).slice(0, 4);
   const postLessonCheck = catalog.find((c) => justTookLesson(c.key) && !(byKey.get(c.key)?.attempts) && c.questions > 0);
   const unseen =
@@ -448,22 +522,42 @@ export function decide(input: { catalog: CatalogConcept[]; states: ConceptState[
   if (dueWithQuestions.length) {
     const labels = dueWithQuestions.map((d) => d.st.label);
     const one = dueWithQuestions.length === 1;
+    const fsrsDriven = dueWithQuestions.filter((d) => d.fsrsStatus.due);
+    const mostUrgentFsrs = fsrsDriven[0];
+    const fsrsBoost = mostUrgentFsrs ? (mostUrgentFsrs.fsrsStatus.status === "due" ? 18 : 12) : 0;
     const reviewDiff: DifficultyChoice = {
       level: "easy",
       target: 0.85,
       label: "Review pace",
       why: "Aimed for smooth recall so older ideas stay fresh.",
     };
+    const retention = mostUrgentFsrs
+      ? {
+          retrievability: mostUrgentFsrs.fsrsStatus.retrievability,
+          status: mostUrgentFsrs.fsrsStatus.status,
+          label: mostUrgentFsrs.fsrsStatus.label,
+          dueAt: mostUrgentFsrs.st.fsrs?.dueAt ? new Date(mostUrgentFsrs.st.fsrs.dueAt).toISOString() : null,
+        }
+      : undefined;
     add({
       kind: "review",
       title: `Quick review: ${list(labels.slice(0, 3))}`,
-      why: `${one ? "It's" : "They're"} due today, so a short review now helps you keep ${one ? "it" : "them"}.`,
+      why: mostUrgentFsrs
+        ? "Due for a quick memory refresh — recall is fading."
+        : `${one ? "It's" : "They're"} due today, so a short review now helps you keep ${one ? "it" : "them"}.`,
       forTeacher: `Reviewing ${list(labels.slice(0, 3))}`,
-      evidence: dueWithQuestions.map((d) => `${d.st.label}: last practised ${daysAgo(d.st.lastSeenAt, now)}`),
+      evidence: dueWithQuestions.map((d) => {
+        const rPct = d.fsrsStatus.retrievability !== null ? Math.round(d.fsrsStatus.retrievability * 100) : null;
+        if (d.fsrsStatus.due && rPct !== null) {
+          return `${d.st.label}: estimated recall ${rPct}% (${d.fsrsStatus.label.toLowerCase()})`;
+        }
+        return `${d.st.label}: last practised ${daysAgo(d.st.lastSeenAt, now)}`;
+      }),
       concepts: dueWithQuestions.map((d) => d.st.key),
       action: { type: "practice", concepts: dueWithQuestions.map((d) => d.st.key), target: 0.85, n: 5 },
       difficulty: reviewDiff,
-      score: reviewShare >= 0.35 && unseen ? 50 : 70 + 2 * dueWithQuestions.length,
+      ...(retention ? { retention } : {}),
+      score: reviewShare >= 0.35 && unseen ? 50 : 70 + 2 * dueWithQuestions.length + fsrsBoost,
     });
   }
 

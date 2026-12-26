@@ -12,7 +12,7 @@ import {
   statusOf,
   variantFor,
 } from "../src/lib/memory/core";
-import { ADAPTIVE_SQL, LAB_KIND_SQL, MEMORY_SCHEMA_SQL } from "../src/lib/memory/schema";
+import { ADAPTIVE_SQL, FSRS_AND_MISTAKE_FIX_SQL, LAB_KIND_SQL, MEMORY_SCHEMA_SQL } from "../src/lib/memory/schema";
 import type { Question } from "../src/lib/study/schemas";
 
 const fresh = { mastery: 0.5, attempts: 0, correct: 0, wrong: 0, repeatWrong: 0, streak: 0, lastOutcome: null, intervalDays: 0 };
@@ -107,5 +107,6 @@ describe("learner memory: what the tutor gets each turn", () => {
     expect(MEMORY_SCHEMA_SQL).toBe(fs.readFileSync("db/migrations/0009_learner_memory.sql", "utf8"));
     expect(fs.readFileSync("db/migrations/0010_lab_memory.sql", "utf8")).toContain(LAB_KIND_SQL);
     expect(ADAPTIVE_SQL).toBe(fs.readFileSync("db/migrations/0011_adaptive.sql", "utf8"));
+    expect(FSRS_AND_MISTAKE_FIX_SQL).toBe(fs.readFileSync("db/migrations/0013_fsrs_and_mistake_fix.sql", "utf8"));
   });
 });

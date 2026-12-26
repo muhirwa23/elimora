@@ -118,3 +118,24 @@ Migration `0011_adaptive.sql`, also applied at runtime by `ensureMemorySchema`:
 - **learner_concepts:** adds `delta`, `delta_n`, `wrong_streak`;
 - **learner_events:** adds `item_ref`, `predicted`, `base_student`, `base_item`, `client_id` (with a unique index on user and client_id);
 - **new tables:** `learner_abilities`, `learner_item_stats`, `recommendations`.
+
+## FSRS forgetting-curve scheduling (src/lib/adaptive/fsrs.ts)
+
+Algojua pairs two complementary models on each `(user_id, space_id, concept_key)` row in `learner_concepts`:
+
+- **Elo (`theta`, `delta`, `b`)** estimates *how well* the student understands an idea and calibrates question difficulty.
+- **FSRS (`fsrs_stability`, `fsrs_difficulty`, `fsrs_reps`, `fsrs_lapses`, `fsrs_state`, `fsrs_due_at`, `fsrs_last_review_at`)** schedules *when* that idea is about to fade in memory using `ts-fsrs` (deterministic, day-scale intervals, 90% target retention).
+
+Every graded outcome (quizzes, exams, practice, interactive labs, flashcards, and mistake-fix exercises) updates both models inside `recordOutcomes`:
+- `scoreToFsrsRating(score, hintsUsed, elapsedMs)` maps outcomes to `Again` (`< 0.50`), `Hard` (`< 0.75` or `>= 2` hints), `Easy` (`>= 0.95` with 0 hints and normal speed), or `Good`.
+- `computeRetrievability(state, now)` computes the `0..1` probability of recall.
+- In `policy.ts`, previously learned concepts (`p >= 0.45` or at least one correct answer) whose FSRS retrievability drops below `0.85` (or whose `fsrs_due_at <= now`) receive a priority boost and surface a plain-English reason (`"Due for a quick memory refresh — recall is fading."`) plus a retention badge on `NextStepCard`.
+- Existing rows without FSRS columns default gracefully so older data and legacy tests remain backward-compatible.
+
+## Fix the Tutor's Mistake (src/lib/adaptive/mistake-fix.ts)
+
+Following the 2025 erroneous worked-example meta-analysis, **Fix the Tutor's Mistake** flips roles: the tutor presents a 3–4 step worked solution with one deliberate error matching the student's real recorded misconception, and the student must spot the step **and** write a short self-explanation of *why* it is wrong.
+
+- **Strict pedagogical gating (`canRecommendFixMistake`):** Never recommended cold to beginners (`attempts === 0`) or without a non-empty recorded misconception. Prioritized when a concept has an active misconception and either moderate mastery or fading FSRS retrievability.
+- **No answer leakage:** `POST /api/spaces/[id]/mistake-fix` persists the full exercise in `mistake_fix_exercises` and returns only the sanitized payload (problem + worked steps, never `errorStepIndex`, `correctStep`, or `expectedReasoning`).
+- **Required self-explanation & closed loop:** `POST /api/spaces/[id]/mistake-fix/grade` enforces `explanation.trim().length >= 12`, grades step accuracy + explanation quality (AI grader with deterministic semantic/keyword rubric fallback), returns a side-by-side **Wrong Step vs. Corrected Step** contrast, and feeds the result back into `recordOutcomes` (updating Elo + FSRS, clearing the misconception on pass, and closing open recommendations).

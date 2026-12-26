@@ -24,6 +24,7 @@ import {
   type TurnConcept,
 } from "./core";
 import { predictFor, type PoolItem } from "../adaptive";
+import { scheduleFsrsReview, scoreToFsrsRating, type FsrsRating } from "../adaptive/fsrs";
 import {
   abilityNow,
   pickByTarget,
@@ -100,11 +101,18 @@ export interface OutcomeItem {
   items?: ItemObservation[];
   /** A one-off id from the browser, so a retried request isn't counted twice. */
   clientId?: string;
+  /** Optional signals for FSRS review grading. */
+  hintsUsed?: number;
+  elapsedMs?: number;
+  fsrsRating?: FsrsRating;
+  /** When a student passes a Fix the Tutor's Mistake exercise, clear only this exact misconception if still current. */
+  clearMisconception?: string;
 }
 
 const EXPOSURE_TEXT: Record<string, string> = {
   reteach: "the tutor went over the exact mistake again",
   practice: "practising it with questions picked for them",
+  mistake_fix: "spotting and explaining the tutor's mistake",
 };
 
 const KIND_ITEM: Record<MemoryKind, { type: ItemType; weight: number }> = {
@@ -114,6 +122,7 @@ const KIND_ITEM: Record<MemoryKind, { type: ItemType; weight: number }> = {
   flashcard: { type: "flashcard", weight: WEIGHT.flashcard },
   lesson_check: { type: "check", weight: WEIGHT.check },
   lab: { type: "lab", weight: WEIGHT.labFirst },
+  mistake_fix: { type: "free", weight: 0.9 },
   chat: { type: "fill", weight: 0 },
   reteach: { type: "fill", weight: 0 },
 };
@@ -197,8 +206,13 @@ export async function recordOutcomes(userId: string, spaceId: string, items: Out
         await tx`select item_ref from learner_item_stats where space_id = ${spaceId} and item_ref = any(${refs}) order by item_ref for update`;
       }
       const ability = await abilityRow(tx, userId, spaceId);
-      const [prev] = await tx<(ConceptState & { lastSeenAt: Date | null; delta: number; deltaN: number; wrongStreak: number })[]>`
-        select mastery, attempts, correct, wrong, repeat_wrong, streak, last_outcome, interval_days, last_seen_at, delta, delta_n, wrong_streak
+      const [prev] = await tx<(ConceptState & {
+        lastSeenAt: Date | null; delta: number; deltaN: number; wrongStreak: number;
+        fsrsStability: number | null; fsrsDifficulty: number | null; fsrsReps: number; fsrsLapses: number; fsrsState: number;
+        fsrsDueAt: Date | null; fsrsLastReviewAt: Date | null;
+      })[]>`
+        select mastery, attempts, correct, wrong, repeat_wrong, streak, last_outcome, interval_days, last_seen_at, delta, delta_n, wrong_streak,
+          fsrs_stability, fsrs_difficulty, fsrs_reps, fsrs_lapses, fsrs_state, fsrs_due_at, fsrs_last_review_at
         from learner_concepts where user_id = ${userId} and space_id = ${spaceId} and concept_key = ${key} for update`;
       let model = { theta: ability.theta, thetaN: ability.thetaN, delta: prev ? prev.delta : await classOffset(tx, spaceId, key, userId), deltaN: prev?.deltaN ?? 0 };
       const daysSinceLast = prev?.lastSeenAt ? (Date.now() - new Date(prev.lastSeenAt).getTime()) / 86_400_000 : 0;
@@ -266,7 +280,30 @@ export async function recordOutcomes(userId: string, spaceId: string, items: Out
       const wrongStreak = outcome < WRONG ? (prev?.wrongStreak ?? 0) + 1 : outcome >= RIGHT ? 0 : (prev?.wrongStreak ?? 0);
       // A right answer after a mistake: was there a reteach or a personal practice in between? That is what helped.
       let helped: { text: string; id: string } | null = null;
-      if (outcome >= RIGHT && next.wasWrongBefore && it.kind === "practice" && it.variant === "personal") {
+      const nowTs = new Date();
+      const fsrsRating = it.fsrsRating ?? scoreToFsrsRating(outcome, it.hintsUsed ?? 0, it.elapsedMs);
+      const fsrsNext = scheduleFsrsReview(
+        prev?.fsrsStability
+          ? {
+              stability: prev.fsrsStability,
+              difficulty: prev.fsrsDifficulty ?? 5,
+              reps: prev.fsrsReps ?? 0,
+              lapses: prev.fsrsLapses ?? 0,
+              state: prev.fsrsState ?? 0,
+              dueAt: prev.fsrsDueAt ? new Date(prev.fsrsDueAt) : nowTs,
+              lastReviewAt: prev.fsrsLastReviewAt ? new Date(prev.fsrsLastReviewAt) : null,
+            }
+          : null,
+        fsrsRating,
+        nowTs,
+      );
+      const clearMistakeText =
+        typeof it.clearMisconception === "string" && it.clearMisconception.trim() && outcome >= RIGHT
+          ? it.clearMisconception.trim()
+          : null;
+      if (outcome >= RIGHT && it.kind === "mistake_fix") {
+        helped = { text: EXPOSURE_TEXT.mistake_fix, id: evId };
+      } else if (outcome >= RIGHT && next.wasWrongBefore && it.kind === "practice" && it.variant === "personal") {
         helped = { text: EXPOSURE_TEXT.practice, id: evId };
       } else if (outcome >= RIGHT && next.wasWrongBefore) {
         const [ex] = await tx<{ id: string; kind: string }[]>`
@@ -281,21 +318,25 @@ export async function recordOutcomes(userId: string, spaceId: string, items: Out
       await tx`
         insert into learner_concepts (user_id, space_id, concept_key, label, mastery, attempts, correct, wrong, repeat_wrong, streak,
           last_outcome, last_seen_at, interval_days, next_review_at, misconception, misconception_event_id, misconception_at, helped, helped_event_id,
-          delta, delta_n, wrong_streak, updated_at)
+          delta, delta_n, wrong_streak, fsrs_stability, fsrs_difficulty, fsrs_reps, fsrs_lapses, fsrs_state, fsrs_due_at, fsrs_last_review_at, updated_at)
         values (${userId}, ${spaceId}, ${key}, ${label}, ${next.mastery}, ${next.attempts}, ${next.correct}, ${next.wrong}, ${next.repeatWrong}, ${next.streak},
           ${outcome}, now(), ${next.intervalDays}, now() + make_interval(secs => ${Math.round(next.dueInDays * 86400)}),
           ${mistake}, ${mistake ? evId : null}, ${mistake ? new Date() : null}, ${helped?.text ?? null}, ${helped?.id ?? null},
-          ${model.delta}, ${model.deltaN}, ${wrongStreak}, now())
+          ${model.delta}, ${model.deltaN}, ${wrongStreak},
+          ${fsrsNext.stability}, ${fsrsNext.difficulty}, ${fsrsNext.reps}, ${fsrsNext.lapses}, ${fsrsNext.state}, ${fsrsNext.dueAt}, ${fsrsNext.lastReviewAt}, now())
         on conflict (user_id, space_id, concept_key) do update set
           label = excluded.label, mastery = excluded.mastery, attempts = excluded.attempts, correct = excluded.correct, wrong = excluded.wrong,
           repeat_wrong = excluded.repeat_wrong, streak = excluded.streak, last_outcome = excluded.last_outcome, last_seen_at = now(),
           interval_days = excluded.interval_days, next_review_at = excluded.next_review_at,
-          misconception = coalesce(excluded.misconception, learner_concepts.misconception),
-          misconception_event_id = coalesce(excluded.misconception_event_id, learner_concepts.misconception_event_id),
-          misconception_at = coalesce(excluded.misconception_at, learner_concepts.misconception_at),
+          misconception = case when ${clearMistakeText}::text is not null and btrim(learner_concepts.misconception) = ${clearMistakeText}::text then null else coalesce(excluded.misconception, learner_concepts.misconception) end,
+          misconception_event_id = case when ${clearMistakeText}::text is not null and btrim(learner_concepts.misconception) = ${clearMistakeText}::text then null else coalesce(excluded.misconception_event_id, learner_concepts.misconception_event_id) end,
+          misconception_at = case when ${clearMistakeText}::text is not null and btrim(learner_concepts.misconception) = ${clearMistakeText}::text then null else coalesce(excluded.misconception_at, learner_concepts.misconception_at) end,
           helped = coalesce(excluded.helped, learner_concepts.helped),
           helped_event_id = coalesce(excluded.helped_event_id, learner_concepts.helped_event_id),
           delta = excluded.delta, delta_n = excluded.delta_n, wrong_streak = excluded.wrong_streak,
+          fsrs_stability = excluded.fsrs_stability, fsrs_difficulty = excluded.fsrs_difficulty,
+          fsrs_reps = excluded.fsrs_reps, fsrs_lapses = excluded.fsrs_lapses, fsrs_state = excluded.fsrs_state,
+          fsrs_due_at = excluded.fsrs_due_at, fsrs_last_review_at = excluded.fsrs_last_review_at,
           updated_at = now()`;
       await tx`update learner_abilities set theta = ${model.theta}, theta_n = ${model.thetaN}, graded = ${graded}, right_sum = ${rightSum}, updated_at = now()
         where user_id = ${userId} and space_id = ${spaceId}`;
