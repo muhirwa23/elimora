@@ -191,7 +191,7 @@ function JoinClassModal({ open, onClose }: { open: boolean; onClose: () => void 
         </div>
       ) : (
         <form onSubmit={submit} className="space-y-4">
-          <p className="text-[14px] text-muted">Use the code from your school, university, lecturer or sponsor.</p>
+          <p className="text-[14px] text-muted">Use the code from your school, university, lecturer or organisation.</p>
           <label className="block">
             <Label>Code</Label>
             <Input
@@ -370,7 +370,7 @@ function HomeInner() {
           <ActionTile icon={<Link2 className="size-5" />} label="Paste a link" hint="A web page or article" onClick={() => setAddTab("link")} />
           <ActionTile icon={<Clapperboard className="size-5" />} label="YouTube video" hint="Learn from a video" onClick={() => setAddTab("video")} />
           <ActionTile icon={<Type className="size-5" />} label="Paste text" hint="Notes from anywhere" onClick={() => setAddTab("text")} />
-          {isStudent && <ActionTile icon={<KeyRound className="size-5" />} label="Join with a code" hint="From your school or sponsor" onClick={() => setJoinOpen(true)} />}
+          {isStudent && <ActionTile icon={<KeyRound className="size-5" />} label="Join with a code" hint="From your school or organisation" onClick={() => setJoinOpen(true)} />}
         </div>
       </Card>
 

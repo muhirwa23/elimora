@@ -175,6 +175,27 @@ describe("set-up by the Algojua team", () => {
     expect(accept.body.error).toMatch(/already has an administrator/);
   });
 
+  it("the team can delete a test organisation after typing its name; people keep their accounts", async () => {
+    const admin = email("deladmin");
+    const r = await platform.post("/api/platform/organisations", { name: "Test Org To Delete", kind: "school", adminEmail: admin, plan: "pilot", seats: 5, startsOn: today(), endsOn: inAYear() });
+    const inst = r.body.institutionId;
+    const a = new Client();
+    await registerVerified(a, { mode: "personal", email: admin });
+    expect((await a.post(`/api/invitations/${r.body.invitationId}`, {})).status).toBe(200);
+    // Outsiders can't, and a wrong name is refused.
+    expect((await outsider.req("DELETE", `/api/platform/institutions/${inst}`, { confirmName: "Test Org To Delete" })).status).toBe(404);
+    expect((await platform.req("DELETE", `/api/platform/institutions/${inst}`, { confirmName: "Test Org" })).status).toBe(400);
+    const del = await platform.req("DELETE", `/api/platform/institutions/${inst}`, { confirmName: "test org to delete" });
+    expect(del.status).toBe(200);
+    expect(del.body.removed).toMatchObject({ staff: 1 });
+    const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from institutions where id = ${inst}`;
+    expect(n).toBe(0);
+    // The administrator's own account remains and still signs in; the deletion is on record.
+    expect((await a.get("/api/me")).status).toBe(200);
+    const [log] = await sql`select detail from audit_log where action = 'platform.institution_delete' and detail->>'institutionId' = ${inst}`;
+    expect(log.detail).toMatchObject({ name: "Test Org To Delete" });
+  });
+
   it("refuses an end date before the start", async () => {
     const r = await platform.post("/api/platform/organisations", { name: "Bad Dates", kind: "school", adminEmail: email("d"), plan: "standard", seats: 5, startsOn: inAYear(), endsOn: today() });
     expect(r.status).toBe(400);

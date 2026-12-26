@@ -9,7 +9,7 @@ import { fmtDate } from "@/lib/client/institution";
 import { Badge, Button, Card, ErrorNote, Input, Label, Modal, Segmented, Spinner, Textarea } from "@/components/ui";
 
 type Kind = "university" | "school" | "organisation" | "programme";
-const KIND_LABEL: Record<Kind, string> = { university: "University", school: "Secondary school", organisation: "Training organisation", programme: "Sponsored programme" };
+const KIND_LABEL: Record<Kind, string> = { university: "University", school: "Secondary school", organisation: "Training organisation", programme: "Learning programme" };
 
 interface Req {
   id: string; organisationName: string; kind: Kind; contactName: string; email: string; phone: string | null; students: number | null; message: string | null;

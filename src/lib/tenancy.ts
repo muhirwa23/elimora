@@ -183,7 +183,7 @@ export async function createCode(
 ) {
   requirePermission(user, institutionId, { code: ["create"] });
   const [inst] = await db()<{ kind: string }[]>`select kind from institutions where id = ${institutionId}`;
-  if (input.purpose === "sponsored" && inst.kind !== "programme") throw badRequest("Sponsored codes belong to sponsored programmes.");
+  if (input.purpose === "sponsored" && inst.kind !== "programme") throw badRequest("Programme codes are only for programmes.");
   if (input.expiresAt && new Date(input.expiresAt) <= new Date()) throw badRequest("Pick an expiry date in the future.");
   for (let attempt = 0; attempt < 5; attempt++) {
     try {

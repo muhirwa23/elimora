@@ -2,7 +2,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { requirePlatformAdmin, requireUser } from "@/lib/auth";
 import { audit } from "@/lib/access";
-import { notFound, readJson, route } from "@/lib/http";
+import { badRequest, notFound, readJson, route } from "@/lib/http";
 import { licenceSummary } from "@/lib/licensing";
 import { sendMail } from "@/lib/mail";
 
@@ -52,4 +52,32 @@ export const PATCH = route(async (req, ctx: RouteContext<"/api/platform/institut
     : `${inst.name}'s Algojua account is active again. Students and staff can use its courses.`;
   for (const a of admins) await sendMail(a.email, status === "suspended" ? `${inst.name} is paused on Algojua` : `${inst.name} is active again on Algojua`, text, "notice").catch(() => {});
   return Response.json({ ok: true });
+});
+
+const removeBody = z.object({ confirmName: z.string().trim().min(1).max(200) });
+
+/**
+ * Deletes an organisation for good: its courses, material, memberships, codes, licences and activity go with it.
+ * People's own accounts and personal libraries stay. Meant for test organisations; the team types the
+ * organisation's name to confirm. The record of the deletion is kept in the platform audit log.
+ */
+export const DELETE = route(async (req, ctx: RouteContext<"/api/platform/institutions/[id]">) => {
+  const { id } = await ctx.params;
+  const user = await requireUser();
+  requirePlatformAdmin(user);
+  const inst = await institution(id);
+  const { confirmName } = removeBody.parse(await readJson(req));
+  if (confirmName.toLowerCase() !== String(inst.name).trim().toLowerCase()) throw badRequest(`Type the organisation's name, ${inst.name}, to confirm.`);
+  const sql = db();
+  const removed = await sql.begin(async (tx) => {
+    const [counts] = await tx<{ students: number; staff: number; courses: number }[]>`select
+        (select count(*)::int from memberships where institution_id = ${id} and role = 'student') as students,
+        (select count(*)::int from memberships where institution_id = ${id} and role <> 'student') as staff,
+        (select count(*)::int from spaces where institution_id = ${id}) as courses`;
+    await tx`delete from institutions where id = ${id}`;
+    return counts;
+  });
+  // Kept outside the organisation (institution_id null), so the record survives the organisation itself.
+  await audit(user, "platform.institution_delete", { institutionId: id, name: inst.name, ...removed });
+  return Response.json({ ok: true, removed });
 });

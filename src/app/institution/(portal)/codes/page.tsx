@@ -74,7 +74,7 @@ function NewCodeModal({ open, onClose, onDone, programme }: { open: boolean; onC
             <label className="block"><Label hint="optional">Use limit</Label><Input inputMode="numeric" value={maxUses} onChange={(e) => setMaxUses(e.target.value.replace(/\D/g, ""))} placeholder="No limit" /></label>
             <label className="block"><Label hint="optional">Expires on</Label><Input type="date" value={expires} onChange={(e) => setExpires(e.target.value)} /></label>
           </div>
-          {programme && <p className="rounded-xl bg-sage px-3 py-2 text-[13px]">Learners who use this code join as sponsored learners of your programme.</p>}
+          {programme && <p className="rounded-xl bg-sage px-3 py-2 text-[13px]">Learners who use this code join your programme.</p>}
           <ErrorNote>{error}</ErrorNote>
           <Button type="submit" loading={busy} className="w-full">Create code</Button>
         </form>
@@ -123,7 +123,7 @@ function CodesPage() {
                 {data.codes.map((c) => (
                   <tr key={c.id}>
                     <td className="px-4 py-2.5"><CopyCode code={c.code} /></td>
-                    <td className="w-[34%] max-w-0 px-3 py-2.5"><span className="block truncate font-semibold">{c.label}</span><span className="block truncate text-[12px] text-muted">{c.courseName ? `Course: ${c.courseName}` : "Institution only"}{c.purpose === "sponsored" ? " · sponsored" : ""}</span></td>
+                    <td className="w-[34%] max-w-0 px-3 py-2.5"><span className="block truncate font-semibold">{c.label}</span><span className="block truncate text-[12px] text-muted">{c.courseName ? `Course: ${c.courseName}` : "Institution only"}{c.purpose === "sponsored" ? " · programme" : ""}</span></td>
                     <td className="px-3 py-2.5"><button type="button" className="font-semibold text-moss hover:underline" onClick={() => setView(c)}>{c.uses}{c.maxUses ? ` of ${c.maxUses}` : ""}</button></td>
                     <td className="px-3 py-2.5 text-[13px]">{c.expiresAt ? fmtDate(c.expiresAt) : "Never"}</td>
                     <td className="px-3 py-2.5"><Badge tone={STATE[c.state].tone}>{STATE[c.state].label}</Badge></td>

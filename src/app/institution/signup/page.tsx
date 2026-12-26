@@ -11,7 +11,7 @@ const KINDS: { value: Kind; label: string }[] = [
   { value: "university", label: "University" },
   { value: "school", label: "Secondary school" },
   { value: "organisation", label: "Training organisation" },
-  { value: "programme", label: "Sponsored programme" },
+  { value: "programme", label: "Learning programme" },
 ];
 
 export default function InstitutionSignupPage() {

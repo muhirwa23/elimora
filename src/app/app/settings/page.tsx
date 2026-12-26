@@ -10,7 +10,7 @@ import Link from "next/link";
 
 const ACCESS_LABEL: Record<string, string> = {
   owner: "Created the institution", invitation: "Invited", org_code: "Joined with a code",
-  sponsored_code: "Sponsored place", admin_created: "Added by the institution",
+  sponsored_code: "Joined a programme with a code", admin_created: "Added by the institution",
 };
 
 function AccountCard({ me }: { me: Me }) {
@@ -49,7 +49,7 @@ function AccountCard({ me }: { me: Me }) {
       <ErrorNote>{error}</ErrorNote>
       <h3 className="mb-2 mt-5 text-[13px] font-bold text-ink-3">Institutions</h3>
       {me.memberships.length === 0 ? (
-        <p className="rounded-xl bg-cream/80 px-3.5 py-3 text-[14px] text-muted">You study on your own. Join a school, university or sponsored programme with a code from your home page.</p>
+        <p className="rounded-xl bg-cream/80 px-3.5 py-3 text-[14px] text-muted">You study on your own. Join a school, university or programme with Join with a code on your home page.</p>
       ) : (
         <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">
           {me.memberships.map((m) => (

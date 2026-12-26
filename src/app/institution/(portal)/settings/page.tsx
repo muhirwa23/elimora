@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/institution/Shell";
 import { CardHead, ProviderCard } from "@/components/settings-cards";
 import { Button, Card, ErrorNote, Input, Label, Spinner } from "@/components/ui";
 
-const KIND: Record<string, string> = { university: "University", school: "Secondary school", organisation: "Training organisation", programme: "Sponsored programme" };
+const KIND: Record<string, string> = { university: "University", school: "Secondary school", organisation: "Training organisation", programme: "Learning programme" };
 
 function ProfileCard() {
   const { data, mutate } = useApi<{ institution: { name: string; kind: string; slug: string; createdAt: string } }>("/api/institution/settings");

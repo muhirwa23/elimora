@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import { db } from "../db";
 import { badRequest, notFound } from "../http";
 import { audit } from "../access";
-import { appUrl, sendMail } from "../mail";
+import { appUrl, mailFrom, sendMail } from "../mail";
 import type { Viewer } from "../auth";
 import { slugify } from "../tenancy";
 import { ensureOrganisationSchema } from "./schema";
@@ -18,7 +18,7 @@ export const KIND_LABEL: Record<OrgKind, string> = {
   university: "University",
   school: "Secondary school",
   organisation: "Training organisation",
-  programme: "Sponsored programme",
+  programme: "Learning programme",
 };
 
 /** The mailbox an address really reaches: no +tag, and no dots for Gmail. */
@@ -27,6 +27,22 @@ export function mailboxKey(email: string): string {
   let l = local.split("+")[0];
   if (domain === "gmail.com" || domain === "googlemail.com") l = l.replace(/\./g, "");
   return `${l}@${domain === "googlemail.com" ? "gmail.com" : domain}`;
+}
+
+/**
+ * Who hears about a new organisation request: TEAM_EMAIL (comma-separated) if set, and the newest Algojua team
+ * accounts. With neither, the mailbox Algojua sends from, so a request on a fresh install still reaches a person.
+ */
+export async function teamNoticeAddresses(): Promise<string[]> {
+  const fromEnv = (process.env.TEAM_EMAIL ?? "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+  const team = await db()<{ email: string }[]>`select email from users where platform_role = 'platform_admin' and email_verified order by created_at desc limit 5`;
+  const out = [...new Set([...fromEnv, ...team.map((t) => t.email.toLowerCase())])];
+  if (out.length) return out;
+  const sender = mailFrom().match(/<([^>]+)>/)?.[1];
+  return sender ? [sender.toLowerCase()] : [];
 }
 
 export interface RequestInput {
@@ -47,10 +63,9 @@ export async function submitRequest(input: RequestInput): Promise<{ id: string }
     insert into organisation_requests (organisation_name, kind, contact_name, email, phone, students, message)
     values (${input.organisationName}, ${input.kind}, ${input.contactName}, ${input.email}, ${input.phone || null}, ${input.students ?? null}, ${input.message || null})
     returning id`;
-  const team = await sql<{ email: string }[]>`select email from users where platform_role = 'platform_admin' and email_verified order by created_at desc limit 5`;
-  for (const t of team) {
+  for (const to of await teamNoticeAddresses()) {
     await sendMail(
-      t.email,
+      to,
       `New organisation request: ${input.organisationName}`,
       `${input.contactName} asked about Algojua for ${input.organisationName} (${KIND_LABEL[input.kind]}).\n\nStudents: ${input.students ?? "not given"}\n\nSee it and set the organisation up in the Algojua team console:\n${appUrl("/platform/organisations")}\n`,
       "notice",

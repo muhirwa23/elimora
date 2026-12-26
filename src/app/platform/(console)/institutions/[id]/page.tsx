@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeft, Pause, Play, Plus } from "lucide-react";
+import { ArrowLeft, Pause, Play, Plus, Trash2 } from "lucide-react";
 import { api, useApi } from "@/lib/client/api";
 import { fmtDate } from "@/lib/client/institution";
 import { Meter, Stat } from "@/components/institution/charts";
@@ -125,6 +125,7 @@ export default function InstitutionConsole() {
               {data.admins.map((a) => <li key={a.email}><span className="font-semibold">{a.name}</span> <span className="text-muted">{a.email} · {a.role}</span></li>)}
             </ul>
           </Card>
+          <DeleteOrganisation id={id} name={inst.name} counts={data.counts} />
         </div>
       </div>
       {issuing && <IssueLicence id={id} preset={issuing} current={data.licences.find((l) => l.current) ?? null} onClose={() => setIssuing(null)} onDone={() => mutate()} />}
@@ -241,6 +242,46 @@ function AdministratorCard({ id }: { id: string }) {
       <ErrorNote>{err}</ErrorNote>
       {msg && <p className="mt-2 text-[13px] text-moss" role="status">{msg}</p>}
       <Button size="sm" className="mt-3" loading={busy} disabled={!inv && !email.trim()} onClick={resend}>Send the invitation again</Button>
+    </Card>
+  );
+}
+
+function DeleteOrganisation({ id, name, counts }: { id: string; name: string; counts: Detail["counts"] }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const matches = typed.trim().toLowerCase() === name.trim().toLowerCase();
+  async function remove() {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api(`/api/platform/institutions/${id}`, { method: "DELETE", body: { confirmName: typed.trim() } });
+      router.push("/platform");
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  }
+  return (
+    <Card className="border-coral/30 p-5" data-testid="delete-organisation">
+      <h2 className="text-[15px] font-bold">Delete this organisation</h2>
+      <p className="mt-1 text-[13.5px] text-ink-3">For test organisations. Its courses, material, codes and licences are deleted for good. People keep their own accounts.</p>
+      <Button size="sm" variant="outline" className="mt-3" icon={<Trash2 className="size-4" />} onClick={() => setOpen(true)}>Delete organisation</Button>
+      <Modal open={open} onClose={() => setOpen(false)} title={`Delete ${name}?`}>
+        <div className="space-y-3 text-[14px]">
+          <p>
+            This deletes {counts.courses} {counts.courses === 1 ? "course" : "courses"}, {counts.materials} {counts.materials === 1 ? "piece" : "pieces"} of material, and the memberships of {counts.students} {counts.students === 1 ? "student" : "students"} and {counts.staff} staff. It can&apos;t be undone.
+          </p>
+          <label className="block">
+            <Label>Type {name} to confirm</Label>
+            <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+          </label>
+          <ErrorNote>{err}</ErrorNote>
+          <Button variant="danger" className="w-full" loading={busy} disabled={!matches} onClick={remove}>Delete for good</Button>
+        </div>
+      </Modal>
     </Card>
   );
 }

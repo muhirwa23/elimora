@@ -86,6 +86,9 @@ There are no payments in the app yet. The flow is:
 3. The administrator gets an email with a link. They create their own account with that address (no password is ever sent), confirm their email, accept, and land in the organisation portal at `/institution`. Later they sign in at `/institution/login`.
 4. If the email didn't arrive or the address was wrong, the organisation's page in the console has "Send the invitation again", with an optional corrected address. The old link stops working.
 
+5. Who gets the "new request" email: the addresses in `TEAM_EMAIL` (comma-separated, optional), plus the newest Algojua team accounts. With neither, it goes to the mailbox Algojua sends from (`MAIL_FROM` or `SMTP_USER`), so a request on a fresh install still reaches a person. Every request is also listed in the console.
+6. To remove a test organisation, open it in the console and use "Delete organisation", typing its name to confirm. Its courses, material, codes, licences and memberships are deleted for good; people keep their own accounts. The deletion stays in the audit log.
+
 Migration `0012_organisations.sql` (the requests table, and the `owner` role for invitations) is applied at runtime by `ensureOrganisationSchema`, so Vercel needs no manual step; on Stretch Cloud the normal migrate step runs it.
 
 Students then sign up on their own and enter the organisation's enrollment code on the welcome step after confirming their email (or later with "Join with a code" on their home page). The self-serve institution sign-up at `/institution/signup` (60-day trial) still works but is no longer linked from the site.

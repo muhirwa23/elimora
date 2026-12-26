@@ -118,6 +118,10 @@ const code = (await (await owner.request.post(`${BASE}/api/institution/codes`, {
   await page.getByTestId("welcome-start-alone").click();
   await page.waitForURL((u) => u.pathname === "/app");
   check("starting alone opens the home page", await page.getByRole("button", { name: /join with a code/i }).first().waitFor({ timeout: 15000 }).then(() => true, () => false));
+  check("the home page says nothing about sponsors", !/sponsor/i.test(await page.locator("main").innerText()));
+  await page.getByRole("button", { name: /join with a code/i }).first().click();
+  check("nor does the Join with a code box", !/sponsor/i.test(await page.getByRole("dialog").innerText()));
+  await page.keyboard.press("Escape");
   check("with no organisation membership", q(`select count(*) from memberships m join users u on u.id = m.user_id where u.email='${em}'`) === "0");
   await page.goto(`${BASE}/login`, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: /^sign in$/i }).waitFor();
@@ -133,6 +137,7 @@ const buyer = `ob-buyer-${stamp}@example.com`;
   const { ctx, page, errors } = await context(true);
   await page.goto(`${BASE}/organisations`);
   await page.getByLabel("Organisation name").fill(`Nyamata Academy ${stamp}`);
+  check("the request form has no sponsored programme choice", !/sponsor/i.test((await page.getByLabel("Type of organisation").locator("option").allInnerTexts()).join(" ")));
   await page.getByLabel("Type of organisation").selectOption("school");
   await page.getByLabel("Your name").fill("Jeanne Head");
   await page.getByLabel("Work email").fill(buyer);
@@ -199,6 +204,28 @@ const buyer = `ob-buyer-${stamp}@example.com`;
   check("they are the organisation's owner", q(`select m.role from memberships m join users u on u.id = m.user_id where u.email='${buyer}'`) === "owner");
   await page.screenshot({ path: path.join(OUT, "12-admin-portal.png") });
   check("no page errors (administrator)", errors.length === 0, errors.slice(0, 2).join(" | "));
+  await ctx.close();
+}
+
+// 4. The team deletes a test organisation; the administrator keeps their account.
+{
+  const { ctx, page, errors } = await context(false);
+  const teamEmail = `ob-team2-${stamp}@example.com`;
+  await signUp(page, "Algojua Team Two", teamEmail);
+  q(`update users set platform_role = 'platform_admin' where email = '${teamEmail}'`);
+  const instId = q(`select id from institutions where name = 'Nyamata Academy ${stamp}'`);
+  await page.goto(`${BASE}/platform/institutions/${instId}`);
+  await page.getByTestId("delete-organisation").waitFor({ timeout: 20000 });
+  await page.getByRole("button", { name: "Delete organisation" }).click();
+  const dialog = page.getByRole("dialog");
+  check("deleting asks for the organisation's name", await dialog.getByRole("button", { name: "Delete for good" }).isDisabled());
+  await dialog.getByLabel(/Type .* to confirm/).fill(`Nyamata Academy ${stamp}`);
+  await page.screenshot({ path: path.join(OUT, "13-team-delete.png") });
+  await dialog.getByRole("button", { name: "Delete for good" }).click();
+  await page.waitForURL((u) => u.pathname === "/platform");
+  check("the organisation is gone", q(`select count(*) from institutions where id = '${instId}'`) === "0");
+  check("its administrator still has an account", q(`select count(*) from users where email = '${buyer}'`) === "1");
+  check("no page errors (delete)", errors.length === 0, errors.slice(0, 2).join(" | "));
   await ctx.close();
 }
 

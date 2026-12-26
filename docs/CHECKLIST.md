@@ -90,6 +90,7 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [x] Organisation request page `/organisations`; team console "New organisations" with set-up (organisation, licence, administrator invitation in one transaction) and resend; administrator creates their own login and lands in the portal; first-steps box for a new organisation
 - [x] Reviewer fixes: receipt repeats nothing typed; address variants (+tags, Gmail dots) count as one; global hourly cap; a mail failure after set-up is reported, not an error; no second administrator (locked resend, check on accept); safer `next` on sign-in; no "individual plan" or "free" promise; error text contrast 5.75:1 with role=alert; tap targets 44 px
 - [x] Tests: unit 235, API 116 (6 skipped), onboarding e2e 36/36 on phone and computer, UAT 11/11, QA clean, memory 11/11, tutor 33/33, labs 38/38, adaptive 24/24, video 12/12; onboarding, UAT, adaptive and labs also on the production build
+- [x] Live-test follow-ups: no "sponsor" wording left for learners or on the request form ("Learning programme"); team can delete a test organisation (typed-name confirmation, audit kept); request emails fall back to TEAM_EMAIL or the sending mailbox when no team account exists. Unit 247, API 118, onboarding 43/43, UAT 11/11, QA clean, production build
 - [ ] Payments for organisation subscriptions (needs Muhirwa to pick a provider)
 
 ## Blocked / open

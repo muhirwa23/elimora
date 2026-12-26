@@ -245,7 +245,7 @@ export default function WelcomePage() {
                         in <strong>{codeInfo.data.courseName}</strong>
                       </>
                     ) : null}
-                    {codeInfo.data.purpose === "sponsored" ? " as a sponsored learner." : "."}
+                    .
                   </span>
                 </p>
               )}

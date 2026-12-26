@@ -23,7 +23,7 @@ export const ROLE_LABELS: Record<string, string> = {
 
 export const SOURCE_LABELS: Record<string, string> = {
   owner: "Created the institution", invitation: "Invitation", org_code: "Enrollment code",
-  sponsored_code: "Sponsored code", admin_created: "Added by staff",
+  sponsored_code: "Programme code", admin_created: "Added by staff",
 };
 
 export function fmtDate(v: string | null | undefined, withTime = false): string {
