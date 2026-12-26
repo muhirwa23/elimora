@@ -205,7 +205,7 @@ export default function Landing() {
           </nav>
           <div className="flex items-center gap-1.5 sm:gap-2">
             <Link prefetch={false} href="/login" className={`${btn} h-10 px-3 text-sm text-ink hover:bg-sage sm:px-4`}>Sign in</Link>
-            <Link prefetch={false} href="/institution/signup" className={`${btn} h-10 bg-ink px-4 text-sm text-paper hover:bg-ink-3 max-[379px]:hidden`}>For institutions</Link>
+            <Link prefetch={false} href="/organisations" className={`${btn} h-10 bg-ink px-4 text-sm text-paper hover:bg-ink-3 max-[379px]:hidden`}>For institutions</Link>
           </div>
         </div>
       </header>
@@ -244,8 +244,8 @@ export default function Landing() {
                 Algojua turns the material lecturers already teach from into answers that cite the page, lessons on a whiteboard and exam practice for every student, on any phone.
               </p>
               <div className="lp-rise mt-9 flex flex-col gap-3 sm:flex-row" style={d(440)}>
-                <Link prefetch={false} href="/institution/signup" className={`${btn} group h-12 bg-ink px-6 text-[15px] text-paper shadow-[0_10px_30px_-12px_rgb(16_43_43/0.7)] hover:bg-ink-3`}>
-                  Set up your institution <ArrowRight className="size-4 transition group-hover:translate-x-0.5" />
+                <Link prefetch={false} href="/organisations" className={`${btn} group h-12 bg-ink px-6 text-[15px] text-paper shadow-[0_10px_30px_-12px_rgb(16_43_43/0.7)] hover:bg-ink-3`}>
+                  Get Algojua for your institution <ArrowRight className="size-4 transition group-hover:translate-x-0.5" />
                 </Link>
                 <Link prefetch={false} href="/signup" className={`${btn} h-12 border border-line bg-paper px-6 text-[15px] text-ink hover:border-ink/25 hover:bg-cream`}>
                   Start learning for free
@@ -396,8 +396,8 @@ export default function Landing() {
                   Your institution gets its own portal with its own sign-in. Lecturers stay in charge of what students learn, and administrators see enrolment, progress and licences in one place.
                 </p>
                 <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-                  <Link prefetch={false} href="/institution/signup" className={`${btn} group h-12 bg-lime px-6 text-[15px] text-ink hover:bg-lime-2`}>
-                    Set up your institution <ArrowRight className="size-4 transition group-hover:translate-x-0.5" />
+                  <Link prefetch={false} href="/organisations" className={`${btn} group h-12 bg-lime px-6 text-[15px] text-ink hover:bg-lime-2`}>
+                    Get Algojua for your institution <ArrowRight className="size-4 transition group-hover:translate-x-0.5" />
                   </Link>
                   <Link prefetch={false} href="/institution/login" className={`${btn} h-12 border border-paper/20 px-6 text-[15px] text-paper hover:bg-paper/10`}>Institution sign-in</Link>
                 </div>
@@ -494,9 +494,9 @@ export default function Landing() {
             <div className="lp-sunrise lp-on-reveal pointer-events-none absolute inset-x-0 -bottom-[60%] mx-auto size-[520px] rounded-full bg-sun/30 blur-[90px]" aria-hidden />
             <LogoMark light className="relative mx-auto size-12" />
             <h2 className="relative mt-6 text-[32px] font-extrabold leading-tight tracking-[-0.03em] sm:text-[46px]">Bring Algojua to your classes this term.</h2>
-            <p className="relative mx-auto mt-4 max-w-xl text-[17px] text-paper/75">Set up your institution in minutes, invite your lecturers, and start with one course.</p>
+            <p className="relative mx-auto mt-4 max-w-xl text-[17px] text-paper/75">Tell us about your institution. Once it&apos;s set up, invite your lecturers and start with one course.</p>
             <div className="relative mt-9 flex flex-col justify-center gap-3 sm:flex-row">
-              <Link prefetch={false} href="/institution/signup" className={`${btn} h-12 bg-lime px-7 text-[15px] text-ink hover:bg-lime-2`}>Set up your institution</Link>
+              <Link prefetch={false} href="/organisations" className={`${btn} h-12 bg-lime px-7 text-[15px] text-ink hover:bg-lime-2`}>Get Algojua for your institution</Link>
               <Link prefetch={false} href="/signup" className={`${btn} h-12 border border-paper/20 px-7 text-[15px] text-paper hover:bg-paper/10`}>I&apos;m a student</Link>
             </div>
           </div>
@@ -519,7 +519,7 @@ export default function Landing() {
             <div className="flex flex-col gap-2">
               <span className="mb-1 mt-4 text-[12px] font-bold uppercase tracking-wider text-muted sm:mt-0">Get started</span>
               <Link prefetch={false} href="/signup" className="hover:text-ink">Student sign-up</Link>
-              <Link prefetch={false} href="/institution/signup" className="hover:text-ink">Institution sign-up</Link>
+              <Link prefetch={false} href="/organisations" className="hover:text-ink">For institutions</Link>
               <Link prefetch={false} href="/institution/login" className="hover:text-ink">Institution sign-in</Link>
             </div>
           </nav>

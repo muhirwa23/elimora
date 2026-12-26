@@ -129,7 +129,7 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
               <X className="size-4" />
             </button>
           </div>
-          <div className="max-h-[75vh] overflow-y-auto px-5 py-4">{children}</div>
+          <div className="max-h-[min(75vh,calc(100dvh-120px))] overflow-y-auto px-5 py-4">{children}</div>
         </div>
       )}
     </dialog>
@@ -149,7 +149,11 @@ export function EmptyState({ icon, title, children, action }: { icon?: ReactNode
 
 export function ErrorNote({ children }: { children: ReactNode }) {
   if (!children) return null;
-  return <p className="rounded-xl bg-coral/10 px-3 py-2 text-sm text-coral">{children}</p>;
+  return (
+    <p className="rounded-xl bg-coral/10 px-3 py-2 text-sm text-[#a8391f]" role="alert">
+      {children}
+    </p>
+  );
 }
 
 export function PageChip({ page, onClick, label }: { page: number; onClick?: () => void; label?: string }) {

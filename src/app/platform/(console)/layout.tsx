@@ -10,6 +10,7 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
   const { data, error } = useApi<{ institutions: { openRequests: number }[] }>("/api/platform/institutions");
+  const { data: orgs } = useApi<{ requests: unknown[] }>(error ? null : "/api/platform/organisation-requests");
   if (error?.status === 404) {
     return (
       <main className="grid min-h-screen place-items-center bg-cream px-4">
@@ -30,6 +31,9 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
           <nav className="flex flex-1 gap-1 text-[14px]">
             <Link href="/platform" className={`rounded-lg px-3 py-1.5 ${path === "/platform" || path.startsWith("/platform/institutions") ? "bg-white/10" : "text-paper/75 hover:bg-white/10"}`}>
               Institutions{open > 0 && <span className="ml-1.5 rounded-full bg-lime px-1.5 text-[11px] font-bold text-ink">{open}</span>}
+            </Link>
+            <Link href="/platform/organisations" className={`rounded-lg px-3 py-1.5 ${path.startsWith("/platform/organisations") ? "bg-white/10" : "text-paper/75 hover:bg-white/10"}`}>
+              New organisations{(orgs?.requests.length ?? 0) > 0 && <span className="ml-1.5 rounded-full bg-lime px-1.5 text-[11px] font-bold text-ink">{orgs!.requests.length}</span>}
             </Link>
           </nav>
           <button type="button" className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[13px] text-paper/80 hover:bg-white/10"

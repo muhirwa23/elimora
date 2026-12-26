@@ -84,6 +84,14 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [x] "How it works" video on the landing page: real app recording (upload, cited answer, whiteboard lesson, practice exam), 42 s, 0.9 MB, step labels synced to the clip; loads only when scrolled to, no autoplay for reduced motion or Save-Data, play/pause and full screen; first page load unchanged (319 KB)
 - [x] Live canvas tutor (docs/CANVAS-PLAN.md): full-screen lesson with a tutor panel; raise your hand at any moment (tutor stops mid-sentence, answers on the board, asks "Does that make sense?", explains more simply on request, then resumes from the interrupted sentence or check); check questions the tutor waits on with feedback; 3D models from Algojua's own library (atoms H–Ca, 9 molecules from standard geometry, 3D graphs from a safe formula parser, animal cell, plant cell, mitochondrion, DNA), three.js loaded only when a model appears (145 KB gzipped). Tests: engine and model geometry unit tests (101 total), tests/e2e/tutor.mjs 23/23, walk-through 85 screens, UAT 11/11, API 62/62, build
 
+## Sign-in, sign-up and organisation onboarding (Dec 26)
+- [x] Sign-up: school and sponsor options removed; name, email, password with strength meter and show/hide; a code in the link still joins; shared AuthShell layout for sign-in and sign-up
+- [x] Welcome step after confirming the email: "Do you have an enrollment code?" Code checked as it is typed (per student when signed in, so a class on one school network isn't locked out), birth year asked for school codes, or carry on alone; focus follows each step
+- [x] Organisation request page `/organisations`; team console "New organisations" with set-up (organisation, licence, administrator invitation in one transaction) and resend; administrator creates their own login and lands in the portal; first-steps box for a new organisation
+- [x] Reviewer fixes: receipt repeats nothing typed; address variants (+tags, Gmail dots) count as one; global hourly cap; a mail failure after set-up is reported, not an error; no second administrator (locked resend, check on accept); safer `next` on sign-in; no "individual plan" or "free" promise; error text contrast 5.75:1 with role=alert; tap targets 44 px
+- [x] Tests: unit 235, API 116 (6 skipped), onboarding e2e 36/36 on phone and computer, UAT 11/11, QA clean, memory 11/11, tutor 33/33, labs 38/38, adaptive 24/24, video 12/12; onboarding, UAT, adaptive and labs also on the production build
+- [ ] Payments for organisation subscriptions (needs Muhirwa to pick a provider)
+
 ## Blocked / open
 - Real AI model never tested (needs Muhirwa's key) — not blocking.
 - Outgoing email needs an SMTP account at deploy time — development uses the outbox.

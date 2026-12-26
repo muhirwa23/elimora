@@ -118,6 +118,7 @@ export default function InstitutionConsole() {
               </ul>
             )}
           </Card>
+          <AdministratorCard id={id} />
           <Card className="p-5">
             <h2 className="mb-2 text-[15px] font-bold">Owners and admins</h2>
             <ul className="space-y-1.5 text-[14px]">
@@ -192,5 +193,54 @@ function EditLicence({ licence, onClose, onDone }: { licence: Licence; onClose: 
         <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" loading={busy}>Save</Button></div>
       </form>
     </Modal>
+  );
+}
+
+interface OwnerStatus { owner: { name: string; email: string } | null; invitation: { email: string; expiresAt: string; status: string; expired: boolean } | null }
+
+/** Whether the organisation's administrator has created their login yet, and a way to send the invitation again. */
+function AdministratorCard({ id }: { id: string }) {
+  const { data, mutate } = useApi<OwnerStatus>(`/api/platform/institutions/${id}/owner`);
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  if (!data || data.owner) return null;
+  const inv = data.invitation;
+  const expired = inv?.expired;
+  async function resend() {
+    setBusy(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      const r = await api<{ invitationSent: boolean }>(`/api/platform/institutions/${id}/owner`, { body: email.trim() ? { adminEmail: email.trim() } : {} });
+      if (r.invitationSent) setMsg(`Invitation sent to ${email.trim() || inv?.email}.`);
+      else setErr("A new invitation was made, but the email didn't go out. Check the mail settings and try again.");
+      setEmail("");
+      void mutate();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card className="p-5" data-testid="administrator-card">
+      <h2 className="mb-1 text-[15px] font-bold">Administrator</h2>
+      <p className="text-[13.5px] text-ink-3">
+        {inv
+          ? expired
+            ? `The invitation to ${inv.email} has ${inv.status === "pending" ? "expired" : "been replaced or used"}.`
+            : `Waiting for ${inv.email} to create their login. The link works until ${fmtDate(inv.expiresAt)}.`
+          : "No administrator has been invited yet."}
+      </p>
+      <label className="mt-3 block">
+        <Label hint="optional">Send to a different email</Label>
+        <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={inv?.email ?? "admin@organisation.rw"} />
+      </label>
+      <ErrorNote>{err}</ErrorNote>
+      {msg && <p className="mt-2 text-[13px] text-moss" role="status">{msg}</p>}
+      <Button size="sm" className="mt-3" loading={busy} disabled={!inv && !email.trim()} onClick={resend}>Send the invitation again</Button>
+    </Card>
   );
 }

@@ -78,6 +78,18 @@ docker compose run --rm migrate node_modules/.bin/tsx scripts/platform-admin.ts 
 
 The person must have signed up and confirmed their email first. They then sign in at `/platform/login`.
 
+## Organisations that buy Algojua (Dec 26)
+There are no payments in the app yet. The flow is:
+
+1. The organisation fills in the request form at `/organisations`. The Algojua team gets an email, and the request shows under "New organisations" in the team console. The person who asked gets a fixed receipt (it repeats nothing they typed).
+2. Once a purchase is agreed outside the app, someone on the team presses "Set up" on the request (or "Set up an organisation" without one). This creates the organisation, its licence (pilot or standard, places and dates) and an invitation for its administrator, all at once.
+3. The administrator gets an email with a link. They create their own account with that address (no password is ever sent), confirm their email, accept, and land in the organisation portal at `/institution`. Later they sign in at `/institution/login`.
+4. If the email didn't arrive or the address was wrong, the organisation's page in the console has "Send the invitation again", with an optional corrected address. The old link stops working.
+
+Migration `0012_organisations.sql` (the requests table, and the `owner` role for invitations) is applied at runtime by `ensureOrganisationSchema`, so Vercel needs no manual step; on Stretch Cloud the normal migrate step runs it.
+
+Students then sign up on their own and enter the organisation's enrollment code on the welcome step after confirming their email (or later with "Join with a code" on their home page). The self-serve institution sign-up at `/institution/signup` (60-day trial) still works but is no longer linked from the site.
+
 ## Email (sign-up confirmations, invitations, password resets)
 Set either one address or separate settings. Without either, emails are kept in the `mail_outbox` table and not sent.
 

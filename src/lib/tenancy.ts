@@ -135,10 +135,10 @@ export async function checkCode(tx: Tx, raw: string) {
   const [row] = await tx<(CodeRow & { institutionName: string; institutionKind: string; institutionStatus: string })[]>`
     select c.*, i.name as institution_name, i.kind as institution_kind, i.status as institution_status
     from enrollment_codes c join institutions i on i.id = c.institution_id where c.code = ${code}`;
-  if (!row) throw badRequest("We couldn't find that code. Check it with your institution.");
+  if (!row) throw badRequest("We couldn't find that code. Check it with your school or lecturer.");
   if (row.revokedAt) throw badRequest("This code has been switched off. Ask your institution for a new one.");
   if (row.expiresAt && new Date(row.expiresAt) < new Date()) throw badRequest("This code has expired. Ask your institution for a new one.");
-  if (row.maxUses != null && row.uses >= row.maxUses) throw badRequest("This code has been used the maximum number of times.");
+  if (row.maxUses != null && row.uses >= row.maxUses) throw badRequest("This code is full. Ask your school for a new one.");
   if (row.institutionStatus !== "active") throw forbidden("This institution's account is suspended.");
   return row;
 }
@@ -155,7 +155,7 @@ export async function redeemCode(user: Viewer, raw: string, birthYear?: number |
     }
     const [used] = await tx`update enrollment_codes set uses = uses + 1
       where id = ${code.id} and (max_uses is null or uses < max_uses) returning id`;
-    if (!used) throw badRequest("This code has been used the maximum number of times.");
+    if (!used) throw badRequest("This code is full. Ask your school for a new one.");
     const source = code.purpose === "sponsored" ? "sponsored_code" : "org_code";
     const { created } = await addMember(tx, code.institutionId, user.id, "student", source, code.id);
     await tx`insert into code_redemptions (code_id, institution_id, user_id) values (${code.id}, ${code.institutionId}, ${user.id})
@@ -284,6 +284,11 @@ export async function acceptInvitation(user: Viewer, id: string, birthYear?: num
     if (!user.emailVerified) throw forbidden("Confirm your email address first.");
     if (inv.status !== "pending") throw badRequest(inv.status === "accepted" ? "This invitation has already been accepted." : "This invitation is no longer valid.");
     if (new Date(inv.expiresAt) < new Date()) throw badRequest("This invitation has expired. Ask for a new one.");
+    if (inv.role === "owner") {
+      await tx`select id from institutions where id = ${inv.institutionId} for update`;
+      const [owner] = await tx`select 1 from memberships where institution_id = ${inv.institutionId} and role = 'owner' and status = 'active' and user_id <> ${user.id}`;
+      if (owner) throw badRequest("This organisation already has an administrator. Ask the Algojua team for help.");
+    }
     if (inv.role === "student" && inv.kind === "school" && (birthYear ?? user.birthYear) == null) {
       throw badRequest("Please add your year of birth to join a school.");
     }

@@ -132,7 +132,7 @@ describe("enrollment codes and seats", () => {
     await registerVerified(b, { mode: "personal" });
     const used = await b.post("/api/enroll", { code: code.body.code });
     expect(used.status).toBe(400);
-    expect(used.body.error).toMatch(/maximum/);
+    expect(used.body.error).toMatch(/code is full/);
 
     const c2 = await inst.owner.post("/api/institution/codes", { label: "Revoked" });
     expect((await inst.owner.del(`/api/institution/codes/${c2.body.id}`)).status).toBe(200);

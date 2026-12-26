@@ -62,7 +62,7 @@ function Form() {
       {notStaff && (
         <div className="rounded-xl bg-amber/15 px-3 py-2.5 text-[14px] text-[#7a4a1d]" role="alert">
           You&apos;re signed in, but this account has no staff role at any institution.{" "}
-          <Link href="/app" className="font-semibold underline">Open your learning space</Link> instead, or ask your institution to invite you.
+          <Link href="/app" className="font-semibold underline">Open your learning space</Link> instead, or ask your organisation to invite you.
         </div>
       )}
       <Button type="submit" size="lg" loading={busy} className="w-full">Sign in to the portal</Button>
@@ -76,8 +76,8 @@ function Form() {
 export default function InstitutionLoginPage() {
   return (
     <InstitutionAuthFrame
-      title="Institution portal"
-      subtitle={<>For administrators, teachers and staff. New institution? <Link href="/institution/signup" className="font-semibold text-moss underline-offset-4 hover:underline">Set one up</Link></>}
+      title="Organisation portal"
+      subtitle={<>For administrators, teachers and staff. New organisation? <Link href="/organisations" className="font-semibold text-moss underline-offset-4 hover:underline">Request access</Link></>}
     >
       <Suspense fallback={<div className="h-64" />}>
         <Form />

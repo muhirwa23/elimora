@@ -36,7 +36,6 @@ async function ctx(phone = false) {
 }
 async function signUpSelf(p, name, email, password, next) {
   await p.goto(`${BASE}/signup${next ? `?next=${encodeURIComponent(next)}` : ""}`);
-  await p.getByRole("radio", { name: /on my own/i }).click();
   await p.getByLabel("Your name").fill(name);
   await p.getByLabel("Email").fill(email);
   await p.getByLabel(/password/i).first().fill(password);
@@ -135,7 +134,6 @@ await flow(4, "The admin creates a teacher account (invitation, sign-up, accepta
   await T.p.goto(invite);
   await T.p.getByRole("button", { name: /create an account/i }).click();
   await T.p.waitForURL(/signup/);
-  await T.p.getByRole("radio", { name: /on my own/i }).click();
   await T.p.getByLabel("Your name").fill(people.teacher.name);
   await T.p.getByLabel("Email").fill(people.teacher.email);
   await T.p.getByLabel(/password/i).first().fill(pw);
@@ -144,7 +142,8 @@ await flow(4, "The admin creates a teacher account (invitation, sign-up, accepta
   await T.p.goto(await waitMail(people.teacher.email));
   await T.p.waitForURL(/\/invite\//);
   await T.p.getByRole("button", { name: /accept invitation/i }).click();
-  await T.p.waitForURL(/\/app/);
+  // Staff go straight to the organisation portal after accepting.
+  await T.p.waitForURL(/\/institution/);
   await A.p.goto(`${BASE}/institution/staff`);
   await A.p.getByText(people.teacher.name).first().waitFor();
   await shot(A.p, "04-staff-list");
@@ -255,7 +254,7 @@ await flow(9, "The institution manages licences and enrolment capacity", async (
   await Y.p.getByRole("button", { name: /join with a code/i }).first().click();
   await Y.p.getByLabel("Code").fill(oneSeat);
   await Y.p.getByRole("dialog").getByRole("button", { name: /^join$/i }).click();
-  await Y.p.getByText(/used|no longer|limit/i).first().waitFor();
+  await Y.p.getByText(/code is full|no longer|limit/i).first().waitFor();
   await shot(Y.p, "09-code-limit-reached");
   // The admin asks for more places; the Algojua team (granted on the server) answers with a licence.
   await A.p.goto(`${BASE}/institution/licence`);
@@ -327,7 +326,6 @@ await flow(11, "Edge cases: duplicate sign-up, bad and expired codes, invalid in
   const E = await ctx();
   // Duplicate registration does not create a second account or reveal anything more than a normal sign-up.
   await E.p.goto(`${BASE}/signup`);
-  await E.p.getByRole("radio", { name: /on my own/i }).click();
   await E.p.getByLabel("Your name").fill("Someone Else");
   await E.p.getByLabel("Email").fill(people.learner.email);
   await E.p.getByLabel(/password/i).first().fill("another-pass-123");

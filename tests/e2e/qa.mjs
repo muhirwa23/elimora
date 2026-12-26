@@ -282,7 +282,6 @@ watch(fp, "forms");
 const formEmail = `qa-f-${stamp}@example.com`;
 await step("sign up through the form", async () => {
   await fp.goto(BASE + "/signup");
-  await fp.getByRole("radio", { name: /on my own/i }).click();
   await fp.getByLabel("Your name").fill("Form Person");
   await fp.getByLabel("Email").fill(formEmail);
   await fp.getByLabel(/password/i).first().fill("FormPass-123");

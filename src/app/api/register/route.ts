@@ -30,7 +30,7 @@ const body = z.discriminatedUnion("mode", [
   z.object({
     mode: z.literal("code"),
     code: z.string().trim().min(4).max(20),
-    /** What the learner said they were joining: a sponsored programme or a school/university. */
+    /** Older clients said what they were joining; the current sign-up form doesn't send it. */
     expect: z.enum(["institution", "sponsored"]).optional(),
     birthYear: z.coerce.number().int().min(1930).max(thisYear - 5).optional(),
     ...common,
@@ -48,10 +48,10 @@ export const POST = route(async (req) => {
   if (input.mode === "code") {
     const code = await checkCode(sql, input.code);
     if (input.expect === "sponsored" && code.purpose !== "sponsored") {
-      throw badRequest(`This code is for ${code.institutionName}, not a sponsored programme. Choose "School or university code" instead.`);
+      throw badRequest(`This code is for ${code.institutionName}, not a sponsored programme.`);
     }
     if (input.expect === "institution" && code.purpose === "sponsored") {
-      throw badRequest(`This is a sponsored programme code from ${code.institutionName}. Choose "Sponsored programme" instead.`);
+      throw badRequest(`This is a sponsored programme code from ${code.institutionName}.`);
     }
     if (code.institutionKind === "school" && !input.birthYear) throw badRequest("Please add your year of birth to join a school.");
   }

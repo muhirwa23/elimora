@@ -7,6 +7,7 @@ import { AuthCard } from "@/components/AuthCard";
 import { Button, ErrorNote, Input, Label, Spinner } from "@/components/ui";
 
 const ROLE: Record<string, string> = {
+  owner: "its administrator",
   admin: "an institution admin", coordinator: "a department coordinator", course_admin: "a course administrator",
   teacher: "a teacher", contributor: "a material contributor", student: "a student",
 };
@@ -39,10 +40,10 @@ export default function InvitePage() {
       <p>You&apos;re invited to join <strong className="text-ink">{data.institutionName}</strong> on Algojua as {ROLE[data.role] ?? data.role}. The invitation was sent to <strong className="text-ink">{data.email}</strong>.</p>
       {!data.signedIn ? (
         <div className="space-y-2">
-          <p>Sign in with that email to accept, or create an account with it first.</p>
+          <p>New to Algojua? Create an account with that email first. Already have one? Sign in with it.</p>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => router.push(`/login?next=${encodeURIComponent(here)}`)}>Sign in</Button>
-            <Button variant="outline" onClick={() => router.push(`/signup?next=${encodeURIComponent(here)}`)}>Create an account</Button>
+            <Button size="lg" onClick={() => router.push(`/signup?next=${encodeURIComponent(here)}&email=${encodeURIComponent(data.email)}`)}>Create an account</Button>
+            <Button size="lg" variant="outline" onClick={() => router.push(`/login?next=${encodeURIComponent(here)}`)}>I already have one: sign in</Button>
           </div>
         </div>
       ) : !data.matchesUser ? (
@@ -57,7 +58,8 @@ export default function InvitePage() {
             setBusy(true);
             try {
               await api(`/api/invitations/${id}`, { body: needYear ? { birthYear: Number(birthYear) } : {} });
-              router.push("/app");
+              // Staff go to the organisation portal; students to their courses.
+              router.push(data.role === "student" ? "/app" : "/institution");
             } catch (e2) {
               setErr((e2 as Error).message);
               setBusy(false);
@@ -71,7 +73,7 @@ export default function InvitePage() {
             </label>
           )}
           <ErrorNote>{err}</ErrorNote>
-          <Button type="submit" loading={busy}>Accept invitation</Button>
+          <Button type="submit" size="lg" loading={busy}>Accept invitation</Button>
         </form>
       )}
     </AuthCard>

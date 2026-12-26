@@ -55,6 +55,17 @@ export default function InstitutionDashboard() {
         }
       />
 
+      {!mine && s.active === 0 && ov.permissions.codes && (
+        <section className="rounded-2xl border border-moss/25 bg-sage/40 p-5" data-testid="first-steps" aria-labelledby="first-steps-title">
+          <h2 id="first-steps-title" className="text-[16px] font-bold">Get {ov.institution.name} started</h2>
+          <ol className="mt-3 grid gap-2 text-[14px] text-ink-2 sm:grid-cols-3">
+            <li><Link href="/institution/staff" className="flex min-h-11 items-start gap-2 rounded-xl bg-paper px-3 py-2.5 hover:bg-cream"><span className="grid size-5 shrink-0 place-items-center rounded-full bg-ink text-[11px] font-bold text-lime">1</span>Invite your staff</Link></li>
+            <li><Link href="/institution/courses" className="flex min-h-11 items-start gap-2 rounded-xl bg-paper px-3 py-2.5 hover:bg-cream"><span className="grid size-5 shrink-0 place-items-center rounded-full bg-ink text-[11px] font-bold text-lime">2</span>Create your first course</Link></li>
+            <li><Link href="/institution/codes?new=1" className="flex min-h-11 items-start gap-2 rounded-xl bg-paper px-3 py-2.5 hover:bg-cream"><span className="grid size-5 shrink-0 place-items-center rounded-full bg-ink text-[11px] font-bold text-lime">3</span>Make an enrollment code for students</Link></li>
+          </ol>
+        </section>
+      )}
+
       {(seatsLow || (licenceEnds !== null && licenceEnds <= 14) || s.consentPending > 0) && (
         <div className="space-y-2">
           {seatsLow && <Alert>Only {data.seats!.available} of {data.seats!.seats} student places are left on your licence. New students can&apos;t join once they run out.</Alert>}
@@ -66,7 +77,7 @@ export default function InstitutionDashboard() {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Enrolled students" value={s.active} note={`${s.suspended} suspended · ${s.deactivated} closed`} href={ov.permissions.reports ? "/institution/students" : undefined} />
         <Stat label="Active this week" value={s.active7} note={s.active ? `${Math.round((s.active7 / s.active) * 100)}% of enrolled · ${s.active30} this month` : "No students yet"} tone={s.active && s.active7 / s.active >= 0.5 ? "good" : undefined} />
-        <Stat label="Inactive 14+ days" value={s.inactive14} note={s.inactive14 ? "Worth a nudge from their teacher" : "Everyone has been active"} tone={s.inactive14 ? "warn" : "good"} />
+        <Stat label="Inactive 14+ days" value={s.inactive14} note={s.inactive14 ? "Worth a nudge from their teacher" : s.active ? "Everyone has been active" : "No students yet"} tone={s.inactive14 ? "warn" : s.active ? "good" : undefined} />
         {data.seats ? (
           <div className="rounded-[var(--radius-card)] border border-line bg-paper p-4 shadow-[var(--shadow-soft)]">
             <div className="text-[13px] font-semibold text-muted">Licence places used</div>
@@ -124,7 +135,11 @@ export default function InstitutionDashboard() {
         <Card className="p-5">
           <h2 className="text-[15px] font-bold">Not active for 14 days</h2>
           {data.needAttention.length === 0 ? (
-            <p className="mt-3 rounded-xl bg-mint/30 px-3 py-3 text-[14px]">Every enrolled student has done some work in the last two weeks.</p>
+            s.active ? (
+              <p className="mt-3 rounded-xl bg-mint/30 px-3 py-3 text-[14px]">Every enrolled student has done some work in the last two weeks.</p>
+            ) : (
+              <p className="mt-3 rounded-xl bg-cream px-3 py-3 text-[14px] text-ink-3">No students yet. Students who haven&apos;t worked for two weeks show here.</p>
+            )
           ) : (
             <ul className="mt-2 divide-y divide-line">
               {data.needAttention.map((p) => (

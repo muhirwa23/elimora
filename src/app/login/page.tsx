@@ -4,35 +4,18 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { api, ApiError } from "@/lib/client/api";
-import { Button, ErrorNote, Input, Label, Logo } from "@/components/ui";
+import { Button, ErrorNote, Input, Label } from "@/components/ui";
+import { AuthShell } from "@/components/AuthShell";
 
-/** Only same-site paths are allowed as a redirect target. */
+/** Only same-site paths are allowed as a redirect target (no "//", backslashes or control characters). */
 function safeNext(next: string | null): string {
-  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return "/app";
-  return next;
-}
-
-function BrandPanel() {
-  return (
-    <aside className="relative hidden overflow-hidden bg-ink p-10 text-paper lg:flex lg:flex-col lg:justify-between">
-      <Link href="/" aria-label="Algojua home">
-        <Logo light />
-      </Link>
-      <div className="max-w-md">
-        <p className="font-hand text-[28px] leading-tight text-lime">Welcome back.</p>
-        <h2 className="mt-3 text-[30px] font-extrabold leading-tight">Your class notes are waiting, and so is your tutor.</h2>
-        <ul className="mt-6 space-y-2.5 text-[15px] text-paper/80">
-          <li className="flex gap-2"><span className="mt-2 size-1.5 shrink-0 rounded-full bg-lime" />Answers that point to the page they came from</li>
-          <li className="flex gap-2"><span className="mt-2 size-1.5 shrink-0 rounded-full bg-lime" />Flashcards that come back when you&apos;re about to forget</li>
-          <li className="flex gap-2"><span className="mt-2 size-1.5 shrink-0 rounded-full bg-lime" />Practice exams in the style of past papers</li>
-        </ul>
-      </div>
-      <p className="text-[13px] text-paper/50">Made in Kigali for students and lecturers.</p>
-      <svg aria-hidden className="pointer-events-none absolute -bottom-10 -right-10 w-80 opacity-20" viewBox="0 0 200 200" fill="none">
-        <path d="M20 160h40c20 0 15-40 35-40h15c20 0 15-45 35-45h10c20 0 15-35 35-45" stroke="#d5f07b" strokeWidth="14" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </aside>
-  );
+  if (!next || !next.startsWith("/") || /[\\\u0000-\u001f\u007f]/.test(next) || /^\/[\/\s%]/.test(next)) return "/app";
+  try {
+    const u = new URL(next, "https://algojua.invalid");
+    return u.origin === "https://algojua.invalid" ? `${u.pathname}${u.search}${u.hash}` : "/app";
+  } catch {
+    return "/app";
+  }
 }
 
 function LoginForm() {
@@ -72,16 +55,16 @@ function LoginForm() {
     <form onSubmit={submit} className="space-y-4" noValidate>
       <label className="block">
         <Label>Email</Label>
-        <Input type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@school.rw" autoFocus />
+        <Input type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoFocus />
       </label>
       <label className="block">
         <Label>Password</Label>
         <div className="relative">
-          <Input type={show ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="pr-11" />
+          <Input type={show ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="pr-12" />
           <button
             type="button"
             onClick={() => setShow((s) => !s)}
-            className="absolute inset-y-0 right-1 my-auto grid size-9 place-items-center rounded-lg text-muted hover:bg-sage hover:text-ink"
+            className="absolute inset-y-0 right-0.5 my-auto grid size-11 place-items-center rounded-lg text-muted hover:bg-sage hover:text-ink"
             aria-label={show ? "Hide password" : "Show password"}
             aria-pressed={show}
           >
@@ -89,42 +72,45 @@ function LoginForm() {
           </button>
         </div>
       </label>
+      <p className="-mt-2 text-right text-[13px]">
+        <Link href="/forgot-password" className="inline-block py-2.5 font-semibold text-moss underline-offset-4 hover:underline">Forgot your password?</Link>
+      </p>
       {linkError && !error && <ErrorNote>{linkError}</ErrorNote>}
       <ErrorNote>{error}</ErrorNote>
       <Button type="submit" size="lg" loading={busy} className="w-full">
         Sign in
       </Button>
-      <p className="text-center text-[14px]">
-        <Link href="/forgot-password" className="font-semibold text-moss underline-offset-4 hover:underline">Forgot your password?</Link>
-      </p>
     </form>
   );
 }
 
 export default function LoginPage() {
   return (
-    <div className="grid min-h-screen bg-paper lg:grid-cols-[1fr_minmax(420px,44%)]">
-      <main className="flex flex-col px-5 py-6 sm:px-10">
-        <div className="lg:hidden">
-          <Link href="/" aria-label="Algojua home">
-            <Logo />
+    <AuthShell
+      title="Welcome back"
+      subtitle={
+        <>
+          New to Algojua?{" "}
+          <Link href="/signup" className="font-semibold text-moss underline-offset-4 hover:underline">
+            Create an account
           </Link>
-        </div>
-        <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-10">
-          <h1 className="text-[28px] font-extrabold">Sign in</h1>
-          <p className="mb-7 mt-1 text-[15px] text-muted">
-            New here?{" "}
-            <Link href="/signup" className="font-semibold text-moss underline-offset-4 hover:underline">
-              Create an account
-            </Link>
-          </p>
-          <Suspense fallback={<div className="h-64" />}>
-            <LoginForm />
-          </Suspense>
-        </div>
-        <p className="text-center text-[12px] text-muted">Your school&apos;s data is kept private and used only to help you learn.</p>
-      </main>
-      <BrandPanel />
-    </div>
+        </>
+      }
+      copy={{
+        kicker: "Welcome back.",
+        heading: "Your class notes are waiting, and so is your tutor.",
+        points: ["Answers that point to the page they came from", "Flashcards that come back when you're about to forget", "Practice exams in the style of past papers"],
+      }}
+    >
+      <Suspense fallback={<div className="h-64" />}>
+        <LoginForm />
+      </Suspense>
+      <p className="mt-6 rounded-2xl border border-line bg-cream/60 px-4 py-3 text-center text-[13px] text-ink-3">
+        Running Algojua for an organisation?{" "}
+        <Link href="/institution/login" className="font-semibold text-moss underline-offset-4 hover:underline">
+          Sign in to the organisation portal
+        </Link>
+      </p>
+    </AuthShell>
   );
 }
