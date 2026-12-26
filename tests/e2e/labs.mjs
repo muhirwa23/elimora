@@ -32,17 +32,21 @@ const until = async (fn, ms = 60000, every = 400) => {
 
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH, args: ["--no-sandbox"] } : {});
 async function person(body, ip, viewport = { width: 1280, height: 900 }) {
-  const ctx = await browser.newContext({ viewport, extraHTTPHeaders: { "x-forwarded-for": ip } });
+  // The test's own address goes only on requests to our API: a custom header on every request would make the
+  // browser ask permission (a CORS preflight) for the public Pyodide files, which no real visitor's browser does.
+  const ctx = await browser.newContext({ viewport });
   ctx.setDefaultTimeout(15000);
+  await ctx.route(/\/api\//, (r) => r.continue({ headers: { ...r.request().headers(), "x-forwarded-for": ip } }));
+  const hdr = { origin: BASE, "x-forwarded-for": ip };
   const em = body.email;
-  const r = await ctx.request.post(`${BASE}/api/register`, { data: { name: "Lab Person", password: `LabPass-${stamp}`, ...body }, headers: { origin: BASE } });
+  const r = await ctx.request.post(`${BASE}/api/register`, { data: { name: "Lab Person", password: `LabPass-${stamp}`, ...body }, headers: hdr });
   if (!r.ok()) throw new Error(`register ${r.status()} ${await r.text()}`);
   await sleep(500);
-  await ctx.request.get(BASE + mailLink(em).replace(/^https?:\/\/[^/]+/, ""), { maxRedirects: 0 });
-  const s = await ctx.request.post(`${BASE}/api/auth/sign-in/email`, { data: { email: em, password: `LabPass-${stamp}` }, headers: { origin: BASE } });
+  await ctx.request.get(BASE + mailLink(em).replace(/^https?:\/\/[^/]+/, ""), { maxRedirects: 0, headers: hdr });
+  const s = await ctx.request.post(`${BASE}/api/auth/sign-in/email`, { data: { email: em, password: `LabPass-${stamp}` }, headers: hdr });
   if (!s.ok()) throw new Error(`sign in ${s.status()}`);
   const call = async (method, p, data) => {
-    const res = await ctx.request.fetch(BASE + p, { method, data, headers: { origin: BASE } });
+    const res = await ctx.request.fetch(BASE + p, { method, data, headers: hdr });
     return res.json().catch(() => ({}));
   };
   return { ctx, em, call };
@@ -58,7 +62,7 @@ const wb = (await lecturer.call("POST", `/api/documents/${doc.id}/study-sets`, {
 await until(async () => q(`select status from study_sets where id='${wb}'`) === "ready", 90000);
 const stored = JSON.parse(q(`select content::text from study_sets where id='${wb}'`));
 const labs = stored.sections.flatMap((s) => s.steps.filter((st) => st.lab).map((st) => st.lab));
-check("the lesson keeps its three labs", labs.map((l) => l.kind).join(",") === "graph,sheet,code", labs.map((l) => l.kind).join(","));
+check("the lesson keeps its four labs", labs.map((l) => l.kind + (l.language ? `:${l.language}` : "")).join(",") === "graph,sheet,code:javascript,code:python", labs.map((l) => l.kind).join(","));
 check("the graph task's answer is computed by Algojua (7), not the AI's 99", labs[0]?.task?.answer === 7, String(labs[0]?.task?.answer));
 check("the sheet task's answer comes from its solution formula, and its cell starts empty", labs[1]?.task?.answer === 97000 && labs[1]?.cells?.B6 === undefined);
 
@@ -72,7 +76,7 @@ await page.goto(`${BASE}/app/docs/${doc.id}?set=${wb}`);
 await page.getByRole("button", { name: /start lesson/i }).first().click();
 
 // 1. Graph lab
-const liveLab = (kind) => page.locator(`[data-testid="lab-card"][data-lab-kind="${kind}"]`);
+const liveLab = (kind) => page.locator(`[data-testid="lab-card"][data-lab-kind="${kind}"]`).first();
 const graphUp = await until(async () => (await liveLab("graph").getByRole("button", { name: "Check" }).count()) > 0, 90000);
 check("the lesson stops at the graph lab and waits", graphUp);
 const g = liveLab("graph");
@@ -130,12 +134,35 @@ check("the corrected code passes both tests", (await cl.locator('[data-pass="tru
 await cl.getByRole("button", { name: /Done, carry on|Move on/ }).click();
 check("finishing the code lab shows the tests passed", await until(async () => (await cl.locator('[data-lab-outcome="right"]').count()) > 0, 5000));
 
+// 4. Python code lab
+const pyLab = page.locator('[data-testid="lab-card"][data-lab-kind="code"]').nth(1);
+const pyUp = await until(async () => (await pyLab.getByRole("button", { name: "Run" }).count()) > 0, 90000);
+check("the lesson carries on to the Python lab", pyUp && /Python/.test(await pyLab.innerText()));
+await pyLab.getByLabel("Your code").fill(`def square(n):\n    print("squaring", n)\n    return n * n\nimport js\ntry:\n    r = await js.fetch("${BASE}/api/me")\n    print("net:", r.status)\nexcept Exception as e:\n    print("net: blocked")`);
+const tPy = Date.now();
+await pyLab.getByRole("button", { name: "Run" }).click();
+const pyRan = await until(async () => (await pyLab.locator('[data-pass="true"]').count()) === 2, 120000, 500);
+const pyOut = await pyLab.getByTestId("code-result").innerText().catch(() => "");
+check("Python runs from our own site and both tests pass", pyRan, `${Date.now() - tPy} ms; ${pyOut.replace(/\n/g, " / ").slice(0, 160)}`);
+check("Python's print output shows, once per call", (pyOut.match(/squaring 4/g) ?? []).length === 1);
+check("Python code can't reach the site", /net: blocked/.test(pyOut), pyOut.split("\n").find((l) => l.startsWith("net")) ?? "");
+await pyLab.getByLabel("Your code").fill("def square(n):\n    while True:\n        pass");
+const tLoop = Date.now();
+await pyLab.getByRole("button", { name: "Run" }).click();
+await until(async () => /stopped/i.test(await pyLab.getByTestId("code-result").innerText()), 15000);
+check("an endless Python loop is stopped", Date.now() - tLoop < 12000, `${Date.now() - tLoop} ms`);
+await pyLab.getByLabel("Your code").fill("def square(n):\n    return n * n");
+await pyLab.getByRole("button", { name: "Run" }).click();
+check("Python starts again after being stopped", await until(async () => (await pyLab.locator('[data-pass="true"]').count()) === 2, 120000, 500));
+await page.screenshot({ path: path.join(OUT, "05-python-lab.png") });
+await pyLab.getByRole("button", { name: /Done, carry on/ }).click();
+
 // Memory
 await sleep(1500);
 const events = q(`select string_agg(e.label || ':' || e.outcome || ':' || coalesce(e.detail->>'mistake',''), ' | ' order by e.id) from learner_events e join users u on u.id = e.user_id where u.email='${student.em}' and e.kind='lab'`);
-check("the tutor's memory has all three labs", events.split(" | ").length === 3, events);
+check("the tutor's memory has all four labs", events.split(" | ").length === 4, events);
 check("the graph mistake is remembered in plain words", /Straight-line graphs:0:Got 8 instead of 7 in the graph lab/.test(events), events);
-check("the sheet and code results are remembered as right", /A monthly budget:1:/.test(events) && /A first function in code:1:/.test(events));
+check("the sheet and code results are remembered as right", /A monthly budget:1:/.test(events) && /A first function in code:1:/.test(events) && /The same idea in Python:1:/.test(events));
 check("what the student did is kept with it", q(`select detail->>'work' from learner_events e join users u on u.id = e.user_id where u.email='${student.em}' and e.kind='lab' and e.label='A monthly budget'`) === "B6: =SUM(B2:B5)");
 
 // Phone

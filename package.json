@@ -11,7 +11,7 @@
     "migrate": "tsx scripts/migrate.ts",
     "worker": "tsx scripts/worker.ts",
     "test": "vitest run",
-    "postinstall": "node scripts/copy-pdf-worker.cjs",
+    "postinstall": "node scripts/copy-pdf-worker.cjs && node scripts/copy-pyodide.cjs",
     "test:api": "vitest run -c vitest.api.config.ts",
     "check:auth-schema": "tsx scripts/auth-schema-check.ts"
   },
@@ -35,6 +35,7 @@
     "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",
     "postgres": "^4.3.0",
+    "pyodide": "314.0.8",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "^10.1.0",

@@ -3,18 +3,21 @@ import { useState } from "react";
 import { Check, Play, X } from "lucide-react";
 import type { CodeLab as CodeLabSpec } from "@/lib/study/lab";
 import { Button, cn } from "@/components/ui";
-import { runJavaScript, type RunResult } from "./runCode";
+import { runJavaScript, runPython, type RunResult } from "./runCode";
 
 /** A code box: the student writes JavaScript, runs it in a locked-off box, and sees the lesson's tests pass or fail. */
 export function CodeLab({ lab, onRun }: { lab: CodeLabSpec; onRun?: (code: string, r: RunResult) => void }) {
   const [code, setCode] = useState(lab.starter);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<RunResult | null>(null);
+  const [loadingPython, setLoadingPython] = useState(false);
+  const python = lab.language === "python";
 
   const run = async () => {
     setRunning(true);
     try {
-      const r = await runJavaScript(code, lab.tests);
+      const r = python ? await runPython(code, lab.tests, { onLoading: () => setLoadingPython(true) }) : await runJavaScript(code, lab.tests);
+      setLoadingPython(false);
       setResult(r);
       onRun?.(code, r);
     } finally {
@@ -26,7 +29,7 @@ export function CodeLab({ lab, onRun }: { lab: CodeLabSpec; onRun?: (code: strin
     <div className="flex flex-col gap-2" data-lab="code">
       <div className="overflow-hidden rounded-xl border border-line bg-[#1f2a24]">
         <div className="flex items-center justify-between px-3 py-1.5 text-[12px] font-semibold text-[#cfe3c6]">
-          <span>JavaScript</span>
+          <span>{python ? "Python" : "JavaScript"}</span>
           <Button size="sm" variant="lime" onClick={run} loading={running} icon={<Play className="size-3.5" />}>
             Run
           </Button>
@@ -39,9 +42,10 @@ export function CodeLab({ lab, onRun }: { lab: CodeLabSpec; onRun?: (code: strin
               e.preventDefault();
               const t = e.currentTarget;
               const { selectionStart: a, selectionEnd: b } = t;
-              const next = code.slice(0, a) + "  " + code.slice(b);
+              const pad = python ? "    " : "  ";
+              const next = code.slice(0, a) + pad + code.slice(b);
               setCode(next);
-              requestAnimationFrame(() => t.setSelectionRange(a + 2, a + 2));
+              requestAnimationFrame(() => t.setSelectionRange(a + pad.length, a + pad.length));
             } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
               e.preventDefault();
               void run();
@@ -55,6 +59,7 @@ export function CodeLab({ lab, onRun }: { lab: CodeLabSpec; onRun?: (code: strin
           className="block w-full resize-y bg-transparent px-3 pb-3 font-mono text-[13.5px] leading-relaxed text-[#f3f0e4] outline-none"
         />
       </div>
+      {running && loadingPython && <p className="text-[12.5px] text-muted" role="status">Getting Python ready. The first time takes a little while (about 12 MB), then it&apos;s quick.</p>}
       {result && (
         <div className="grid gap-2" data-testid="code-result">
           {result.error && <p className="rounded-lg bg-coral/10 px-3 py-2 font-mono text-[13px] text-coral">{result.error}</p>}

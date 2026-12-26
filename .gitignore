@@ -44,3 +44,6 @@ next-env.d.ts
 /tmp
 .env*
 !.env.example
+
+# Copied from node_modules by scripts/copy-pyodide.cjs
+/public/pyodide/

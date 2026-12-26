@@ -83,6 +83,18 @@ const labLesson = {
         },
       ],
     },
+    {
+      title: "The same idea in Python",
+      steps: [
+        {
+          say: "Now the same kind of function in Python.",
+          board: [],
+          mark: null,
+          pages: [3],
+          lab: { kind: "code", title: "Square a number", language: "python", starter: "def square(n):\n    pass", tests: [{ call: "square(4)", expect: "16" }, { call: "square(-3)", expect: "9" }], task: { prompt: "Make square return n times n.", explain: "return n * n sends the square back." } },
+        },
+      ],
+    },
   ],
 };
 

@@ -68,7 +68,7 @@ export type SheetLab = Extract<Lab, { kind: "sheet" }>;
 export type CodeLab = Extract<Lab, { kind: "code" }>;
 export type LabTask = NonNullable<GraphLab["task"]>;
 
-export const LAB_LANGUAGES = ["javascript"] as const; // python follows once its runner ships
+export const LAB_LANGUAGES = ["javascript", "python"] as const;
 
 /**
  * Checks a lab from a lesson and settles its answer key. Formulas must parse with Algojua's own engine; a graph
@@ -169,7 +169,7 @@ export function labGuide(): string {
    {"kind":"sheet","title":string,"cols":2-6,"rows":2-14,"cells":{"A1":"Item","B1":"Cost","A2":"Rent","B2":"50000",...},
     "task":{"prompt": what to work out,"cell": the empty cell where the student writes the formula or number,"solution": the right formula for that cell, like "=SUM(B2:B5)","unit"?:string,"explain": one sentence}}
      Use for budgets, accounting, statistics, percentages, tables of numbers. Formulas: + - * / ^ %, SUM, AVERAGE, MIN, MAX, COUNT, MEDIAN, ROUND.
-   {"kind":"code","title":string,"language":"javascript","starter": a few lines to start from,"tests":[{"call": a JavaScript expression like "add(2, 3)","expect": its exact expected value as JSON, like "5"}] (2-4),"task":{"prompt": what to write,"explain": one sentence}}
+   {"kind":"code","title":string,"language":"python" or "javascript" (the language the material teaches; python when unsure),"starter": a few lines to start from,"tests":[{"call": an expression in that language like "add(2, 3)","expect": its exact expected value as JSON, like "5" or "\"hello\"" or "[1, 2]"}] (2-4),"task":{"prompt": what to write,"explain": one sentence}}
      Use for programming topics only.
    A step with a lab has no "check". Its "say" introduces the lab ("Now try it yourself on the graph below").`;
 }

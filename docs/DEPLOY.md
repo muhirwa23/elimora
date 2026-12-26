@@ -98,3 +98,11 @@ its link (Gemini API video understanding; public videos only; Google's free tier
 Optional: `GEMINI_VIDEO_MODEL` (default: `GEMINI_MODEL`, then `gemini-3.8-flash`). Migration 0008 adds the `video`
 kind; a host that hasn't run it gets the same change from the app the first time someone adds a video.
 
+
+## Labs in lessons (Dec 26)
+
+- Python for the code lab is served from `/pyodide/` (about 13 MB, copied from `node_modules/pyodide` by `postinstall`;
+  the folder is not in git). If the copy fails during install, the code lab says Python didn't start and JavaScript
+  labs still work. Check after a deploy: `https://<site>/pyodide/pyodide.asm.wasm` answers 200 with
+  `Content-Type: application/wasm` and `Access-Control-Allow-Origin: *`.
+- Migration 0010 widens the learner memory event kinds; the app applies it by itself at first use if it hasn't run.

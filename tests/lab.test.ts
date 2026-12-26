@@ -94,7 +94,8 @@ describe("labs in a lesson", () => {
     expect(step.check).toBeNull();
     expect(step.lab).toMatchObject({ kind: "code", tests: [{ call: "add(2, 3)", expect: "5" }] });
   });
-  it("keeps Python out until its runner ships", () => {
-    expect(normaliseLab({ kind: "code", language: "python", starter: "x = 1" })).toMatchObject({ language: "javascript" });
+  it("takes Python and JavaScript code labs, and turns an unknown language into JavaScript", () => {
+    expect(normaliseLab({ kind: "code", language: "python", starter: "x = 1" })).toMatchObject({ language: "python" });
+    expect(normaliseLab({ kind: "code", language: "cobol", starter: "x" })).toMatchObject({ language: "javascript" });
   });
 });
