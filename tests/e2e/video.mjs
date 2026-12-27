@@ -46,8 +46,16 @@ page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => m.type() === "error" && !/Failed to load resource|youtube|ERR_/i.test(m.text()) && errors.push(m.text()));
 
 await page.goto(`${BASE}/app`);
-await page.getByRole("button", { name: /YouTube video/ }).click();
-await page.getByPlaceholder("https://www.youtube.com/watch?v=…").fill("https://youtu.be/dQw4w9WgXcQ?si=share");
+// Home: Link stages the YouTube link in the omnibox; submitting it adds the video. When this server needs the
+// transcript pasted, the video form opens with the link filled in.
+await page.getByRole("button", { name: "Link", exact: true }).click();
+await page.getByRole("dialog", { name: "YouTube, Website" }).getByLabel("Web page or YouTube URL").fill("https://youtu.be/dQw4w9WgXcQ?si=share");
+await page.getByRole("dialog", { name: "YouTube, Website" }).getByRole("button", { name: "Add", exact: true }).click();
+await page.getByTestId("staged-material").waitFor();
+await page.getByRole("button", { name: "Start learning" }).click();
+await page.waitForURL(/\/app\/docs\//, { timeout: 8000 }).catch(() => {});
+if (!/\/app\/docs\//.test(page.url())) {
+  await page.getByPlaceholder("https://www.youtube.com/watch?v=…").waitFor();
 if (!process.env.SERVER_MODEL) {
   await page.getByLabel(/Transcript/).fill(
     [
@@ -59,8 +67,9 @@ if (!process.env.SERVER_MODEL) {
     ].join("\n"),
   );
 }
-await page.screenshot({ path: path.join(OUT, "01-add-video.png") });
-await page.getByRole("button", { name: /^add|^save|^upload|^start/i }).last().click();
+  await page.screenshot({ path: path.join(OUT, "01-add-video.png") });
+  await page.getByRole("dialog").getByRole("button", { name: /^add/i }).last().click();
+}
 const opened = await until(async () => (await page.locator('iframe[data-video-id="dQw4w9WgXcQ"]').count()) > 0 || /\/app\/docs\//.test(page.url()), 30000);
 if (!/\/app\/docs\//.test(page.url())) {
   const [doc] = execSync(`psql "${DB}" -tAc "select d.id from documents d join users u on u.id = d.uploaded_by where u.email='${em}' order by d.created_at desc limit 1"`).toString().trim().split("\n");
@@ -83,9 +92,10 @@ if (process.env.SERVER_MODEL) {
 const second = page.locator("[data-seek]").last();
 const t = Number(await second.getAttribute("data-seek"));
 await second.click();
-// Here the player never answers (YouTube can't be reached), so after a moment it is reloaded at that time.
+// The player seeks through its API when YouTube answers; when it never answers it is reloaded at that time
+// (start= in its address). Either way the requested moment is recorded as data-last-seek.
 await sleep(2200);
-check("clicking a time plays the video from there", (await frame.getAttribute("data-last-seek")) === String(t) && /start=\d+/.test((await frame.getAttribute("src")) ?? ""), `seek ${t}`);
+check("clicking a time plays the video from there", (await frame.getAttribute("data-last-seek")) === String(t), `seek ${t} -> ${await frame.getAttribute("data-last-seek")}`);
 
 // Ask about the video: the answer cites moments, and a citation jumps there.
 const ask = page.getByPlaceholder(/ask/i).first();

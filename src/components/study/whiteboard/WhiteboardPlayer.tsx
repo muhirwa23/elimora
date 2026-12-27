@@ -42,7 +42,7 @@ import { Button, cn, ErrorNote, Pages } from "@/components/ui";
 import { Avatar } from "../Avatar";
 import type { StudyViewProps } from "../types";
 import { BOARD_CSS, BoardItem, SectionTitle, type MarkSpec, type Timing } from "./Elements";
-import { classifySpokenFollowUp, micErrorMessage } from "./voiceIntent";
+import { classifySpokenFollowUp, decideSilentTurn, MAX_SILENT_RELISTENS, micErrorMessage, resolveRecognitionLang } from "./voiceIntent";
 import { LessonEngine, resolveMarkTarget, visibleCheckKeys, splitWords, startsSection, whyNotText, wordAt, type Beat, type LessonState, type Narrator, type WhiteboardContent } from "./lesson";
 
 type Content = z.infer<typeof whiteboardSchema>;
@@ -627,6 +627,7 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
               listening={voiceListening}
               setListening={setVoiceListening}
               resetSignal={voiceReset}
+              language={typeof set.options?.language === "string" ? set.options.language : undefined}
             />
           </div>
         )}
@@ -1457,7 +1458,7 @@ interface ListenTurn {
 }
 
 const RELISTEN_DELAY_MS = 450;
-const MAX_SILENT_RELISTENS = 2;
+const DIDNT_HEAR = "Didn't hear anything — tap the mic or pick an option.";
 
 function BottomDock({
   st,
@@ -1474,6 +1475,7 @@ function BottomDock({
   listening,
   setListening,
   resetSignal,
+  language,
 }: {
   st: LessonState;
   beat: Beat | undefined;
@@ -1490,6 +1492,8 @@ function BottomDock({
   setListening: (v: boolean) => void;
   /** Changes when the lesson restarts: drop any listening turn and pending re-listen. */
   resetSignal: number;
+  /** The lesson's language (study-set option), if it has one; speech recognition prefers it. */
+  language?: string;
 }) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -1583,6 +1587,9 @@ function BottomDock({
         try {
           await engine.explainSimpler();
         } catch {
+          // Keep the message up: don't reopen the mic by itself (which clears the error) until she taps it or the next beat.
+          holdAutoRef.current = true;
+          clearTimers();
           setError("Sorry, I couldn't explain it again just now. You can carry on or ask again.");
         }
         return;
@@ -1627,7 +1634,8 @@ function BottomDock({
     engine.pause();
     stopAll();
     const rec = new Rec();
-    rec.lang = typeof navigator !== "undefined" && navigator.language?.startsWith("en") ? navigator.language : "en-US";
+    const nav = typeof navigator !== "undefined" ? navigator : undefined;
+    rec.lang = resolveRecognitionLang(language, nav?.language, nav?.languages);
     rec.interimResults = true;
     rec.continuous = false;
     const turn: ListenTurn = { rec, auto, discard: false, done: false, finalText: "", heard: "", error: null };
@@ -1666,21 +1674,23 @@ function BottomDock({
         return;
       }
       if (said && err !== "aborted") {
-        silentRef.current = 0;
         if (voiceModeRef.current && onConfirm() && classifySpokenFollowUp(said) === "ignore") {
           // Only filler or noise: drop it, and count it like silence so noise can't reopen the mic forever.
           setText("");
-          if (turn.auto && silentRef.current < MAX_SILENT_RELISTENS) {
-            silentRef.current++;
+          const d = decideSilentTurn({ silent: silentRef.current, auto: turn.auto, voiceMode: voiceModeRef.current, onConfirm: true });
+          silentRef.current = d.silent;
+          if (d.outcome === "relisten") {
             later(() => {
               if (voiceModeRef.current && !holdAutoRef.current && !turnRef.current && onConfirm() && !textRef.current.trim()) startListeningRef.current(true);
             }, RELISTEN_DELAY_MS * 2);
-          } else if (silentRef.current >= MAX_SILENT_RELISTENS) {
+          } else if (d.outcome === "stop" || (!turn.auto && silentRef.current >= MAX_SILENT_RELISTENS)) {
             silentRef.current = MAX_SILENT_RELISTENS + 1;
-            setError("Didn't hear anything — tap the mic or pick an option.");
+            setError(DIDNT_HEAR);
           }
           return;
         }
+        // A real reply: start the silence count again.
+        silentRef.current = 0;
         setText(said);
         void handleSpokenRef.current(said);
         return;
@@ -1693,16 +1703,16 @@ function BottomDock({
         return;
       }
       // Nothing heard.
-      if (turn.auto && voiceModeRef.current && onConfirm() && silentRef.current < MAX_SILENT_RELISTENS) {
-        silentRef.current++;
+      const d = decideSilentTurn({ silent: silentRef.current, auto: turn.auto, voiceMode: voiceModeRef.current, onConfirm: onConfirm() });
+      silentRef.current = d.silent;
+      if (d.outcome === "relisten") {
         later(() => {
-          if (voiceModeRef.current && !holdAutoRef.current && !turnRef.current && onConfirm() && !textRef.current.trim()) startListening(true);
+          if (voiceModeRef.current && !holdAutoRef.current && !turnRef.current && onConfirm() && !textRef.current.trim()) startListeningRef.current(true);
         }, RELISTEN_DELAY_MS * 2);
         return;
       }
-      if (turn.auto && onConfirm() && silentRef.current >= MAX_SILENT_RELISTENS) {
-        silentRef.current = MAX_SILENT_RELISTENS + 1; // stop the auto-listen effect from reopening the mic
-        setError("Didn't hear anything — tap the mic or pick an option.");
+      if (d.outcome === "stop") {
+        setError(DIDNT_HEAR);
         return;
       }
       if (!turn.auto || err === "no-speech") setError(micErrorMessage("no-speech"));
@@ -1715,6 +1725,8 @@ function BottomDock({
       turn.done = true;
       turnRef.current = null;
       setListening(false);
+      // Don't let hands-free mode retry a microphone that won't start, over and over.
+      holdAutoRef.current = true;
       setError("Couldn't start the microphone. Try again or type.");
     }
   };
@@ -1743,12 +1755,12 @@ function BottomDock({
 
   // Live voice mode: when the tutor reaches "Does that make sense?", open the mic again after a short beat.
   useEffect(() => {
-    if (confirmKey !== confirmKeyRef.current) {
+    // Only a new "Does that make sense?" starts fresh. Leaving it while the tutor thinks (confirmKey null) and
+    // coming back to the same one after a failed request must keep a hold set by that error.
+    if (confirmKey && confirmKey !== confirmKeyRef.current) {
       confirmKeyRef.current = confirmKey;
-      if (confirmKey) {
-        holdAutoRef.current = false;
-        silentRef.current = 0;
-      }
+      holdAutoRef.current = false;
+      silentRef.current = 0;
     }
     if (!voiceMode || !confirmKey || listening || asking) return;
     if (holdAutoRef.current || textRef.current.trim()) return;

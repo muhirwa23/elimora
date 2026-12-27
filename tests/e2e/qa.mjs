@@ -323,7 +323,7 @@ await step("sign in, out and reset through the forms", async () => {
 await step("join an institution later from the home page", async () => {
   await fp.goto(BASE + "/app");
   await fp.getByRole("button", { name: /join with a code/i }).first().click();
-  await fp.getByLabel("Code").fill(joinCode);
+  await fp.getByLabel("Code", { exact: true }).fill(joinCode);
   await fp.getByRole("button", { name: /^join$/i }).click();
   // A school asks for a year of birth the first time.
   await fp.getByLabel(/year of birth/i).fill("2006");

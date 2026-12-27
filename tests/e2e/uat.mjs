@@ -72,10 +72,14 @@ await flow(1, "An individual registers, signs in and studies their own material"
   await L.p.waitForURL(/\/app/);
   await L.p.goto(`${BASE}/app`);
   await L.p.getByRole("button", { name: /paste text/i }).first().click();
-  await L.p.getByLabel("Title").fill("My photosynthesis notes");
-  await L.p.getByPlaceholder("Paste your notes here").fill("Photosynthesis turns light, water and carbon dioxide into glucose and oxygen in the chloroplast. ".repeat(10));
+  await L.p.getByPlaceholder("Paste your notes here").fill("My photosynthesis notes\n" + "Photosynthesis turns light, water and carbon dioxide into glucose and oxygen in the chloroplast. ".repeat(10));
   await L.p.getByRole("dialog").getByRole("button", { name: /^add/i }).last().click();
   await L.p.getByRole("dialog").waitFor({ state: "hidden" });
+  // The pasted notes are staged in the home omnibox; the arrow creates the study set and opens it.
+  await L.p.getByTestId("staged-material").waitFor();
+  await L.p.getByRole("button", { name: "Start learning" }).click();
+  await L.p.waitForURL(/\/app\/docs\//);
+  await L.p.goto(`${BASE}/app`);
   await L.p.getByRole("link", { name: /my photosynthesis notes/i }).first().click();
   await L.p.waitForURL(/\/app\/docs\//);
   await L.p.getByText(/chloroplast/i).first().waitFor({ timeout: 30000 });
@@ -115,7 +119,7 @@ await flow(2, "A learner joins the institution with an organisation code", async
   await A.p.getByRole("button", { name: "Done" }).click();
   await L.p.goto(`${BASE}/app`);
   await L.p.getByRole("button", { name: /join with a code/i }).first().click();
-  await L.p.getByLabel("Code").fill(orgCode);
+  await L.p.getByLabel("Code", { exact: true }).fill(orgCode);
   await L.p.getByRole("dialog").getByRole("button", { name: /^join$/i }).click();
   await L.p.getByText(new RegExp(`joined ${instA}`, "i")).waitFor();
   await shot(L.p, "02-learner-joined");
@@ -178,7 +182,7 @@ await flow(6, "The teacher publishes the material to a student group", async () 
   await signUpSelf(L2.p, people.learner2.name, people.learner2.email, pw);
   await L2.p.goto(`${BASE}/app`);
   await L2.p.getByRole("button", { name: /join with a code/i }).first().click();
-  await L2.p.getByLabel("Code").fill(courseCode);
+  await L2.p.getByLabel("Code", { exact: true }).fill(courseCode);
   await L2.p.getByRole("dialog").getByRole("button", { name: /^join$/i }).click();
   await L2.p.waitForURL(/\/app\/spaces\//);
   await T.p.reload();
@@ -245,14 +249,14 @@ await flow(9, "The institution manages licences and enrolment capacity", async (
   await signUpSelf(X.p, "Fred Firstcome", `uat-x-${S}@example.com`, pw);
   await X.p.goto(`${BASE}/app`);
   await X.p.getByRole("button", { name: /join with a code/i }).first().click();
-  await X.p.getByLabel("Code").fill(oneSeat);
+  await X.p.getByLabel("Code", { exact: true }).fill(oneSeat);
   await X.p.getByRole("dialog").getByRole("button", { name: /^join$/i }).click();
   await X.p.getByText(/you've joined/i).waitFor();
   const Y = await ctx(true);
   await signUpSelf(Y.p, "Grace Late", `uat-y-${S}@example.com`, pw);
   await Y.p.goto(`${BASE}/app`);
   await Y.p.getByRole("button", { name: /join with a code/i }).first().click();
-  await Y.p.getByLabel("Code").fill(oneSeat);
+  await Y.p.getByLabel("Code", { exact: true }).fill(oneSeat);
   await Y.p.getByRole("dialog").getByRole("button", { name: /^join$/i }).click();
   await Y.p.getByText(/code is full|no longer|limit/i).first().waitFor();
   await shot(Y.p, "09-code-limit-reached");
@@ -283,7 +287,7 @@ await flow(9, "The institution manages licences and enrolment capacity", async (
   psql(`update licences set seats = ${used} where institution_id = (select id from institutions where name = '${instA}') and plan = 'trial'`);
   await Y.p.goto(`${BASE}/app`);
   await Y.p.getByRole("button", { name: /join with a code/i }).first().click();
-  await Y.p.getByLabel("Code").fill(orgCode);
+  await Y.p.getByLabel("Code", { exact: true }).fill(orgCode);
   await Y.p.getByRole("dialog").getByRole("button", { name: /^join$/i }).click();
   await Y.p.getByText(/used all its student places/i).waitFor();
   await shot(Y.p, "09c-no-places-left");

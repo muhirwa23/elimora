@@ -17,6 +17,7 @@ interface JobRow {
 }
 
 const MAX_ATTEMPTS = 3;
+const STALE_TIMEOUT_ERROR = "Job timed out after maximum attempts";
 
 async function claim(): Promise<JobRow | null> {
   const [job] = await db()<JobRow[]>`
@@ -24,7 +25,7 @@ async function claim(): Promise<JobRow | null> {
     where id = (
       select id from jobs
       where (status = 'queued' and run_after <= now())
-         or (status = 'running' and locked_at < now() - interval '6 minutes')
+         or (status = 'running' and locked_at < now() - interval '6 minutes' and attempts < ${MAX_ATTEMPTS})
       order by id
       for update skip locked
       limit 1
@@ -86,13 +87,43 @@ async function onFailure(job: JobRow, err: unknown) {
   }
 }
 
+/**
+ * A worker that died mid-job (a serverless timeout, a crash) leaves the job "running". Once it has used all
+ * its attempts it is failed here, with the document, study set or exam it was making, instead of being
+ * picked up again forever.
+ */
+export async function failExhaustedStaleJobs(): Promise<number> {
+  const rows = await db()<{ id: number; kind: JobKind; payload: Record<string, unknown> }[]>`
+    update jobs set status = 'failed', last_error = ${STALE_TIMEOUT_ERROR}
+    where status = 'running' and locked_at < now() - interval '6 minutes' and attempts >= ${MAX_ATTEMPTS}
+    returning id, kind, payload`;
+  for (const job of rows) {
+    // A failed remake leaves the set's current version alone; the job keeps the message to show.
+    if (job.payload.remake === true) continue;
+    const { markFailed } = await import("./study/failures");
+    await markFailed(job.kind, job.payload, STALE_TIMEOUT_ERROR);
+  }
+  return rows.length;
+}
+
+export interface RunJobsOptions {
+  /**
+   * When nothing is due, wait for a retry scheduled soon (run_after) if it fits the budget. The worker and cron
+   * want this; serverless after() hooks pass false so they run what is due now and exit instead of sleeping.
+   */
+  waitForFuture?: boolean;
+}
+
 /** Runs queued jobs until none are left or the time budget is used. Safe to call from many places at once. */
-export async function runJobs(budgetMs = 240_000): Promise<number> {
+export async function runJobs(budgetMs = 240_000, options: RunJobsOptions = {}): Promise<number> {
+  const waitForFuture = options.waitForFuture !== false;
   const started = Date.now();
   let count = 0;
+  await failExhaustedStaleJobs();
   while (Date.now() - started < budgetMs) {
     const job = await claim();
     if (!job) {
+      if (!waitForFuture) break;
       // A job waiting to be tried again soon is run here, on its own, rather than when someone next uses the app.
       const [next] = await db()<{ ms: number }[]>`
         select greatest(0, extract(epoch from (min(run_after) - now())) * 1000)::int as ms from jobs where status = 'queued'`;

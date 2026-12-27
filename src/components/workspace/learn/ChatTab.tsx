@@ -42,6 +42,13 @@ interface ServerMessage {
 }
 
 const MODEL_KEY = "elimora:model";
+function readStoredModel(): string | null {
+  try {
+    return localStorage.getItem(MODEL_KEY);
+  } catch {
+    return null;
+  }
+}
 const TOOL_OFFER: Record<ToolName, string> = {
   whiteboard: "Start a whiteboard lesson on this",
   flashcards: "Make flashcards from this",
@@ -81,7 +88,7 @@ export function ChatTab(props: ChatTabProps) {
   const [input, setInput] = useState("");
   const [selection, setSelection] = useState<string | null>(null);
   const [scope, setScope] = useState<"document" | "space">("document");
-  const [model, setModel] = useState<string>(() => (typeof window === "undefined" ? "" : (localStorage.getItem(MODEL_KEY) ?? "")));
+  const [model, setModel] = useState<string>(() => (typeof window === "undefined" ? "" : (readStoredModel() ?? "")));
   const [busy, setBusy] = useState(false);
   const [toolBusy, setToolBusy] = useState<StudyKind | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -331,7 +338,11 @@ export function ChatTab(props: ChatTabProps) {
         model={model}
         setModel={(v) => {
           setModel(v);
-          localStorage.setItem(MODEL_KEY, v);
+          try {
+            localStorage.setItem(MODEL_KEY, v);
+          } catch {
+            /* storage unavailable */
+          }
         }}
         connected={connected}
         needsConsent={needsConsent}

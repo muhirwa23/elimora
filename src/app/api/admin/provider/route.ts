@@ -5,6 +5,7 @@ import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { audit } from "@/lib/access";
 import { readJson, route } from "@/lib/http";
 import { envProvider } from "@/lib/ai/provider";
+import { checkProviderBaseUrl } from "@/lib/ai/provider-url";
 
 export const GET = route(async () => {
   const user = await requireUser();
@@ -39,6 +40,7 @@ export const PUT = route(async (req) => {
   const user = await requireUser();
   const inst = requirePermission(user, requireStaffInstitution(user).institutionId, { institution: ["update"] }).institutionId;
   const input = body.parse(await readJson(req));
+  await checkProviderBaseUrl(input.baseUrl);
   if (!input.models.some((m) => m.id === input.defaultModel)) input.models.unshift({ id: input.defaultModel, label: input.defaultModel });
   const sql = db();
   const [existing] = await sql<{ id: string; apiKeyEnc: string }[]>`select id, api_key_enc from ai_providers where institution_id = ${inst} order by created_at desc limit 1`;

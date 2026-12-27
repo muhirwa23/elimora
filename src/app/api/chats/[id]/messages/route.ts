@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { aiAllowed, requireUser } from "@/lib/auth";
-import { spaceAccess, recordActivity, visibleDocumentIds } from "@/lib/access";
+import { documentAccess, spaceAccess, recordActivity, visibleDocumentIds } from "@/lib/access";
 import { forbidden, notFound, readJson, route } from "@/lib/http";
 import { rateLimit } from "@/lib/ratelimit";
 import { providerFor, streamChat, pickModel, friendlyAiError, type ChatMessage } from "@/lib/ai/provider";
@@ -36,7 +36,9 @@ export const POST = route(async (req, ctx: RouteContext<"/api/chats/[id]/message
   const [chat] = await sql<{ id: string; spaceId: string; documentId: string | null; title: string }[]>`
     select id, space_id, document_id, title from chats where id = ${id} and user_id = ${user.id}`;
   if (!chat) throw notFound("Chat not found.");
-  const { space, access } = await spaceAccess(user, chat.spaceId);
+  // Owning a chat isn't enough: when it is about a document, that document must still be open to the user
+  // (published, and not hidden from the student's group), just as reading the chat requires.
+  const { space, access } = chat.documentId ? await documentAccess(user, chat.documentId) : await spaceAccess(user, chat.spaceId);
   if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent before you can use the AI tutor.");
   await rateLimit(`ai-chat:${user.id}`, 30, 10 * 60_000);
 

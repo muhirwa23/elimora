@@ -9,8 +9,25 @@ import { clampLearnWidth, LEARN_WIDTH, suggestedQuestions, type Citation } from 
 import type { AskRequest, DocResponse, Highlight, JumpTarget, PagesResponse } from "./types";
 import { DocViewer } from "./viewer/DocViewer";
 import { LearnPanel } from "./learn/LearnPanel";
+import { readDocumentHandoff, stripHandoffParams } from "@/lib/client/omnibox";
 
 const WIDTH_KEY = "elimora:learnWidth";
+
+/** localStorage can throw (private mode, blocked site data); preferences then just use defaults. */
+function readStored(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function writeStored(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* storage unavailable */
+  }
+}
 const KIND_NAME: Record<string, string> = { pdf: "PDF", docx: "Word", pptx: "Slides", text: "Text", web: "Web page" };
 const SPEECH_LANG: Record<string, string> = { en: "en-GB", fr: "fr-FR", rw: "rw-RW", sw: "sw-KE" };
 
@@ -24,6 +41,14 @@ export function Workspace({ id }: { id: string }) {
   const setParam = search.get("set");
   // ?ask= opens the chat with that question (the "next step" card uses it to go over a mistake again).
   const askParam = search.get("ask");
+  // ?tool=summary|quiz|flashcards|whiteboard opens that study tool once the document is ready (home page quick actions),
+  // optionally focused on what the user typed (?focus=). A tool handoff never also asks the chat.
+  // Captured once: the ?tool=/?ask=/?focus= parameters are removed from the address once used (see below), and a later
+  // refresh or Back/Forward visit must not create or ask again.
+  const [handoff] = useState(() => readDocumentHandoff(search));
+  const initialTool = handoff.tool;
+  const initialAsk = handoff.ask;
+  const initialFocus = handoff.focus;
   const { data: me } = useMe();
   const { data, error, mutate } = useApi<DocResponse>(`/api/documents/${id}`, {
     refreshInterval: (d) => (d && (d.document.status === "queued" || d.document.status === "processing") ? 2500 : 0),
@@ -34,13 +59,23 @@ export function Workspace({ id }: { id: string }) {
 
   const [jump, setJump] = useState<JumpTarget | null>(null);
   const [ask, setAsk] = useState<AskRequest | null>(null);
-  const [mobileView, setMobileView] = useState<"doc" | "learn">(setParam || askParam ? "learn" : "doc");
+  const [mobileView, setMobileView] = useState<"doc" | "learn">(setParam || askParam || initialTool ? "learn" : "doc");
   const asked = useRef(false);
   useEffect(() => {
-    if (!ready || !askParam || asked.current) return;
+    if (!ready || !initialAsk || asked.current) return;
     asked.current = true;
-    setAsk({ selection: "", question: askParam.slice(0, 500), nonce: Date.now() });
-  }, [ready, askParam]);
+    setAsk({ selection: "", question: initialAsk.slice(0, 500), nonce: Date.now() });
+  }, [ready, initialAsk]);
+
+  // One-shot deep links: drop ?tool=, ?ask= and ?focus= from the address once the document is ready, so reloading,
+  // duplicating the tab or coming back later doesn't ask the question or create the tool again.
+  const consumedParams = useRef(false);
+  useEffect(() => {
+    if (!ready || consumedParams.current || !handoff.present) return;
+    consumedParams.current = true;
+    const rest = stripHandoffParams(window.location.search);
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${rest ? `?${rest}` : ""}${window.location.hash}`);
+  }, [ready, handoff]);
 
   // Later ?page= changes (the first one is handled by the viewer once pages exist).
   const firstPage = useRef(pageParam);
@@ -80,13 +115,13 @@ export function Workspace({ id }: { id: string }) {
   );
 
   /* ---------- split pane ---------- */
-  const [learnWidth, setLearnWidth] = useState(() => (typeof window === "undefined" ? LEARN_WIDTH.default : clampLearnWidth(localStorage.getItem(WIDTH_KEY) ?? LEARN_WIDTH.default)));
+  const [learnWidth, setLearnWidth] = useState(() => (typeof window === "undefined" ? LEARN_WIDTH.default : clampLearnWidth(readStored(WIDTH_KEY) ?? LEARN_WIDTH.default)));
   const splitRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
   const setWidth = (w: number) => {
     const v = clampLearnWidth(w);
     setLearnWidth(v);
-    localStorage.setItem(WIDTH_KEY, String(Math.round(v * 10) / 10));
+    writeStored(WIDTH_KEY, String(Math.round(v * 10) / 10));
   };
   const onDrag = (e: React.PointerEvent) => {
     if (!dragging || !splitRef.current) return;
@@ -259,6 +294,8 @@ export function Workspace({ id }: { id: string }) {
             suggestions={suggestions}
             ask={ask}
             initialSetId={setParam}
+            initialTool={initialTool}
+            initialFocus={initialFocus}
             onCite={onCite}
             onJumpPage={onJumpPage}
             onSetsChanged={refreshDoc}

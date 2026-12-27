@@ -4,11 +4,42 @@ import { requireUser } from "@/lib/auth";
 import { studySetAccess } from "@/lib/access";
 import { forbidden, notFound, readJson, route } from "@/lib/http";
 import { schemaFor, type StudyKind } from "@/lib/study/schemas";
-import { kickJobs } from "@/lib/background";
+import { after } from "next/server";
+import { runJobs } from "@/lib/jobs";
 import { expireIfStuck, remakeState } from "@/lib/study/failures";
 
-// Polling this route also runs queued jobs after the response (kickJobs), so give that work room.
+// Polling this route can run due jobs for this set after the response, so give that work room.
 export const maxDuration = 300;
+
+const INLINE_BUDGET_MS = 60_000;
+const nudge = globalThis as unknown as { algojuaStudySetNudge?: boolean };
+
+/**
+ * Polls arrive every few seconds while a set is being made. Only start the inline runner when this set has a
+ * job that can run now (queued and due, or left running by a worker that died), run only what is due without
+ * sleeping for later retries, and let one such run happen at a time per instance.
+ */
+async function nudgeIfDue(setId: string): Promise<void> {
+  if (process.env.ELIMORA_INLINE_JOBS === "off" || nudge.algojuaStudySetNudge) return;
+  const [row] = await db()<{ due: boolean }[]>`
+    select exists (
+      select 1 from jobs
+      where kind = 'study_set' and payload->>'setId' = ${setId}
+        and ((status = 'queued' and run_after <= now())
+          or (status = 'running' and locked_at < now() - interval '6 minutes'))
+    ) as due`;
+  if (!row?.due || nudge.algojuaStudySetNudge) return;
+  nudge.algojuaStudySetNudge = true;
+  after(async () => {
+    try {
+      await runJobs(Math.min(INLINE_BUDGET_MS, Number(process.env.ELIMORA_INLINE_JOB_BUDGET_MS) || INLINE_BUDGET_MS), { waitForFuture: false });
+    } catch (err) {
+      console.error("inline job runner failed", err);
+    } finally {
+      nudge.algojuaStudySetNudge = false;
+    }
+  });
+}
 
 async function load(userId: string, id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
@@ -26,10 +57,10 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/study-sets/[id]">)
   const { access } = await studySetAccess(user, set);
   if (set.status === "queued" || set.status === "running") {
     if (await expireIfStuck(id)) set = await load(user.id, id);
-    else kickJobs();
+    else await nudgeIfDue(id);
   }
   const remake = set.status === "ready" ? await remakeState(id) : null;
-  if (remake?.status === "making") kickJobs();
+  if (remake?.status === "making") await nudgeIfDue(id);
   let progress: readonly unknown[] = [];
   if (set.kind === "flashcards") {
     progress = await db()`select card_no, due_at, reps, lapses from card_reviews where user_id = ${user.id} and set_id = ${id}`;

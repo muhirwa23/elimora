@@ -99,9 +99,16 @@ export async function runIngest(documentId: string): Promise<void> {
   await sql.begin(async (tx) => {
     await tx`delete from pages where document_id = ${documentId}`;
     await tx`delete from chunks where document_id = ${documentId}`;
-    for (const p of parsed.pages) {
-      const text = p.paragraphs.map((x) => x.text).join("\n\n");
-      await tx`insert into pages (document_id, page_no, width, height, text) values (${documentId}, ${p.pageNo}, ${p.width}, ${p.height}, ${text})`;
+    const pageRows = parsed.pages.map((p) => ({
+      documentId,
+      pageNo: p.pageNo,
+      width: p.width,
+      height: p.height,
+      text: p.paragraphs.map((x) => x.text).join("\n\n"),
+    }));
+    for (let i = 0; i < pageRows.length; i += 100) {
+      const batch = pageRows.slice(i, i + 100);
+      await tx`insert into pages ${tx(batch, "documentId", "pageNo", "width", "height", "text")}`;
     }
     const rows = chunks.map((c) => ({
       documentId,
@@ -134,8 +141,13 @@ export async function runIngest(documentId: string): Promise<void> {
         const batch = ids.slice(i, i + 64);
         const vecs = await embed(provider, { institutionId: space.institutionId, purpose: "embed" }, batch.map((b) => b.text.slice(0, 6000)));
         if (!vecs) break;
-        for (const [j, v] of vecs.entries()) {
-          await sql`update chunks set embedding = ${JSON.stringify(v)}::vector where id = ${batch[j].id}`;
+        const chunkIds = vecs.map((_, j) => batch[j].id);
+        const embeddings = vecs.map((v) => JSON.stringify(v));
+        if (chunkIds.length) {
+          await sql`
+            update chunks as c set embedding = data.embedding::vector
+            from unnest(${chunkIds}::bigint[], ${embeddings}::text[]) as data(id, embedding)
+            where c.id = data.id`;
         }
       }
     } catch (err) {

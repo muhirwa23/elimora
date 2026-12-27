@@ -90,3 +90,57 @@ export function micErrorMessage(code: string): string | null {
       return "Couldn't hear that. Try again or type.";
   }
 }
+
+/** Default recognition locale for a bare language code ("fr" -> "fr-FR"). */
+const DEFAULT_REGION: Record<string, string> = { en: "en-US", fr: "fr-FR", rw: "rw-RW", sw: "sw-KE" };
+
+/** A BCP-47-looking tag: a 2-3 letter language, then optional script/region/variant subtags. */
+const LANG_TAG = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/;
+
+function normalizeLangTag(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const tag = raw.trim().replace(/_/g, "-").toLowerCase();
+  if (!tag || !LANG_TAG.test(tag)) return null;
+  const [lang, ...rest] = tag.split("-");
+  if (!rest.length) return DEFAULT_REGION[lang] ?? lang;
+  // Canonical case: language lower, script Title, region UPPER.
+  const cased = rest.map((p) => (/^[a-z]{4}$/.test(p) ? p[0].toUpperCase() + p.slice(1) : /^([a-z]{2}|\d{3})$/.test(p) ? p.toUpperCase() : p));
+  return [lang, ...cased].join("-");
+}
+
+/**
+ * The language tag for speech recognition, from the first usable candidate: the lesson/study-set language,
+ * then the browser's language(s). Bare codes get a default region ("fr" -> "fr-FR", "rw" -> "rw-RW",
+ * "en" -> "en-US"); full tags are kept ("fr-CA", "en-GB"). Falls back to "en-US" only when nothing is usable.
+ */
+export function resolveRecognitionLang(...candidates: Array<string | readonly string[] | null | undefined>): string {
+  for (const c of candidates) {
+    const list: readonly unknown[] = Array.isArray(c) ? c : [c];
+    for (const item of list) {
+      const tag = normalizeLangTag(item);
+      if (tag) return tag;
+    }
+  }
+  return "en-US";
+}
+
+/** How many silent or filler turns in a row hands-free voice mode retries before it waits for a tap. */
+export const MAX_SILENT_RELISTENS = 2;
+
+export interface SilentTurnDecision {
+  /** The silence count after this turn. */
+  silent: number;
+  /** "relisten": open the mic again shortly; "stop": stop auto-listening and say nothing was heard; "none": leave it. */
+  outcome: "relisten" | "stop" | "none";
+}
+
+/**
+ * What to do after a turn that heard nothing, or only filler/noise ("uh", "hmm"), at "Does that make sense?".
+ * Filler counts exactly like silence, so background noise can't keep reopening the mic forever.
+ */
+export function decideSilentTurn(input: { silent: number; auto: boolean; voiceMode: boolean; onConfirm: boolean; max?: number }): SilentTurnDecision {
+  const max = input.max ?? MAX_SILENT_RELISTENS;
+  if (input.auto && input.voiceMode && input.onConfirm && input.silent < max) return { silent: input.silent + 1, outcome: "relisten" };
+  if (input.auto && input.onConfirm && input.silent >= max) return { silent: max + 1, outcome: "stop" };
+  return { silent: input.silent, outcome: "none" };
+}

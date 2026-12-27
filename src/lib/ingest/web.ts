@@ -1,5 +1,3 @@
-import dns from "node:dns/promises";
-import net from "node:net";
 import http from "node:http";
 import https from "node:https";
 import type { LookupFunction } from "node:net";
@@ -8,43 +6,12 @@ import { parseHTML } from "linkedom";
 import type { ParsedDocument } from "./types";
 import { paragraphsFromHtml } from "./docx";
 import { paginate } from "./text";
+import { assertPublicUrl, publicLookup } from "../web/url";
 
-function isPrivateAddress(ip: string): boolean {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split(".").map(Number);
-    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
-  }
-  const v = ip.toLowerCase();
-  return v === "::1" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80") || v === "::" || v.startsWith("::ffff:");
-}
-
-/** Only fetch public http(s) pages; refuse internal addresses (SSRF guard). */
-export async function assertPublicUrl(raw: string): Promise<URL> {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new Error("That doesn't look like a web address.");
-  }
-  if (!/^https?:$/.test(url.protocol)) throw new Error("Only http and https links are supported.");
-  const host = url.hostname;
-  const addrs = net.isIP(host) ? [host] : (await dns.lookup(host, { all: true })).map((a) => a.address);
-  if (!addrs.length || addrs.some(isPrivateAddress)) throw new Error("That address isn't a public website.");
-  return url;
-}
-
-/**
- * DNS lookup used for the actual connection: every address is checked again here, so a name that resolved to a
- * public address during assertPublicUrl can't be switched to an internal one before connecting (DNS rebinding).
- */
-const publicLookup: LookupFunction = (hostname, options, callback) => {
-  dns.lookup(hostname, { all: true }).then((addrs) => {
-    const bad = !addrs.length || addrs.some((a) => isPrivateAddress(a.address));
-    if (bad) return callback(Object.assign(new Error("That address isn't a public website."), { code: "EPRIVATE" }), "", 4);
-    if ((options as { all?: boolean }).all) return (callback as unknown as (e: null, a: typeof addrs) => void)(null, addrs);
-    callback(null, addrs[0].address, addrs[0].family);
-  }, (err) => callback(err, "", 4));
-};
+// The SSRF guard is shared with the institution AI provider checks, so web import gets the same IPv6 hardening
+// (fe80::/10 link-local, bracketed [::1], IPv4 embedded in IPv6) and the localhost/.internal hostname refusals.
+export { isPrivateAddress, publicLookup } from "../web/url";
+export { assertPublicUrl };
 
 interface SimpleResponse { status: number; ok: boolean; headers: { get(name: string): string | null }; text(): Promise<string> }
 
