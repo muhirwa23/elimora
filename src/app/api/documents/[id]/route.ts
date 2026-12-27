@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { ensureUserDeletionSchema } from "@/lib/schema-0014";
 import { requireUser } from "@/lib/auth";
 import { audit, documentAccess, recordActivity } from "@/lib/access";
 import { z } from "zod";
@@ -15,6 +16,7 @@ export const VIEW_DEDUPE_MINUTES = 15;
  * The row is locked while deciding, so polls arriving together count once.
  */
 export async function recordDocumentView(userId: string, documentId: string, learner: boolean): Promise<boolean> {
+  if (!learner) await ensureUserDeletionSchema();
   const sql = db();
   return sql.begin(async (tx) => {
     if (learner) {
