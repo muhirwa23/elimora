@@ -42,6 +42,7 @@ import { Button, cn, ErrorNote, Pages } from "@/components/ui";
 import { Avatar } from "../Avatar";
 import type { StudyViewProps } from "../types";
 import { BOARD_CSS, BoardItem, SectionTitle, type MarkSpec, type Timing } from "./Elements";
+import { classifySpokenFollowUp, micErrorMessage } from "./voiceIntent";
 import { LessonEngine, resolveMarkTarget, visibleCheckKeys, splitWords, startsSection, whyNotText, wordAt, type Beat, type LessonState, type Narrator, type WhiteboardContent } from "./lesson";
 
 type Content = z.infer<typeof whiteboardSchema>;
@@ -271,6 +272,27 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
   // Follow mode: the board glides to the tutor's sheet as the lesson moves. Panning or scrolling to another
   // board unlocks it (so the student can look back without being pulled away); "Follow tutor" locks it again.
   const [following, setFollowing] = useState(true);
+  // Live voice mode: hands-free talking with the tutor. Lifted so the top bar and the "Does that make sense?" card know.
+  const [voiceMode, setVoiceMode] = useState(false);
+  const [voiceListening, setVoiceListening] = useState(false);
+  // Bumped whenever the lesson restarts, so the dock drops any listening turn or pending re-listen.
+  const [voiceReset, setVoiceReset] = useState(0);
+  const restartLesson = () => {
+    setVoiceReset((n) => n + 1);
+    engine.restart();
+  };
+  // Height of the floating bottom stack (voice notice, "Follow tutor", dock), so the board keeps room below its content.
+  const dockStackRef = useRef<HTMLDivElement>(null);
+  const [dockStackH, setDockStackH] = useState(0);
+  useEffect(() => {
+    const el = dockStackRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => setDockStackH(Math.ceil(el.getBoundingClientRect().height));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [started]);
   const [sheetNav, setSheetNav] = useState({ shown: 0, total: 1, live: 0 });
   const raiseHand = () => {
     engine.pause();
@@ -346,6 +368,7 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
   const completedParts = st.status === "done" ? titles.length : (beat?.section ?? 0);
 
   const tutorStatus =
+    voiceListening ? "Listening…" :
     st.status === "asking" ? "Thinking…" :
     st.status === "waiting" ? (st.waiting?.kind === "check" ? "Your turn" : "Waiting") :
     st.status === "paused" ? "Paused. I'm listening." :
@@ -443,7 +466,11 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
                 <span
                   className={cn(
                     "size-1.5 shrink-0 rounded-full",
-                    st.status === "playing"
+                    voiceListening
+                      ? "bg-coral motion-safe:animate-pulse"
+                      : voiceMode
+                        ? "bg-moss"
+                      : st.status === "playing"
                       ? "bg-lime motion-safe:animate-pulse"
                       : st.status === "waiting"
                         ? "bg-amber"
@@ -502,7 +529,8 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
                   setShowAvatar={setShowAvatar}
                   canSpeak={canSpeak}
                   onClose={() => setPanel(null)}
-                   onFollow={() => boardNavRef.current?.followTutor()}
+                  onFollow={() => boardNavRef.current?.followTutor()}
+                  onRestart={restartLesson}
                 />
               )}
             </div>
@@ -539,6 +567,9 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
             engine={engine}
             onOpenTool={onOpenTool}
             onAskAgain={raiseHand}
+            voiceMode={voiceMode}
+            onRestart={restartLesson}
+            bottomInset={dockStackH}
             navRef={boardNavRef}
             onNavChange={setSheetNav}
             following={following}
@@ -562,7 +593,7 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
 
         {/* Voice Notice floating cleanly above bottom dock if needed */}
         {started && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2 px-3 sm:bottom-4">
+          <div ref={dockStackRef} data-wb-dock-stack className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2 px-3 sm:bottom-4">
             <div className="pointer-events-auto w-full max-w-[560px]">
               <VoiceNotice sound={st.sound} captions={captions} onCaptions={() => setCaptions(true)} />
             </div>
@@ -591,6 +622,11 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
               onToggle={toggle}
               playing={playing}
               inputRef={askInput}
+              voiceMode={voiceMode}
+              setVoiceMode={setVoiceMode}
+              listening={voiceListening}
+              setListening={setVoiceListening}
+              resetSignal={voiceReset}
             />
           </div>
         )}
@@ -728,8 +764,13 @@ function CheckExplanation({ check, picked }: { check: CheckQuestion; picked: num
   );
 }
 
-function ConfirmChips({ engine, onAskAgain }: { engine: LessonEngine; onAskAgain: () => void }) {
+function ConfirmChips({ engine, onAskAgain, voiceMode = false }: { engine: LessonEngine; onAskAgain: () => void; voiceMode?: boolean }) {
   const [error, setError] = useState<string | null>(null);
+  const followUp = (question: string, shown: string) => {
+    setError(null);
+    engine.ask(question, { shown, keepPlace: true }).catch(() => setError("Sorry, I couldn't answer that just now. You can carry on or ask again."));
+  };
+  const chip = "inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-line bg-cream/80 px-3.5 text-[13px] font-medium text-ink transition hover:bg-sage/60";
   return (
     <div className="mt-4 max-w-[36rem] animate-rise rounded-2xl border border-line bg-paper p-3.5 shadow-[var(--shadow-soft)]" role="group" aria-label="Did the answer help?">
       <p className="mb-2.5 text-[12px] font-medium text-muted">Did that clear it up?</p>
@@ -739,13 +780,21 @@ function ConfirmChips({ engine, onAskAgain }: { engine: LessonEngine; onAskAgain
         </Button>
         <button
           type="button"
-          className="inline-flex h-9 items-center justify-center rounded-xl border border-line bg-cream/80 px-3.5 text-[13px] font-medium text-ink transition hover:bg-sage/60"
+          className={chip}
           onClick={() => {
             setError(null);
             engine.explainSimpler().catch(() => setError("Sorry, I couldn't explain it again just now. You can carry on or ask again."));
           }}
         >
           Explain it more simply
+        </button>
+        <button type="button" className={chip} onClick={() => followUp("Give me a concrete, worked example of that on the board.", "Give me an example")}>
+          <Sparkles className="size-3.5 text-moss" strokeWidth={1.75} />
+          Give an example
+        </button>
+        <button type="button" className={chip} onClick={() => followUp("Explain that in more detail step by step on the board.", "Explain in more detail")}>
+          <Layers className="size-3.5 text-moss" strokeWidth={1.75} />
+          Explain in more detail
         </button>
         <button
           type="button"
@@ -756,6 +805,19 @@ function ConfirmChips({ engine, onAskAgain }: { engine: LessonEngine; onAskAgain
           Ask something else
         </button>
       </div>
+      <p className="mt-2.5 flex items-center gap-1.5 text-[12px] text-muted" data-wb-confirm-hint>
+        {voiceMode ? (
+          <>
+            <Mic className="size-3.5 shrink-0 text-coral" strokeWidth={1.9} />
+            Listening for your follow-up, or pick an option
+          </>
+        ) : (
+          <>
+            <Mic className="size-3.5 shrink-0 text-moss" strokeWidth={1.9} />
+            Or tap the mic and say it, or type your question below.
+          </>
+        )}
+      </p>
       {error && <div className="mt-2.5"><ErrorNote>{error}</ErrorNote></div>}
     </div>
   );
@@ -987,6 +1049,9 @@ function Board({
   engine,
   onOpenTool,
   onAskAgain,
+  voiceMode,
+  onRestart,
+  bottomInset,
   navRef,
   onNavChange,
   following,
@@ -997,6 +1062,10 @@ function Board({
   engine: LessonEngine;
   onOpenTool?: StudyViewProps<Content>["onOpenTool"];
   onAskAgain: () => void;
+  voiceMode?: boolean;
+  onRestart: () => void;
+  /** Height of the floating bottom stack, in px. */
+  bottomInset: number;
   navRef: RefObject<{ followTutor: () => void; scrollToSheet: (i: number) => void } | null>;
   onNavChange: (nav: { shown: number; total: number; live: number }) => void;
   following: boolean;
@@ -1240,7 +1309,11 @@ function Board({
                   Board {si + 1}
                 </span>
               )}
-              <div className="mx-auto flex min-h-full w-full max-w-[660px] flex-col justify-center px-5 pb-44 pt-10 sm:px-10 sm:pb-40 sm:pt-12">
+              <div
+                className="mx-auto flex min-h-full w-full max-w-[660px] flex-col justify-center px-5 pb-44 pt-10 sm:px-10 sm:pb-40 sm:pt-12"
+                // Keep the content scrollable above the floating dock stack (dock, voice strip, voice notice).
+                style={bottomInset > 0 ? { paddingBottom: Math.max(176, bottomInset + 16 + 12) } : undefined}
+              >
                 {sheet.items.map((item, ii) => {
                   const { beat: b, bi, firstOfSection } = item;
                   const animating = bi === st.animIdx;
@@ -1296,7 +1369,7 @@ function Board({
                       )}
                       {item.showConfirm && (
                         <div data-wb-key={`${b.key}/confirm`}>
-                          <ConfirmChips engine={engine} onAskAgain={onAskAgain} />
+                          <ConfirmChips engine={engine} onAskAgain={onAskAgain} voiceMode={voiceMode} />
                         </div>
                       )}
                       {item.showThinking && (
@@ -1333,7 +1406,7 @@ function Board({
                       <div className="mt-5 flex flex-wrap gap-2">
                         <button
                           type="button"
-                          onClick={() => engine.restart()}
+                          onClick={onRestart}
                           className="inline-flex h-10 items-center gap-2 rounded-full bg-ink px-4 text-[13.5px] font-semibold text-paper transition hover:bg-ink-2"
                         >
                           <RotateCcw className="size-3.5" strokeWidth={1.75} />
@@ -1370,6 +1443,22 @@ function Board({
 /* Centered Floating Bottom Studio Dock (Captions + Controls + Ask)    */
 /* ------------------------------------------------------------------ */
 
+/** One listening turn. Callbacks from an older turn (after cancel, typing or a new turn) are ignored. */
+interface ListenTurn {
+  rec: RecognitionLike;
+  /** Hands-free turn started by live voice mode (vs. a single tap of the mic). */
+  auto: boolean;
+  /** Throw away whatever was heard (Cancel, typing, leaving voice mode). */
+  discard: boolean;
+  done: boolean;
+  finalText: string;
+  heard: string;
+  error: string | null;
+}
+
+const RELISTEN_DELAY_MS = 450;
+const MAX_SILENT_RELISTENS = 2;
+
 function BottomDock({
   st,
   beat,
@@ -1380,6 +1469,11 @@ function BottomDock({
   onToggle,
   playing,
   inputRef,
+  voiceMode,
+  setVoiceMode,
+  listening,
+  setListening,
+  resetSignal,
 }: {
   st: LessonState;
   beat: Beat | undefined;
@@ -1390,29 +1484,64 @@ function BottomDock({
   onToggle: () => void;
   playing: boolean;
   inputRef: RefObject<HTMLInputElement | null>;
+  voiceMode: boolean;
+  setVoiceMode: (v: boolean) => void;
+  listening: boolean;
+  setListening: (v: boolean) => void;
+  /** Changes when the lesson restarts: drop any listening turn and pending re-listen. */
+  resetSignal: number;
 }) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [listening, setListening] = useState(false);
   const [expandedCaption, setExpandedCaption] = useState(false);
   const canListen = useCanListen();
-  const recRef = useRef<RecognitionLike | null>(null);
+  const turnRef = useRef<ListenTurn | null>(null);
+  const voiceModeRef = useRef(voiceMode);
+  const textRef = useRef(text);
+  /** After Cancel or typing, don't reopen the mic by itself until the next "Does that make sense?" or a mic tap. */
+  const holdAutoRef = useRef(false);
+  const silentRef = useRef(0);
+  const confirmKeyRef = useRef<string | null>(null);
+  const timersRef = useRef<Set<number>>(new Set());
+  const beatKey = beat?.key ?? null;
+  const beatKeyRef = useRef(beatKey);
   const asking = st.status === "asking";
   const waiting = st.status === "waiting";
   const done = st.status === "done";
+  const confirmKey = st.status === "waiting" && st.waiting?.kind === "confirm" ? st.waiting.key : null;
   const at = SPEEDS.indexOf(st.rate as (typeof SPEEDS)[number]);
   const speedName = (r: number) => (r < 1 ? "Slower" : r === 1 ? "Normal" : r <= 1.25 ? "A bit faster" : "Faster");
 
-  useEffect(() => () => recRef.current?.abort(), []);
+  useEffect(() => {
+    voiceModeRef.current = voiceMode;
+  }, [voiceMode]);
+  useEffect(() => {
+    textRef.current = text;
+  }, [text]);
 
-  const submit = async () => {
-    const q = text.trim();
-    if (!q || asking) return;
-    recRef.current?.abort();
+  const later = (fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      timersRef.current.delete(id);
+      fn();
+    }, ms);
+    timersRef.current.add(id);
+  };
+  const clearTimers = () => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current.clear();
+  };
+
+  const onConfirm = () => {
+    const s = engine.getState();
+    return s.status === "waiting" && s.waiting?.kind === "confirm";
+  };
+
+  /** Sends a question to the tutor. On the "Does that make sense?" beat it keeps the lesson's place. */
+  const askTutor = async (q: string) => {
     setError(null);
     setText("");
     try {
-      await engine.ask(q);
+      await engine.ask(q, onConfirm() ? { keepPlace: true } : {});
     } catch (e) {
       setText(q);
       const why = e instanceof Error && e.message ? ` (${e.message})` : "";
@@ -1420,39 +1549,282 @@ function BottomDock({
     }
   };
 
-  const listen = () => {
-    const Rec = getRecognition();
-    if (!Rec) return;
-    if (listening) {
-      recRef.current?.stop();
+  const submit = async () => {
+    const q = text.trim();
+    if (!q || asking) return;
+    cancelTurn();
+    await askTutor(q);
+  };
+
+  /** A finished spoken turn: route it (follow-up intents on the confirm beat), otherwise ask the tutor. */
+  const handleSpoken = async (said: string) => {
+    const q = said.trim();
+    if (!q) return;
+    if (engine.getState().status === "asking") return;
+    if (classifySpokenFollowUp(q) === "ignore") {
+      setText("");
       return;
     }
+    if (voiceModeRef.current && onConfirm()) {
+      const intent = classifySpokenFollowUp(q);
+      if (intent === "ignore") {
+        // Only filler ("uh", "hmm") or noise: don't send it to the tutor.
+        setText("");
+        return;
+      }
+      if (intent === "continue") {
+        setText("");
+        engine.continueLesson();
+        return;
+      }
+      if (intent === "simpler") {
+        setText("");
+        setError(null);
+        try {
+          await engine.explainSimpler();
+        } catch {
+          setError("Sorry, I couldn't explain it again just now. You can carry on or ask again.");
+        }
+        return;
+      }
+    }
+    await askTutor(q);
+  };
+  const handleSpokenRef = useRef(handleSpoken);
+  useEffect(() => {
+    handleSpokenRef.current = handleSpoken;
+  });
+
+  function cancelTurn() {
+    const turn = turnRef.current;
+    if (!turn) return;
+    turn.discard = true;
+    turn.done = true;
+    turnRef.current = null;
+    try {
+      turn.rec.abort();
+    } catch {
+      /* already stopped */
+    }
+    setListening(false);
+  }
+
+  /** Stops listening and uses what was heard (the Stop button). */
+  const finishTurn = () => {
+    const turn = turnRef.current;
+    if (!turn) return;
+    try {
+      turn.rec.stop();
+    } catch {
+      /* already stopped */
+    }
+  };
+
+  const startListening = (auto: boolean) => {
+    const Rec = getRecognition();
+    if (!Rec || turnRef.current) return;
+    if (!auto) holdAutoRef.current = false;
     engine.pause();
     stopAll();
     const rec = new Rec();
     rec.lang = typeof navigator !== "undefined" && navigator.language?.startsWith("en") ? navigator.language : "en-US";
     rec.interimResults = true;
     rec.continuous = false;
+    const turn: ListenTurn = { rec, auto, discard: false, done: false, finalText: "", heard: "", error: null };
+    turnRef.current = turn;
     rec.onresult = (e) => {
-      let t = "";
-      for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
-      setText(t);
+      if (turn.done || turn.discard) return;
+      let all = "";
+      let finals = "";
+      for (let i = 0; i < e.results.length; i++) {
+        const r = e.results[i];
+        all += r[0].transcript;
+        if (r.isFinal) finals += r[0].transcript;
+      }
+      turn.finalText = finals;
+      turn.heard = all.trim();
+      setText(all.trim());
     };
     rec.onerror = (e) => {
-      setListening(false);
-      if (e.error !== "aborted" && e.error !== "no-speech")
-        setError(e.error === "not-allowed" ? "Microphone access is off. Type your question instead." : "Couldn't hear that. Try again or type.");
+      if (turn.done) return;
+      turn.error = e.error;
     };
-    rec.onend = () => setListening(false);
-    recRef.current = rec;
+    rec.onend = () => {
+      if (turn.done) return;
+      turn.done = true;
+      if (turnRef.current === turn) turnRef.current = null;
+      setListening(false);
+      if (turn.discard) return;
+      const said = (turn.finalText || turn.heard).trim();
+      const err = turn.error;
+      if (err === "not-allowed" || err === "service-not-allowed" || err === "audio-capture") {
+        // Never keep reopening a blocked or missing microphone.
+        clearTimers();
+        holdAutoRef.current = true;
+        setVoiceMode(false);
+        setError(err === "audio-capture" ? "No microphone found. Check your mic or type your question." : micErrorMessage(err));
+        return;
+      }
+      if (said && err !== "aborted") {
+        silentRef.current = 0;
+        if (voiceModeRef.current && onConfirm() && classifySpokenFollowUp(said) === "ignore") {
+          // Only filler or noise: drop it, and count it like silence so noise can't reopen the mic forever.
+          setText("");
+          if (turn.auto && silentRef.current < MAX_SILENT_RELISTENS) {
+            silentRef.current++;
+            later(() => {
+              if (voiceModeRef.current && !holdAutoRef.current && !turnRef.current && onConfirm() && !textRef.current.trim()) startListeningRef.current(true);
+            }, RELISTEN_DELAY_MS * 2);
+          } else if (silentRef.current >= MAX_SILENT_RELISTENS) {
+            silentRef.current = MAX_SILENT_RELISTENS + 1;
+            setError("Didn't hear anything — tap the mic or pick an option.");
+          }
+          return;
+        }
+        setText(said);
+        void handleSpokenRef.current(said);
+        return;
+      }
+      if (err && err !== "no-speech" && err !== "aborted") {
+        // Keep the message up: don't reopen the mic by itself until she taps it or the next "Does that make sense?".
+        clearTimers();
+        holdAutoRef.current = true;
+        setError(micErrorMessage(err));
+        return;
+      }
+      // Nothing heard.
+      if (turn.auto && voiceModeRef.current && onConfirm() && silentRef.current < MAX_SILENT_RELISTENS) {
+        silentRef.current++;
+        later(() => {
+          if (voiceModeRef.current && !holdAutoRef.current && !turnRef.current && onConfirm() && !textRef.current.trim()) startListening(true);
+        }, RELISTEN_DELAY_MS * 2);
+        return;
+      }
+      if (turn.auto && onConfirm() && silentRef.current >= MAX_SILENT_RELISTENS) {
+        silentRef.current = MAX_SILENT_RELISTENS + 1; // stop the auto-listen effect from reopening the mic
+        setError("Didn't hear anything — tap the mic or pick an option.");
+        return;
+      }
+      if (!turn.auto || err === "no-speech") setError(micErrorMessage("no-speech"));
+    };
     setError(null);
     try {
       rec.start();
       setListening(true);
     } catch {
+      turn.done = true;
+      turnRef.current = null;
       setListening(false);
+      setError("Couldn't start the microphone. Try again or type.");
     }
   };
+  const startListeningRef = useRef(startListening);
+  useEffect(() => {
+    startListeningRef.current = startListening;
+  });
+
+  useEffect(
+    () => () => {
+      const turn = turnRef.current;
+      if (turn) {
+        turn.discard = true;
+        turn.done = true;
+        try {
+          turn.rec.abort();
+        } catch {
+          /* already stopped */
+        }
+      }
+      timersRef.current.forEach((id) => window.clearTimeout(id));
+      timersRef.current.clear();
+    },
+    [],
+  );
+
+  // Live voice mode: when the tutor reaches "Does that make sense?", open the mic again after a short beat.
+  useEffect(() => {
+    if (confirmKey !== confirmKeyRef.current) {
+      confirmKeyRef.current = confirmKey;
+      if (confirmKey) {
+        holdAutoRef.current = false;
+        silentRef.current = 0;
+      }
+    }
+    if (!voiceMode || !confirmKey || listening || asking) return;
+    if (holdAutoRef.current || textRef.current.trim()) return;
+    if (silentRef.current > MAX_SILENT_RELISTENS) return; // heard nothing several times: wait for a tap
+    const t = window.setTimeout(() => {
+      if (!voiceModeRef.current || holdAutoRef.current || turnRef.current || !onConfirm() || textRef.current.trim()) return;
+      if (silentRef.current > MAX_SILENT_RELISTENS) return;
+      if (inputRef.current && document.activeElement === inputRef.current) return; // she is typing
+      startListeningRef.current(true);
+    }, RELISTEN_DELAY_MS);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voiceMode, confirmKey, listening, asking]);
+
+  // Moving to another beat starts the silence count again.
+  useEffect(() => {
+    if (beatKey !== beatKeyRef.current) {
+      beatKeyRef.current = beatKey;
+      if (silentRef.current > MAX_SILENT_RELISTENS) silentRef.current = 0;
+    }
+  }, [beatKey]);
+
+  // The lesson restarted: drop the listening turn, pending re-listens and anything half-said.
+  const resetRef = useRef(resetSignal);
+  useEffect(() => {
+    if (resetSignal === resetRef.current) return;
+    resetRef.current = resetSignal;
+    cancelTurn();
+    clearTimers();
+    holdAutoRef.current = false;
+    silentRef.current = 0;
+    setText("");
+    setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetSignal]);
+
+  // While the tutor is thinking about a question, don't keep the mic open.
+  useEffect(() => {
+    if (asking && turnRef.current) cancelTurn();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asking]);
+
+  /** The mic button: starts live voice mode and listens; while listening, stops and sends what was heard. */
+  const onMic = () => {
+    if (listening) {
+      finishTurn();
+      return;
+    }
+    unlockVoice();
+    if (canListen) setVoiceMode(true);
+    silentRef.current = 0;
+    startListening(false);
+  };
+
+  const leaveVoiceMode = () => {
+    cancelTurn();
+    holdAutoRef.current = true;
+    setVoiceMode(false);
+  };
+
+  const cancelListening = () => {
+    cancelTurn();
+    holdAutoRef.current = true;
+    setText("");
+  };
+
+  const voiceStrip = listening || voiceMode;
+  const stripLabel = listening
+    ? confirmKey && voiceMode
+      ? "Listening… say yes, or ask for an example or more detail"
+      : "Listening… speak your question"
+    : asking
+      ? "Voice mode on · thinking about your question"
+      : confirmKey
+        ? "Voice mode on · your turn to reply"
+        : "Voice mode on · tap the mic to interrupt and ask";
 
   // Caption computation
   const say = beat?.say ?? "";
@@ -1490,7 +1862,7 @@ function BottomDock({
           : { label: "Continue", icon: <Play className="size-3.5 fill-current" strokeWidth={1.75} />, disabled: false };
 
   return (
-    <div className="pointer-events-auto w-full max-w-[560px] rounded-2xl border border-line/90 bg-paper/95 p-2 shadow-[var(--shadow-lift)] backdrop-blur-xl">
+    <div className="pointer-events-auto w-full max-w-[560px] rounded-2xl border border-line/90 bg-paper/95 p-2 shadow-[var(--shadow-lift)] backdrop-blur-xl" data-wb-dock data-wb-voice-mode={voiceMode ? "on" : "off"}>
       {captions && (
         <div className="flex items-start justify-between gap-2.5 px-2 pb-2 pt-0.5" data-wb-caption>
           <p className={cn("min-w-0 flex-1 text-[13px] leading-[1.45] text-ink-2", !expandedCaption && "line-clamp-2")}>
@@ -1512,6 +1884,66 @@ function BottomDock({
               {expandedCaption ? <Minimize2 className="size-3" strokeWidth={1.75} /> : <Maximize2 className="size-3" strokeWidth={1.75} />}
             </button>
           </div>
+        </div>
+      )}
+
+      {voiceStrip && (
+        <div
+          data-wb-voice-strip
+          data-listening={listening ? "true" : "false"}
+          className={cn(
+            "mb-1.5 flex animate-rise items-center gap-2 rounded-xl border px-2.5 py-1.5",
+            listening ? "border-coral/35 bg-coral/10" : "border-line bg-lime/25",
+          )}
+        >
+          <span className="flex h-4 shrink-0 items-center gap-[3px]" aria-hidden="true">
+            {listening ? (
+              [0, 1, 2, 3, 4].map((i) => (
+                <span
+                  key={i}
+                  className={cn("wb-voice-bar", i % 2 ? "bg-lime-2" : "bg-coral")}
+                  style={{ animationDelay: `${i * 0.12}s`, height: `${10 + ((i * 7) % 7)}px` }}
+                />
+              ))
+            ) : (
+              <AudioLines className="size-4 text-moss" strokeWidth={1.9} />
+            )}
+          </span>
+          <p role="status" aria-live="polite" className="min-w-0 flex-1 text-[12px] font-medium leading-snug text-ink">
+            {stripLabel}
+          </p>
+          {listening && (
+            <>
+              <button
+                type="button"
+                onClick={finishTurn}
+                className="inline-flex h-7 shrink-0 items-center rounded-full bg-ink px-2.5 text-[12px] font-semibold text-lime transition hover:bg-ink-2 active:scale-95"
+              >
+                Stop
+              </button>
+              <button
+                type="button"
+                onClick={cancelListening}
+                aria-label="Cancel listening"
+                title="Cancel listening"
+                className="grid size-7 shrink-0 place-items-center rounded-full text-muted transition hover:bg-sage/70 hover:text-ink"
+              >
+                <X className="size-3.5" strokeWidth={2} />
+              </button>
+            </>
+          )}
+          {voiceMode && (
+            <button
+              type="button"
+              onClick={leaveVoiceMode}
+              aria-label="Turn off voice mode"
+              title="Turn off voice mode"
+              className="inline-flex h-7 shrink-0 items-center rounded-full border border-line bg-paper px-2.5 text-[12px] font-medium text-ink-2 transition hover:bg-sage/70 hover:text-ink"
+            >
+              <span className="sm:hidden">Off</span>
+              <span className="hidden sm:inline">Voice mode off</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -1550,7 +1982,14 @@ function BottomDock({
           id="wb-ask"
           ref={inputRef}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            // Switching to typing: drop what the mic heard so it isn't sent by itself.
+            if (turnRef.current) {
+              cancelTurn();
+              holdAutoRef.current = true;
+            }
+            setText(e.target.value);
+          }}
           onFocus={() => {
             engine.pause();
             stopAll();
@@ -1569,38 +2008,46 @@ function BottomDock({
           >
             Cancel
           </button>
-        ) : text.trim() ? (
-          <button
-            type="submit"
-            aria-label="Ask"
-            title="Send question"
-            className="grid size-9 shrink-0 place-items-center rounded-full bg-ink text-lime shadow-sm transition hover:bg-ink-2 active:scale-95"
-          >
-            <ArrowUp className="size-4" strokeWidth={2} />
-          </button>
-        ) : canListen ? (
-          <button
-            type="button"
-            onClick={listen}
-            aria-label={listening ? "Stop listening" : "Ask with your voice"}
-            aria-pressed={listening}
-            title={listening ? "Stop listening" : "Ask with your voice"}
-            className={cn(
-              "grid size-9 shrink-0 place-items-center rounded-full shadow-sm transition active:scale-95",
-              listening ? "bg-coral text-paper motion-safe:animate-pulse" : "bg-ink text-lime hover:bg-ink-2",
-            )}
-          >
-            {listening ? <MicOff className="size-4" strokeWidth={1.9} /> : <Mic className="size-4" strokeWidth={1.9} />}
-          </button>
         ) : (
-          <button
-            type="submit"
-            disabled
-            aria-label="Ask"
-            className="grid size-9 shrink-0 place-items-center rounded-full bg-sage/80 text-muted"
-          >
-            <ArrowUp className="size-4" strokeWidth={2} />
-          </button>
+          <>
+            {text.trim() && !listening && (
+              <button
+                type="submit"
+                aria-label="Ask"
+                title="Send question"
+                className="grid size-9 shrink-0 place-items-center rounded-full bg-ink text-lime shadow-sm transition hover:bg-ink-2 active:scale-95"
+              >
+                <ArrowUp className="size-4" strokeWidth={2} />
+              </button>
+            )}
+            {canListen ? (
+              <button
+                type="button"
+                onClick={onMic}
+                disabled={asking}
+                aria-label={listening ? "Stop listening" : voiceMode ? "Ask with your voice (voice mode on)" : "Ask with your voice"}
+                aria-pressed={listening || voiceMode}
+                title={listening ? "Stop listening and send" : "Ask with your voice"}
+                className={cn(
+                  "grid size-9 shrink-0 place-items-center rounded-full shadow-sm transition active:scale-95",
+                  listening ? "bg-coral text-paper motion-safe:animate-pulse" : voiceMode ? "bg-lime text-ink ring-2 ring-moss/40 hover:bg-lime-2" : "bg-ink text-lime hover:bg-ink-2",
+                )}
+              >
+                {listening ? <MicOff className="size-4" strokeWidth={1.9} /> : <Mic className="size-4" strokeWidth={1.9} />}
+              </button>
+            ) : (
+              !text.trim() && (
+                <button
+                  type="submit"
+                  disabled
+                  aria-label="Ask"
+                  className="grid size-9 shrink-0 place-items-center rounded-full bg-sage/80 text-muted"
+                >
+                  <ArrowUp className="size-4" strokeWidth={2} />
+                </button>
+              )
+            )}
+          </>
         )}
       </form>
 
@@ -1616,13 +2063,16 @@ function BottomDock({
       )}
 
       {error && (
-        <div className="mt-2 flex items-center gap-2 px-1">
-          <div className="min-w-0 flex-1 text-[12.5px] text-coral">{error}</div>
+        <div className="mt-2 flex items-center gap-2 px-1" data-wb-voice-error>
+          <div className="min-w-0 flex-1 text-[12.5px] text-coral" role="status">{error}</div>
           <button
             type="button"
             onClick={() => {
               setError(null);
-              engine.play();
+              silentRef.current = 0;
+              const s = engine.getState();
+              if (s.status === "waiting" && s.waiting?.kind === "confirm") engine.continueLesson();
+              else engine.play();
             }}
             className="shrink-0 rounded-lg bg-sage/75 px-2.5 py-1 text-[12px] font-medium text-ink hover:bg-sage-2"
           >
@@ -1649,6 +2099,7 @@ function OptionsPopover({
   canSpeak,
   onClose,
   onFollow,
+  onRestart,
 }: {
   st: LessonState;
   titles: string[];
@@ -1660,6 +2111,7 @@ function OptionsPopover({
   canSpeak: boolean;
   onClose: () => void;
   onFollow: () => void;
+  onRestart: () => void;
 }) {
   const asking = st.status === "asking";
   const done = st.status === "done";
@@ -1736,7 +2188,7 @@ function OptionsPopover({
         })}
         <div className="my-1.5 h-px bg-line/70" />
         <p className="px-2.5 pb-1 pt-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-muted">Session</p>
-        {menuItem("Restart lesson", () => { engine.restart(); onClose(); }, <RefreshCw className="size-4" strokeWidth={1.75} />)}
+        {menuItem("Restart lesson", () => { onRestart(); onClose(); }, <RefreshCw className="size-4" strokeWidth={1.75} />)}
         <VoiceTest engine={engine} rate={st.rate} />
         <div className="my-1.5 h-px bg-line/70 sm:hidden" />
         <div className="sm:hidden">

@@ -476,12 +476,14 @@ export const BOARD_CSS = `
 @keyframes wb-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes wb-pop { from { opacity: 0; transform: scale(0.9); } to { opacity: 1; transform: none; } }
 @keyframes wb-dot { 0%, 100% { opacity: 0.25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+.wb-voice-bar { display: inline-block; width: 3px; height: 16px; border-radius: 999px; transform-origin: center; animation: wb-voice 0.9s ease-in-out infinite; }
+@keyframes wb-voice { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
 .wb-thinking span { display: inline-block; animation: wb-dot 1.1s ease-in-out infinite; }
 .wb-paused .wb-anim, .wb-paused .wb-anim * { animation-play-state: paused !important; }
 .wb-math .katex-display { margin: 0.2em 0; text-align: left; }
 .wb-math .katex-display > .katex { text-align: left; }
 .wb-math .katex { color: var(--color-ink); }
 @media (prefers-reduced-motion: reduce) {
-  .wb-anim, .wb-thinking span { animation: none !important; }
+  .wb-anim, .wb-thinking span, .wb-voice-bar { animation: none !important; }
 }
 `;
