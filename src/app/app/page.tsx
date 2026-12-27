@@ -13,11 +13,9 @@ import {
   GraduationCap,
   KeyRound,
   Layers,
-  Link2,
   Plus,
   Presentation,
   Sparkles,
-  Type,
   UploadCloud,
   Users,
   X,
@@ -25,6 +23,8 @@ import {
 } from "lucide-react";
 import { api, useApi, useMe, type Me } from "@/lib/client/api";
 import { AddMaterial, type MaterialTab } from "@/components/AddMaterial";
+import { HomeOmnibox } from "@/components/HomeOmnibox";
+import { learnGreeting } from "@/lib/client/omnibox";
 import { Badge, Button, Card, cn, ErrorNote, Input, Label, Modal, Segmented, Spinner } from "@/components/ui";
 
 interface HomeSpace {
@@ -64,13 +64,6 @@ const KIND_ICON: Record<RecentDoc["kind"], ReactNode> = {
   text: <AlignLeft className="size-5" />,
   web: <Globe className="size-5" />,
 };
-
-function greeting() {
-  const h = new Date().getHours();
-  if (h < 12) return "Good morning";
-  if (h < 18) return "Good afternoon";
-  return "Good evening";
-}
 
 function StatusChip({ status }: { status: RecentDoc["status"] }) {
   if (status === "ready") return <Badge tone="mint">Ready</Badge>;
@@ -232,22 +225,6 @@ function groupSpaces(spaces: HomeSpace[]) {
   return groups;
 }
 
-function ActionTile({ icon, label, hint, onClick }: { icon: ReactNode; label: string; hint: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group flex items-center gap-3 rounded-2xl border border-line bg-paper p-3.5 text-left transition hover:border-ink/25 hover:shadow-[var(--shadow-soft)] sm:flex-col sm:items-start sm:p-4"
-    >
-      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-sage text-moss transition group-hover:bg-lime group-hover:text-ink">{icon}</span>
-      <span>
-        <span className="block text-[15px] font-bold">{label}</span>
-        <span className="block text-[12px] text-muted">{hint}</span>
-      </span>
-    </button>
-  );
-}
-
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="mt-9">
@@ -284,6 +261,14 @@ function StaffGettingStarted({ onNewClass, onUpload }: { onNewClass: () => void;
   );
 }
 
+function readBannerHidden() {
+  try {
+    return sessionStorage.getItem("elimora:ai-banner") === "hidden";
+  } catch {
+    return false;
+  }
+}
+
 function HomeInner() {
   const router = useRouter();
   const search = useSearchParams();
@@ -294,7 +279,12 @@ function HomeInner() {
   const [spaceModal, setSpaceModal] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
   const [addTab, setAddTab] = useState<MaterialTab | null>(null);
-  const [bannerHidden, setBannerHidden] = useState(() => typeof window !== "undefined" && sessionStorage.getItem("elimora:ai-banner") === "hidden");
+  const [addPrefill, setAddPrefill] = useState<{ url?: string; text?: string }>({});
+  const openAdd = (tab: MaterialTab, prefill: { url?: string; text?: string } = {}) => {
+    setAddPrefill(prefill);
+    setAddTab(tab);
+  };
+  const [bannerHidden, setBannerHidden] = useState(() => typeof window !== "undefined" && readBannerHidden());
 
   if (!me || !data) {
     return (
@@ -314,7 +304,6 @@ function HomeInner() {
   const isStaff = me.hasStaffRole;
   const isStudent = !isStaff;
   const blocked = me.memberships.filter((m) => m.status !== "active");
-  const firstName = me.user.name.trim().split(/\s+/)[0] || me.user.name;
   const classes = data.spaces.filter((s) => s.kind === "class");
   const managedClass = classes.find((s) => s.access === "manage");
   const defaultSpace = isStaff && managedClass ? managedClass.id : null;
@@ -337,7 +326,11 @@ function HomeInner() {
             className="rounded-lg p-1.5 hover:bg-lime"
             aria-label="Dismiss"
             onClick={() => {
-              sessionStorage.setItem("elimora:ai-banner", "hidden");
+              try {
+                sessionStorage.setItem("elimora:ai-banner", "hidden");
+              } catch {
+                /* storage unavailable */
+              }
               setBannerHidden(true);
             }}
           >
@@ -346,11 +339,7 @@ function HomeInner() {
         </div>
       )}
 
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="font-hand text-[22px] leading-none text-moss">{greeting()},</p>
-          <h1 className="mt-1 text-[28px] font-extrabold leading-tight sm:text-[32px]">{firstName}</h1>
-        </div>
+      <div className="flex justify-end">
         <div className="flex items-center gap-2 rounded-full bg-paper px-3 py-1.5 text-[13px] font-semibold shadow-[var(--shadow-soft)]" title={`${me.streak.daysThisWeek} of ${me.streak.goal} study days this week`}>
           <Flame className={cn("size-4", me.streak.weeks > 0 ? "text-amber" : "text-muted")} />
           {me.streak.weeks > 0 ? `${me.streak.weeks}-week streak` : "No streak yet"}
@@ -358,25 +347,13 @@ function HomeInner() {
             · {me.streak.daysThisWeek}/{me.streak.goal} days
           </span>
         </div>
-      </header>
+      </div>
 
-      <Card className="mt-6 overflow-hidden border-0 bg-ink p-5 text-paper sm:p-7">
-        <h2 className="text-[22px] font-extrabold leading-tight sm:text-[26px]">What do you want to learn today?</h2>
-        <p className="mt-1 text-[14px] text-paper/70">
-          {isStaff ? "Add material to a class and your students can learn from it right away." : "Add a book, notes, a web page or a YouTube video and start asking questions."}
-        </p>
-        <div className={cn("mt-5 grid gap-2.5 text-ink", isStudent ? "sm:grid-cols-3 lg:grid-cols-5" : "sm:grid-cols-2 lg:grid-cols-4")}>
-          <ActionTile icon={<UploadCloud className="size-5" />} label="Upload a file" hint="PDF, Word, PowerPoint" onClick={() => setAddTab("upload")} />
-          <ActionTile icon={<Link2 className="size-5" />} label="Paste a link" hint="A web page or article" onClick={() => setAddTab("link")} />
-          <ActionTile icon={<Clapperboard className="size-5" />} label="YouTube video" hint="Learn from a video" onClick={() => setAddTab("video")} />
-          <ActionTile icon={<Type className="size-5" />} label="Paste text" hint="Notes from anywhere" onClick={() => setAddTab("text")} />
-          {isStudent && <ActionTile icon={<KeyRound className="size-5" />} label="Join with a code" hint="From your school or organisation" onClick={() => setJoinOpen(true)} />}
-        </div>
-      </Card>
+      <HomeOmnibox greeting={learnGreeting(me.user.name)} spaceId={defaultSpace} onOpenMaterial={openAdd} onJoinCode={() => setJoinOpen(true)} />
 
       {brandNew && isStaff && (
         <div className="mt-6">
-          <StaffGettingStarted onNewClass={() => setSpaceModal(true)} onUpload={() => setAddTab("upload")} />
+          <StaffGettingStarted onNewClass={() => setSpaceModal(true)} onUpload={() => openAdd("upload")} />
         </div>
       )}
 
@@ -390,7 +367,7 @@ function HomeInner() {
                 : "Upload your first file and it shows up here."}
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <Button size="sm" onClick={() => setAddTab("upload")} icon={<UploadCloud className="size-4" />}>
+              <Button size="sm" onClick={() => openAdd("upload")} icon={<UploadCloud className="size-4" />}>
                 Upload a file
               </Button>
               {isStudent && (
@@ -533,8 +510,11 @@ function HomeInner() {
         initialTab={addTab ?? "upload"}
         spaceId={defaultSpace}
         allowSpacePick
-        onAdded={() => {
+        initialUrl={addPrefill.url}
+        initialText={addPrefill.text}
+        onAdded={(id) => {
           setAddTab(null);
+          router.push(`/app/docs/${id}`);
           void mutate();
           void globalMutate("/api/spaces");
         }}

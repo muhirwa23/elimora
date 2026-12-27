@@ -81,8 +81,9 @@ function build() {
     advanced: {
       cookiePrefix: "elimora",
       database: { generateId: "uuid" },
-      // Caddy replaces X-Forwarded-For with the real client address; private hops are skipped from the right.
-      ipAddress: { ipAddressHeaders: ["x-forwarded-for"], trustedProxies: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.1/32"] },
+      // Vercel sets X-Vercel-Forwarded-For; Caddy replaces X-Forwarded-For with the real client address; private hops are skipped from the right.
+      // Without a usable header, Better Auth puts every visitor in one shared rate-limit bucket in production.
+      ipAddress: { ipAddressHeaders: ["x-vercel-forwarded-for", "x-forwarded-for", "cf-connecting-ip", "x-real-ip"], trustedProxies: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.1/32"] },
     },
     user: {
       modelName: "users",

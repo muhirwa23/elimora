@@ -26,17 +26,28 @@ export interface LearnPanelProps {
   suggestions: string[];
   ask: AskRequest | null;
   initialSetId: string | null;
+  /** Study tool to create and open on arrival (?tool=). */
+  initialTool?: string | null;
+  /** What the user typed on the home page, used as the tool's focus (?focus=). */
+  initialFocus?: string | null;
   onCite: (c: Citation) => void;
   onJumpPage: (page: number) => void;
   /** called after a study set is made, so the document's set list can refresh */
   onSetsChanged?: () => void;
 }
 
-export function LearnPanel({ data, me, suggestions, ask, initialSetId, onCite, onJumpPage, onSetsChanged }: LearnPanelProps) {
+export function LearnPanel({ data, me, suggestions, ask, initialSetId, initialTool, initialFocus, onCite, onJumpPage, onSetsChanged }: LearnPanelProps) {
   const docId = data.document.id;
   const storageKey = `elimora:tabs:${docId}`;
   const [state, setState] = useState<{ tabs: TabRef[]; active: string | null }>(() => {
-    const saved = parseTabs(typeof window === "undefined" ? null : localStorage.getItem(storageKey));
+    let savedRaw: string | null = null;
+    // Storage can be unavailable (private mode, blocked site data); the tabs then just start fresh.
+    try {
+      savedRaw = typeof window === "undefined" ? null : localStorage.getItem(storageKey);
+    } catch {
+      savedRaw = null;
+    }
+    const saved = parseTabs(savedRaw);
     if (saved.tabs.length) return saved;
     const t = draftChat();
     return { tabs: [t], active: t.key };
@@ -47,7 +58,11 @@ export function LearnPanel({ data, me, suggestions, ask, initialSetId, onCite, o
   const { data: chatList, mutate: refreshChats } = useApi<{ chats: ChatRow[] }>(`/api/documents/${docId}/chats`);
 
   useEffect(() => {
-    localStorage.setItem(storageKey, JSON.stringify(state));
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(state));
+    } catch {
+      /* storage unavailable: tabs just won't be remembered */
+    }
   }, [state, storageKey]);
 
   const showToast = useCallback((msg: string) => {
@@ -128,6 +143,15 @@ export function LearnPanel({ data, me, suggestions, ask, initialSetId, onCite, o
     const known = data.studySets.find((s) => s.id === initialSetId);
     openSetTab(initialSetId, known?.kind ?? "summary", known?.title ?? "Study set");
   }, [initialSetId, data.studySets, openSetTab]);
+
+  // Deep link ?tool= (with an optional ?focus= from the home omnibox)
+  const didTool = useRef(false);
+  useEffect(() => {
+    if (didTool.current || !initialTool) return;
+    didTool.current = true;
+    const focusTopic = initialFocus?.trim();
+    void openTool(initialTool as StudyKind, focusTopic ? { focus: focusTopic } : undefined);
+  }, [initialTool, initialFocus, openTool]);
 
   // Selected text from the viewer goes to the open chat (or a new one).
   const [askFor, setAskFor] = useState<{ key: string; req: AskRequest } | null>(null);

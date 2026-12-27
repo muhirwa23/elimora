@@ -79,6 +79,10 @@ interface Props {
   allowSpacePick?: boolean;
   /** Which tab opens first. */
   initialTab?: MaterialTab;
+  /** A link to start with (e.g. a YouTube link that needs its transcript pasted). */
+  initialUrl?: string;
+  /** Notes to start the Paste text tab with. */
+  initialText?: string;
   /** Add to a course as a draft that students can't see until it is published. */
   draft?: boolean;
 }
@@ -91,7 +95,7 @@ export function AddMaterial({ open, onClose, ...rest }: Props) {
   );
 }
 
-function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowSpacePick, initialTab = "upload", draft }: Omit<Props, "open" | "onClose">) {
+function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowSpacePick, initialTab = "upload", initialUrl = "", initialText = "", draft }: Omit<Props, "open" | "onClose">) {
   const router = useRouter();
   const { data } = useApi<{ spaces: SpaceOption[] }>("/api/spaces");
   const writable = useMemo(() => (data?.spaces ?? []).filter((s) => s.access === "manage" || s.access === "contribute"), [data]);
@@ -104,10 +108,10 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
   const [purpose, setPurpose] = useState<MaterialPurpose>(defaultPurpose);
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
-  const [url, setUrl] = useState("");
-  const [videoUrl, setVideoUrl] = useState("");
+  const [url, setUrl] = useState(initialTab === "link" ? initialUrl : "");
+  const [videoUrl, setVideoUrl] = useState(initialTab === "video" ? initialUrl : "");
   const [transcript, setTranscript] = useState("");
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
@@ -375,7 +379,7 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
 
       {tab === "link" && (
         <label className="block">
-          <Label>Web page address</Label>
+          <Label>Web page or YouTube URL</Label>
           <Input type="url" inputMode="url" placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} disabled={busy} />
           <p className="mt-1.5 text-[12px] text-muted">
             {isYouTubeLink(url) ? "That's a YouTube video: it will be added as a video, with its transcript." : "Algojua reads the main text of the page. Pages behind a sign-in can't be read."}

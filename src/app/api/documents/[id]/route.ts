@@ -4,6 +4,46 @@ import { audit, documentAccess, recordActivity } from "@/lib/access";
 import { z } from "zod";
 import { badRequest, forbidden, readJson, route } from "@/lib/http";
 
+/** Minutes within which repeat GETs of the same document by the same person count as the same view. */
+export const VIEW_DEDUPE_MINUTES = 15;
+
+/**
+ * Records that this person opened the document. Returns true when it counts as a new view: the first time,
+ * or when they last asked for it more than VIEW_DEDUPE_MINUTES ago. Every call moves the "last seen" time,
+ * so steady polling never counts again. Learners' views go to document_views; everyone else (the owner,
+ * teachers) is tracked in document_activity_seen so reports of opened materials don't change.
+ * The row is locked while deciding, so polls arriving together count once.
+ */
+export async function recordDocumentView(userId: string, documentId: string, learner: boolean): Promise<boolean> {
+  const sql = db();
+  return sql.begin(async (tx) => {
+    if (learner) {
+      const [prev] = await tx<{ recent: boolean }[]>`
+        select last_viewed_at > now() - (${VIEW_DEDUPE_MINUTES} || ' minutes')::interval as recent
+        from document_views where document_id = ${documentId} and user_id = ${userId} for update`;
+      if (!prev) {
+        const inserted = await tx`insert into document_views (document_id, user_id) values (${documentId}, ${userId})
+          on conflict (document_id, user_id) do nothing returning views`;
+        // Lost a race with another first view: that one counted.
+        return inserted.length > 0;
+      }
+      await tx`update document_views set last_viewed_at = now(), views = views + ${prev.recent ? 0 : 1}
+        where document_id = ${documentId} and user_id = ${userId}`;
+      return !prev.recent;
+    }
+    const [prev] = await tx<{ recent: boolean }[]>`
+      select last_seen_at > now() - (${VIEW_DEDUPE_MINUTES} || ' minutes')::interval as recent
+      from document_activity_seen where document_id = ${documentId} and user_id = ${userId} for update`;
+    if (!prev) {
+      const inserted = await tx`insert into document_activity_seen (document_id, user_id) values (${documentId}, ${userId})
+        on conflict (document_id, user_id) do nothing returning user_id`;
+      return inserted.length > 0;
+    }
+    await tx`update document_activity_seen set last_seen_at = now() where document_id = ${documentId} and user_id = ${userId}`;
+    return !prev.recent;
+  }) as Promise<boolean>;
+}
+
 export const GET = route(async (_req, ctx: RouteContext<"/api/documents/[id]">) => {
   const user = await requireUser();
   const { id } = await ctx.params;
@@ -13,11 +53,9 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/documents/[id]">) 
   const sets = await sql`
     select id, kind, title, status, error, approved_at, created_at, updated_at, options, (content->>'offline')::boolean as offline
     from study_sets where document_id = ${id} order by created_at desc`;
-  await recordActivity(user.id, space.id);
-  if (access === "learn") {
-    await sql`insert into document_views (document_id, user_id) values (${id}, ${user.id})
-      on conflict (document_id, user_id) do update set views = document_views.views + 1, last_viewed_at = now()`;
-  }
+  // The reader polls this route every 2.5 s while a document is being read, so a view (and the activity it
+  // records) only counts once per 15 minutes per person and document.
+  if (await recordDocumentView(user.id, id, access === "learn")) await recordActivity(user.id, space.id);
   return Response.json({ document: doc, space: { id: space.id, name: space.name, kind: space.kind }, access, studySets: sets });
 });
 

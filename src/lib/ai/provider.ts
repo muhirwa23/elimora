@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import type { z } from "zod";
 import { db } from "../db";
 import { decryptSecret } from "../crypto";
+import { guardProvider, guardedFetch } from "./provider-fetch";
 
 export interface ModelOption {
   id: string;
@@ -128,15 +129,39 @@ export async function providerFor(institutionId: string | null): Promise<Provide
   return envProvider();
 }
 
+/** Most clients kept at once; rotating keys or many institutions can't grow this without bound. */
+export const MAX_CACHED_CLIENTS = 100;
 const clients = new Map<string, OpenAI>();
 function clientFor(p: ProviderConfig): OpenAI {
-  const key = `${p.baseUrl}|${p.apiKey.slice(-6)}`;
+  const guard = guardProvider(p);
+  // Full key, so two keys that share their last characters never share a client.
+  const key = [guard ? "guarded" : "plain", p.baseUrl, p.apiKey].join("|");
   let c = clients.get(key);
-  if (!c) {
-    c = new OpenAI({ baseURL: p.baseUrl, apiKey: p.apiKey, timeout: 120_000, maxRetries: 2 });
+  if (c) {
+    // Least-recently-used order: move to the end.
+    clients.delete(key);
     clients.set(key, c);
+    return c;
+  }
+  c = new OpenAI({
+    baseURL: p.baseUrl,
+    apiKey: p.apiKey,
+    timeout: 120_000,
+    maxRetries: 2,
+    // Institution addresses are checked on every connection, so a saved public name can't later point inside.
+    ...(guard ? { fetch: guardedFetch } : {}),
+  });
+  clients.set(key, c);
+  while (clients.size > MAX_CACHED_CLIENTS) {
+    const oldest = clients.keys().next().value as string;
+    clients.delete(oldest);
   }
   return c;
+}
+
+/** For tests: how many clients are cached. */
+export function cachedClientCount(): number {
+  return clients.size;
 }
 
 export function pickModel(p: ProviderConfig, requested?: string | null): string {
