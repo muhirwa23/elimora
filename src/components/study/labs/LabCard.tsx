@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
-import { Beaker, Check, X } from "lucide-react";
+import { Check, CheckCircle2, LineChart, Table2, Terminal, X } from "lucide-react";
 import { checkLabAnswer, type Lab } from "@/lib/study/lab";
 import { formatNumber } from "@/lib/study/expr";
 import type { LabOutcome } from "@/components/study/whiteboard/lesson";
@@ -37,12 +37,45 @@ export default function LabCard({ lab, live, outcome, onFinish }: { lab: Lab; li
     onFinish({ status: total && passed === total ? "right" : total ? "wrong" : "done", passed, total, work: work.current.slice(0, 300) });
   };
 
+  const kindLabel = lab.kind === "graph" ? "Graph lab" : lab.kind === "sheet" ? "Sheet lab" : "Code lab";
+  const KindIcon = lab.kind === "graph" ? LineChart : lab.kind === "sheet" ? Table2 : Terminal;
+
   return (
-    <div className="wb-lab mt-4 animate-rise rounded-2xl border-2 border-moss/40 bg-paper/95 p-4" role="group" aria-label={`Lab: ${lab.title}`} data-testid="lab-card" data-lab-kind={lab.kind}>
-      <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-moss">
-        <Beaker className="size-3.5" /> Try it: {lab.title}
-      </p>
-      {prompt && <p className="mt-1 font-hand text-[1.45rem] leading-snug text-ink sm:text-[1.6rem]">{prompt}</p>}
+    <div
+      className={cn(
+        "wb-lab mt-5 animate-rise overflow-hidden rounded-2xl border bg-paper shadow-[var(--shadow-soft)] transition-colors",
+        live && !finished ? "border-moss/50 ring-2 ring-lime/50" : "border-line",
+      )}
+      role="group"
+      aria-label={`Lab: ${lab.title}`}
+      data-testid="lab-card"
+      data-lab-kind={lab.kind}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/80 bg-cream/80 px-4 py-2.5">
+        <p className="flex items-center gap-2 text-[12.5px] font-semibold tracking-[-0.01em] text-ink">
+          <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-lime text-ink">
+            <KindIcon className="size-3.5" strokeWidth={1.75} />
+          </span>
+          {lab.title}
+        </p>
+        <div className="flex items-center gap-1.5">
+          <span className="rounded-full border border-line bg-sage/60 px-2 py-0.5 text-[11px] font-medium text-ink-2">{kindLabel}</span>
+          {live && !finished && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-lime px-2 py-0.5 text-[11px] font-semibold text-ink">
+              <span className="size-1.5 rounded-full bg-ink motion-safe:animate-pulse" aria-hidden />
+              Your turn
+            </span>
+          )}
+          {finished && outcome.status === "right" && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-lime/20 px-2 py-0.5 text-[11px] font-semibold text-lime">
+              <CheckCircle2 className="size-3 text-lime" strokeWidth={1.75} />
+              Solved
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="p-4">
+      {prompt && <p className="text-[15px] font-medium leading-snug text-ink sm:text-[15.5px]">{prompt}</p>}
       <div className="mt-3">
         {lab.kind === "graph" && (
           <GraphLab
@@ -80,7 +113,7 @@ export default function LabCard({ lab, live, outcome, onFinish }: { lab: Lab; li
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {hasAnswer && (
             <>
-              <label className="flex items-center gap-2 text-[14px] font-semibold">
+              <label className="flex items-center gap-2 text-[13.5px] font-medium text-ink-2">
                 {sheetCell ? `Your answer (from ${sheetCell})` : "Your answer"}
                 <input
                   value={answer}
@@ -88,7 +121,7 @@ export default function LabCard({ lab, live, outcome, onFinish }: { lab: Lab; li
                   onKeyDown={(e) => e.key === "Enter" && answer.trim() && submit()}
                   inputMode="decimal"
                   aria-label="Your answer"
-                  className="h-10 w-32 rounded-xl border border-line bg-paper px-3 font-mono"
+                  className="h-10 w-32 rounded-xl border border-line bg-cream/70 px-3 font-mono text-ink outline-none focus:border-moss focus:bg-paper"
                 />
                 {task?.unit && <span className="text-muted">{task.unit}</span>}
               </label>
@@ -115,8 +148,8 @@ export default function LabCard({ lab, live, outcome, onFinish }: { lab: Lab; li
       )}
 
       {finished && outcome.status !== "skipped" && (outcome.status === "right" || outcome.status === "wrong") && (
-        <div role="status" className={cn("mt-3 flex items-start gap-2 rounded-xl px-3.5 py-2.5 text-[14px]", outcome.status === "right" ? "bg-lime/40" : "bg-coral/10")} data-lab-outcome={outcome.status}>
-          {outcome.status === "right" ? <Check className="mt-0.5 size-4 shrink-0 text-moss" /> : <X className="mt-0.5 size-4 shrink-0 text-coral" />}
+        <div role="status" className={cn("mt-3 flex items-start gap-2 rounded-xl px-3.5 py-2.5 text-[13.5px] text-ink", outcome.status === "right" ? "border border-moss/30 bg-lime/35" : "border border-coral/40 bg-coral/15")} data-lab-outcome={outcome.status}>
+          {outcome.status === "right" ? <Check className="mt-0.5 size-4 shrink-0 text-moss" strokeWidth={1.75} /> : <X className="mt-0.5 size-4 shrink-0 text-coral" strokeWidth={1.75} />}
           <p>
             {lab.kind === "code"
               ? `${outcome.passed ?? 0} of ${outcome.total ?? 0} tests passed.`
@@ -127,7 +160,8 @@ export default function LabCard({ lab, live, outcome, onFinish }: { lab: Lab; li
           </p>
         </div>
       )}
-      {finished && outcome.status === "skipped" && <p className="mt-2 text-[12.5px] text-muted">Skipped. You can still try it here.</p>}
+      {finished && outcome.status === "skipped" && <p className="mt-2.5 text-[12.5px] text-muted">Skipped. You can still try it here.</p>}
+      </div>
     </div>
   );
 }

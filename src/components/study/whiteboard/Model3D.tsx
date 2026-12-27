@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Box, RotateCcw, Tag } from "lucide-react";
+import { Box, Loader2, RotateCcw, Tag, ZoomIn, ZoomOut } from "lucide-react";
 import { modelSpec } from "@/lib/models3d/catalog";
 import type { ModelView } from "@/lib/models3d/render";
 import { cn } from "@/components/ui";
@@ -101,18 +101,55 @@ export function Model3D({ model, caption }: { model: string; caption?: string })
   };
 
   return (
-    <figure className="wb-model overflow-hidden rounded-2xl border border-line bg-paper/95 shadow-[0_10px_30px_-18px_rgb(16_43_43/0.35)]">
-      <div className="flex items-center gap-2 border-b border-line px-3 py-2">
-        <span className="grid size-6 place-items-center rounded-md bg-lime/70 text-ink" aria-hidden>
-          <Box className="size-3.5" />
+    <figure className="wb-model overflow-hidden rounded-2xl border border-line bg-paper shadow-[var(--shadow-soft)]">
+      <div className="flex items-center gap-2 border-b border-line/80 bg-cream/80 px-3 py-2">
+        <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-lime text-ink" aria-hidden>
+          <Box className="size-3.5" strokeWidth={1.75} />
         </span>
-        <figcaption className="min-w-0 flex-1 truncate text-[13px] font-bold text-ink">{caption || spec.title}</figcaption>
-        <button type="button" onClick={() => setShowLabels((v) => !v)} aria-pressed={showLabels} aria-label={showLabels ? "Hide labels" : "Show labels"} className={cn("grid size-7 place-items-center rounded-lg transition", showLabels ? "bg-sage text-ink" : "text-muted hover:bg-sage")}>
-          <Tag className="size-3.5" />
-        </button>
-        <button type="button" onClick={() => view.current?.reset()} aria-label="Reset the view" className="grid size-7 place-items-center rounded-lg text-muted transition hover:bg-sage hover:text-ink">
-          <RotateCcw className="size-3.5" />
-        </button>
+        <figcaption className="min-w-0 flex-1 truncate text-[13.5px] font-semibold tracking-[-0.01em] text-ink">{caption || spec.title}</figcaption>
+        <div className="flex shrink-0 items-center gap-0.5 rounded-xl border border-line bg-paper p-0.5">
+          <button
+            type="button"
+            onClick={() => view.current?.zoomBy(0.85)}
+            aria-label="Zoom in"
+            title="Zoom in (+)"
+            className="grid size-8 place-items-center rounded-lg text-muted transition hover:bg-sage/70 hover:text-ink active:scale-95 sm:size-7"
+          >
+            <ZoomIn className="size-3.5" strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            onClick={() => view.current?.zoomBy(1.18)}
+            aria-label="Zoom out"
+            title="Zoom out (-)"
+            className="grid size-8 place-items-center rounded-lg text-muted transition hover:bg-sage/70 hover:text-ink active:scale-95 sm:size-7"
+          >
+            <ZoomOut className="size-3.5" strokeWidth={1.75} />
+          </button>
+          <span className="mx-0.5 h-4 w-px bg-line" aria-hidden />
+          <button
+            type="button"
+            onClick={() => setShowLabels((v) => !v)}
+            aria-pressed={showLabels}
+            aria-label={showLabels ? "Hide labels" : "Show labels"}
+            title={showLabels ? "Hide labels" : "Show labels"}
+            className={cn(
+              "grid size-8 place-items-center rounded-lg transition active:scale-95 sm:size-7",
+              showLabels ? "bg-lime text-ink" : "text-muted hover:bg-sage/70 hover:text-ink",
+            )}
+          >
+            <Tag className="size-3.5" strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            onClick={() => view.current?.reset()}
+            aria-label="Reset the view"
+            title="Reset view (0)"
+            className="grid size-8 place-items-center rounded-lg text-muted transition hover:bg-sage/70 hover:text-ink active:scale-95 sm:size-7"
+          >
+            <RotateCcw className="size-3.5" strokeWidth={1.75} />
+          </button>
+        </div>
       </div>
       <div
         ref={wrap}
@@ -121,14 +158,18 @@ export function Model3D({ model, caption }: { model: string; caption?: string })
         role="application"
         aria-roledescription="3D model"
         aria-label={`${spec.title}. Drag or use the arrow keys to turn it, plus and minus to zoom, 0 to reset.`}
-        className="relative aspect-[16/10] touch-none bg-[radial-gradient(circle_at_50%_40%,#fffefa,#eef3e8)] outline-none focus-visible:ring-2 focus-visible:ring-moss"
+        className="relative aspect-[16/10] touch-none bg-[radial-gradient(circle_at_50%_38%,#fffefa_0%,#f6f5ed_68%,#e5eddf_100%)] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-moss"
       >
         <canvas ref={canvas} className="absolute inset-0 size-full cursor-grab active:cursor-grabbing" />
         {state === "ready" && showLabels && (
           <div className="pointer-events-none absolute inset-0" aria-hidden>
             {labels.map((l) =>
               l.behind ? null : (
-                <span key={l.name} className="absolute -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md bg-ink/85 px-1.5 py-0.5 text-[10.5px] font-semibold text-paper shadow-sm" style={{ left: l.x, top: l.y }}>
+                <span
+                  key={l.name}
+                  className="absolute -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md bg-ink/90 px-2 py-0.5 text-[10.5px] font-semibold tracking-wide text-paper shadow-sm ring-1 ring-paper/15 backdrop-blur-xs"
+                  style={{ left: l.x, top: l.y }}
+                >
                   {l.name}
                 </span>
               ),
@@ -136,8 +177,11 @@ export function Model3D({ model, caption }: { model: string; caption?: string })
           </div>
         )}
         {(state === "waiting" || state === "loading") && (
-          <div className="absolute inset-0 grid place-items-center text-[12.5px] font-semibold text-muted" role="status">
-            Building the 3D model…
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-[12.5px] font-medium text-muted" role="status">
+            <span className="grid size-9 place-items-center rounded-xl bg-paper text-ink ring-1 ring-line">
+              <Loader2 className="size-4 animate-spin" strokeWidth={1.75} />
+            </span>
+            Preparing 3D model…
           </div>
         )}
         {(state === "nowebgl" || state === "failed") && (
@@ -145,13 +189,18 @@ export function Model3D({ model, caption }: { model: string; caption?: string })
             This device can&apos;t show 3D here. The parts are listed below.
           </div>
         )}
-        {state === "ready" && <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-paper/85 px-1.5 py-0.5 text-[10.5px] font-medium text-muted">Drag to turn · pinch to zoom</span>}
+        {state === "ready" && (
+          <span className="pointer-events-none absolute bottom-2.5 left-2.5 rounded-full border border-line bg-paper/90 px-2.5 py-0.5 text-[10.5px] font-medium text-ink-2 backdrop-blur-sm">
+            Drag to turn · Scroll to zoom
+          </span>
+        )}
       </div>
-      <dl className="grid gap-x-4 gap-y-1 px-3 py-2.5 text-[12.5px] sm:grid-cols-2">
+      <dl className="grid gap-x-5 gap-y-1.5 border-t border-line/80 bg-cream/70 px-3.5 py-3 text-[12.5px] sm:grid-cols-2">
         {spec.parts.map((p) => (
-          <div key={p.name} className="flex gap-1.5">
-            <dt className="shrink-0 font-bold text-ink">{p.name}:</dt>
-            <dd className="text-ink-3">{p.text}</dd>
+          <div key={p.name} className="flex items-baseline gap-1.5">
+            <span className="mt-1 size-1.5 shrink-0 rounded-full bg-moss" aria-hidden />
+            <dt className="shrink-0 font-semibold text-ink">{p.name}:</dt>
+            <dd className="text-muted">{p.text}</dd>
           </div>
         ))}
       </dl>

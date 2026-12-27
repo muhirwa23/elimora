@@ -1,23 +1,32 @@
 "use client";
 import {
+  ArrowUp,
+  AudioLines,
   Captions,
-  CaptionsOff,
   Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Focus,
+  Gauge,
   Hand,
+  HelpCircle,
   Info,
+  Layers,
   Maximize2,
-  Minimize2,
-  MessageCircleQuestion,
+  Menu,
   Mic,
   MicOff,
+  Minimize2,
+  MoreVertical,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
-  SendHorizontal,
   SkipForward,
-  SlidersHorizontal,
+  Sparkles,
   UserRound,
-  UserRoundX,
   Volume2,
   VolumeX,
   X,
@@ -65,18 +74,6 @@ function useReducedMotion() {
       return () => mq.removeEventListener("change", cb);
     },
     () => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)").matches : false),
-    () => false,
-  );
-}
-
-function useWide() {
-  return useSyncExternalStore(
-    (cb) => {
-      const m = window.matchMedia("(min-width: 1024px)");
-      m.addEventListener("change", cb);
-      return () => m.removeEventListener("change", cb);
-    },
-    () => window.matchMedia("(min-width: 1024px)").matches,
     () => false,
   );
 }
@@ -172,12 +169,10 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
   const canSpeak = useCanSpeak();
   const [captions, setCaptions] = useState(true);
   const [showAvatar, setShowAvatar] = useState(true);
-  const [askOpen, setAskOpen] = useState(false);
   const [panel, setPanel] = useState<null | "outline" | "more">(null);
   const [focus, setFocus] = useState(false);
   const native = useRef(false);
   const askInput = useRef<HTMLInputElement>(null);
-  const wide = useWide();
   const rootRef = useRef<HTMLDivElement>(null);
 
   // Full-screen lesson: the browser's full screen where allowed, otherwise a layer over the whole window (iPhone).
@@ -272,13 +267,16 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
     rootRef.current?.focus({ preventScroll: true });
   };
   // "Raise your hand": the tutor stops talking straight away and the question box opens.
+  const boardNavRef = useRef<{ followTutor: () => void; scrollToSheet: (i: number) => void } | null>(null);
+  // Follow mode: the board glides to the tutor's sheet as the lesson moves. Panning or scrolling to another
+  // board unlocks it (so the student can look back without being pulled away); "Follow tutor" locks it again.
+  const [following, setFollowing] = useState(true);
+  const [sheetNav, setSheetNav] = useState({ shown: 0, total: 1, live: 0 });
   const raiseHand = () => {
     engine.pause();
     stopAll();
-    setAskOpen(true);
     requestAnimationFrame(() => askInput.current?.focus());
   };
-  const sideAsk = focus && wide;
   const toggle = () => {
     unlockSpeech();
     unlockVoice();
@@ -344,16 +342,25 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
 
   const avatarMood = st.status === "asking" ? "thinking" : st.status === "done" || st.status === "intro" || st.status === "waiting" ? "happy" : "neutral";
 
+  const progressPct = st.beats.length > 0 ? Math.min(100, Math.round(((st.status === "done" ? st.beats.length : st.idx + 1) / st.beats.length) * 100)) : 0;
+  const completedParts = st.status === "done" ? titles.length : (beat?.section ?? 0);
+
+  const tutorStatus =
+    st.status === "asking" ? "Thinking…" :
+    st.status === "waiting" ? (st.waiting?.kind === "check" ? "Your turn" : "Waiting") :
+    st.status === "paused" ? "Paused. I'm listening." :
+    st.status === "done" ? "Finished" :
+    st.speaking ? "Explaining" : "Writing";
+
   return (
     <div
       ref={rootRef}
       tabIndex={-1}
       onKeyDown={onKeyDown}
       className={cn(
-        "outline-none",
-        focus
-          ? "fixed inset-0 z-[80] grid grid-rows-[minmax(0,1fr)_auto] gap-2 bg-cream p-2 sm:p-3 lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-1 lg:gap-3"
-          : "flex h-full min-h-0 flex-col gap-2",
+        "relative flex flex-col overflow-hidden bg-cream text-ink outline-none",
+        focus ? "fixed inset-0 z-[80]" : "h-full min-h-[min(64svh,460px)] rounded-2xl border border-line shadow-[var(--shadow-soft)]",
+        st.status === "paused" && "wb-paused",
       )}
       aria-label={`Whiteboard lesson: ${content.title}`}
       role="region"
@@ -362,125 +369,232 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
         {BOARD_CSS}
       </style>
 
-      <div
-        className={cn(
-          "wb-board relative overflow-hidden rounded-2xl border border-line shadow-[var(--shadow-soft)]",
-          focus ? "min-h-0" : "min-h-[min(62svh,440px)] flex-1",
-          st.status === "paused" && "wb-paused",
-        )}
-      >
-        {started && (
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 p-2.5">
-            <span className="pointer-events-auto max-w-[75%] truncate rounded-full border border-line bg-paper/90 px-3 py-1 text-[12px] font-semibold text-ink-3 backdrop-blur-sm">
-              Part {(beat?.section ?? 0) + 1} of {titles.length} · {titles[beat?.section ?? 0]}
-            </span>
-            <span className="pointer-events-auto flex items-center gap-1.5">
-              {offline && (
-                <span className="rounded-full bg-amber/25 px-2.5 py-1 text-[11px] font-semibold text-[#8a5322]" title="This lesson was made without an AI model">
-                  Simple lesson
-                </span>
+      {/* Progress hairline */}
+      {started && (
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-30 h-[2px] bg-line/60" aria-hidden="true">
+          <div className="h-full bg-moss transition-[width] duration-500 ease-out" style={{ width: `${progressPct}%` }} />
+        </div>
+      )}
+
+      {/* Razor-thin top studio bar */}
+      {started && (
+        <header className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line/80 bg-paper/85 px-3 backdrop-blur-md sm:px-4">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPanel(panel === "outline" ? null : "outline")}
+              aria-expanded={panel === "outline"}
+              aria-label="Lesson outline"
+              title="Lesson outline"
+              className={cn(
+                "grid size-8 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-sage/70 hover:text-ink active:scale-95",
+                panel === "outline" && "bg-sage/85 text-ink",
               )}
+            >
+              <Menu className="size-4" strokeWidth={1.75} />
+            </button>
+            <h2 className="min-w-0 truncate text-[13.5px] font-medium tracking-[-0.01em] text-ink">{content.title}</h2>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {sheetNav.total > 1 && (
+              <div className="hidden items-center gap-0.5 rounded-full border border-line bg-cream/90 px-1 py-0.5 sm:inline-flex">
+                <button
+                  type="button"
+                  onClick={() => boardNavRef.current?.scrollToSheet(sheetNav.shown - 1)}
+                  disabled={sheetNav.shown <= 0}
+                  aria-label="Previous board"
+                  className="grid size-6 place-items-center rounded-full text-muted transition hover:bg-sage/70 hover:text-ink disabled:pointer-events-none disabled:opacity-30"
+                >
+                  <ChevronLeft className="size-3.5" strokeWidth={1.75} />
+                </button>
+                <span className="px-1.5 text-[11px] font-medium tabular-nums text-ink-2">
+                  Board {sheetNav.shown + 1}/{sheetNav.total}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => boardNavRef.current?.scrollToSheet(sheetNav.shown + 1)}
+                  disabled={sheetNav.shown >= sheetNav.total - 1}
+                  aria-label="Next board"
+                  className="grid size-6 place-items-center rounded-full text-muted transition hover:bg-sage/70 hover:text-ink disabled:pointer-events-none disabled:opacity-30"
+                >
+                  <ChevronRight className="size-3.5" strokeWidth={1.75} />
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={raiseHand}
+              disabled={st.status === "asking"}
+              aria-label="Raise your hand to ask a question"
+              title="Raise your hand to ask a question"
+              className="inline-flex h-8 items-center gap-2 rounded-full border border-line bg-cream/90 pl-1.5 pr-2.5 text-[12px] font-medium text-ink transition hover:border-moss/40 hover:bg-sage/55 active:scale-[0.98] disabled:opacity-50"
+            >
+              {showAvatar ? (
+                <span className="overflow-hidden rounded-full bg-sage/75">
+                  <Avatar speaking={st.speaking} size={22} mood={avatarMood} />
+                </span>
+              ) : (
+                <Hand className="ml-1 size-3.5 text-moss" strokeWidth={1.75} />
+              )}
+              <span className="sr-only">Your tutor</span>
+              <span className="flex items-center gap-1.5" aria-live="polite">
+                <span
+                  className={cn(
+                    "size-1.5 shrink-0 rounded-full",
+                    st.status === "playing"
+                      ? "bg-lime motion-safe:animate-pulse"
+                      : st.status === "waiting"
+                        ? "bg-amber"
+                        : st.status === "asking"
+                          ? "bg-sky motion-safe:animate-pulse"
+                          : "bg-muted/60",
+                  )}
+                />
+                <span className="hidden max-w-[140px] truncate text-ink-2 sm:inline">{tutorStatus}</span>
+              </span>
+            </button>
+
+            <span className="hidden rounded-full border border-line bg-cream/90 px-2.5 py-1 text-[11.5px] font-medium tabular-nums text-ink-2 md:inline-flex">
+              Part {(beat?.section ?? 0) + 1}/{titles.length}
+            </span>
+
+            {offline && (
+              <span className="hidden rounded-full border border-amber/30 bg-amber/15 px-2 py-0.5 text-[11px] font-medium text-amber sm:inline" title="This lesson was made without an AI model">
+                Simple
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={focus ? exitFocus : enterFocus}
+              aria-label={focus ? "Leave full screen" : "Full screen"}
+              title={focus ? "Leave full screen (Esc)" : "Full screen"}
+              className="grid size-8 place-items-center rounded-lg text-muted transition hover:bg-sage/70 hover:text-ink active:scale-95"
+            >
+              {focus ? <Minimize2 className="size-4" strokeWidth={1.75} /> : <Maximize2 className="size-4" strokeWidth={1.75} />}
+            </button>
+
+            <div className="relative">
               <button
                 type="button"
-                onClick={focus ? exitFocus : enterFocus}
-                aria-label={focus ? "Leave full screen" : "Full screen"}
-                title={focus ? "Leave full screen (Esc)" : "Full screen"}
-                className="grid size-8 place-items-center rounded-full border border-line bg-paper/90 text-ink-3 backdrop-blur-sm transition hover:bg-sage hover:text-ink"
+                onClick={() => setPanel(panel === "more" ? null : "more")}
+                aria-expanded={panel === "more"}
+                aria-label="More: lesson outline, replay, speed and voice"
+                title="Options"
+                className={cn(
+                  "grid size-8 place-items-center rounded-lg text-muted transition hover:bg-sage/70 hover:text-ink active:scale-95",
+                  panel === "more" && "bg-sage/85 text-ink",
+                )}
               >
-                {focus ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+                <MoreVertical className="size-4" strokeWidth={1.75} />
               </button>
-            </span>
+
+              {panel === "more" && (
+                <OptionsPopover
+                  st={st}
+                  titles={titles}
+                  engine={engine}
+                  captions={captions}
+                  setCaptions={setCaptions}
+                  showAvatar={showAvatar}
+                  setShowAvatar={setShowAvatar}
+                  canSpeak={canSpeak}
+                  onClose={() => setPanel(null)}
+                   onFollow={() => boardNavRef.current?.followTutor()}
+                />
+              )}
+            </div>
           </div>
+        </header>
+      )}
+
+      {/* Floating Slide-Over Lesson Outline Drawer */}
+      {started && panel === "outline" && (
+        <>
+          <button type="button" aria-label="Close outline" tabIndex={-1} className="fixed inset-0 z-30 cursor-default bg-black/40 backdrop-blur-[1px]" onClick={() => setPanel(null)} />
+          <aside
+            role="dialog"
+            aria-label="Lesson outline"
+            className="absolute left-3 top-14 z-40 max-h-[min(70svh,460px)] w-[min(19rem,calc(100vw-24px))] animate-rise overflow-y-auto rounded-2xl border border-line bg-paper/96 p-3 shadow-[var(--shadow-lift)] backdrop-blur-xl scroll-thin"
+          >
+            <div className="mb-2 flex items-center justify-between px-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Lesson outline</p>
+              <span className="rounded-md bg-sage/75 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-ink-2">
+                {completedParts}/{titles.length}
+              </span>
+            </div>
+            <OutlineList st={st} titles={titles} engine={engine} onPick={() => setPanel(null)} onFollow={() => boardNavRef.current?.followTutor()} />
+          </aside>
+        </>
+      )}
+
+      {/* Full-bleed Spatial Dark Studio Canvas */}
+      <div className={cn("wb-board relative min-h-0 flex-1 overflow-hidden", started && "wb-stage")}>
+        {started && (
+          <Board
+            st={st}
+            titles={titles}
+            engine={engine}
+            onOpenTool={onOpenTool}
+            onAskAgain={raiseHand}
+            navRef={boardNavRef}
+            onNavChange={setSheetNav}
+            following={following}
+            onFollowing={setFollowing}
+          />
         )}
 
-        {started && <Board st={st} titles={titles} engine={engine} onOpenTool={onOpenTool} onAskAgain={raiseHand} />}
-
-        {started && showAvatar && !sideAsk && (
-          <div className="pointer-events-none absolute bottom-2.5 right-2.5 z-10 drop-shadow-[0_6px_14px_rgb(16_43_43/0.14)]">
-            <span className="hidden sm:inline">
-              <Avatar speaking={st.speaking} size={92} mood={avatarMood} />
-            </span>
-            <span className="sm:hidden">
-              <Avatar speaking={st.speaking} size={64} mood={avatarMood} />
-            </span>
-          </div>
+        {!started && (
+          <Intro
+            content={content}
+            offline={offline}
+            canSpeak={canSpeak}
+            sound={st.sound}
+            onSound={(v) => engine.setSound(v)}
+            from={fromSection}
+            fromStep={fromStep}
+            fromLab={parsedStep?.isLab}
+            onStart={start}
+          />
         )}
 
-        {!started && <Intro content={content} offline={offline} canSpeak={canSpeak} sound={st.sound} onSound={(v) => engine.setSound(v)} from={fromSection} fromStep={fromStep} fromLab={parsedStep?.isLab} onStart={start} />}
+        {/* Voice Notice floating cleanly above bottom dock if needed */}
+        {started && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2 px-3 sm:bottom-4">
+            <div className="pointer-events-auto w-full max-w-[560px]">
+              <VoiceNotice sound={st.sound} captions={captions} onCaptions={() => setCaptions(true)} />
+            </div>
+
+            {/* "Follow tutor" pill: only while the student has moved away from the tutor's board */}
+            {!following && (
+              <button
+                type="button"
+                onClick={() => boardNavRef.current?.followTutor()}
+                aria-label="Follow tutor"
+                className="pointer-events-auto inline-flex animate-rise items-center gap-1.5 rounded-full bg-ink px-3.5 py-1.5 text-[12px] font-semibold text-paper shadow-[var(--shadow-lift)] transition hover:bg-ink-2 active:scale-95"
+              >
+                <Focus className="size-3.5" strokeWidth={2} />
+                Follow tutor
+              </button>
+            )}
+
+            {/* Centered Two-Tier Frosted Bottom Studio Dock */}
+            <BottomDock
+              st={st}
+              beat={beat}
+              engine={engine}
+              captions={captions}
+              setCaptions={setCaptions}
+              onJump={onJump}
+              onToggle={toggle}
+              playing={playing}
+              inputRef={askInput}
+            />
+          </div>
+        )}
       </div>
-
-      <div className={cn("flex min-h-0 flex-col gap-2", sideAsk && "overflow-y-auto scroll-thin")}>
-      {sideAsk && started && <TutorCard st={st} mood={avatarMood} showAvatar={showAvatar} onRaiseHand={raiseHand} />}
-      {started && <VoiceNotice sound={st.sound} captions={captions} onCaptions={() => setCaptions(true)} />}
-      {started && captions && <CaptionBar st={st} beat={beat} onJump={onJump} />}
-      {started && !captions && !!beat?.pages.length && (
-        <div className="flex items-center gap-1 px-1 text-[12px] text-muted">
-          From your material <Pages pages={beat.pages} onJump={onJump} />
-        </div>
-      )}
-
-      {(askOpen || (sideAsk && started)) && (
-        <AskBar engine={engine} status={st.status} inputRef={askInput} autoFocus={!sideAsk} onClose={sideAsk ? undefined : () => setAskOpen(false)} />
-      )}
-
-      {started && (
-        <Controls
-          st={st}
-          titles={titles}
-          engine={engine}
-          captions={captions}
-          setCaptions={setCaptions}
-          showAvatar={showAvatar}
-          setShowAvatar={setShowAvatar}
-          askOpen={askOpen}
-          setAskOpen={setAskOpen}
-          panel={panel}
-          setPanel={setPanel}
-          onToggle={toggle}
-          playing={playing}
-          canSpeak={canSpeak}
-          onRaiseHand={raiseHand}
-          sideAsk={sideAsk}
-        />
-      )}
-      {sideAsk && started && (
-        <div className="rounded-2xl border border-line bg-paper p-2">
-          <p className="px-2.5 pb-1 pt-1.5 text-[12px] font-bold uppercase tracking-wide text-moss">Today&apos;s lesson</p>
-          <OutlineList st={st} titles={titles} engine={engine} />
-        </div>
-      )}
-      </div>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* The tutor, beside the board in the full-screen lesson               */
-/* ------------------------------------------------------------------ */
-
-function TutorCard({ st, mood, showAvatar, onRaiseHand }: { st: LessonState; mood: "thinking" | "happy" | "neutral"; showAvatar: boolean; onRaiseHand: () => void }) {
-  const label =
-    st.status === "asking" ? "Thinking about your question…" :
-    st.status === "waiting" ? (st.waiting?.kind === "check" ? "Your turn: answer on the board" : "Waiting for you") :
-    st.status === "paused" ? "Paused. I'm listening." :
-    st.status === "done" ? "Lesson finished" :
-    st.speaking ? "Explaining" : "Writing on the board";
-  return (
-    <div className="rounded-2xl border border-line bg-paper p-4">
-      <div className="flex items-center gap-3">
-        {showAvatar && <Avatar speaking={st.speaking} size={84} mood={mood} />}
-        <div className="min-w-0">
-          <p className="text-[12px] font-bold uppercase tracking-wide text-moss">Your tutor</p>
-          <p className="mt-0.5 flex items-center gap-1.5 text-[14px] font-semibold text-ink" aria-live="polite">
-            <span className={cn("size-2 shrink-0 rounded-full", st.status === "playing" ? "bg-moss motion-safe:animate-pulse" : st.status === "waiting" ? "bg-sun" : st.status === "asking" ? "bg-sky motion-safe:animate-pulse" : "bg-line")} />
-            {label}
-          </p>
-        </div>
-      </div>
-      <p className="mt-3 text-[13px] leading-relaxed text-ink-3">Got a question? Raise your hand at any moment. I&apos;ll stop, answer it on the board, and then carry on.</p>
-      <Button variant="soft" size="sm" className="mt-3 w-full" icon={<Hand className="size-4" />} onClick={onRaiseHand} disabled={st.status === "asking"} aria-label="Raise your hand to ask a question">
-        Raise your hand
-      </Button>
     </div>
   );
 }
@@ -493,7 +607,7 @@ const LETTERS = ["A", "B", "C", "D"];
 
 // The labs load only when a lesson has one, so other lessons stay light.
 const LabCard = dynamic(() => import("../labs/LabCard"), {
-  loading: () => <div className="mt-4 h-40 rounded-2xl border-2 border-dashed border-moss/30 bg-sage/30 motion-safe:animate-pulse" />,
+  loading: () => <div className="mt-4 h-40 rounded-2xl border border-line bg-sage/40 motion-safe:animate-pulse" />,
 });
 
 /** A lab on the board: live while the tutor waits on it (also when it comes back after a student's question). */
@@ -515,43 +629,71 @@ function CheckCard({ beat, st, engine }: { beat: Beat; st: LessonState; engine: 
   const check = beat.check!;
   const picked = st.answers[beat.key];
   const waitingKey = st.status === "waiting" && st.waiting?.kind === "check" ? st.waiting.key : null;
-  // Also live when the tutor asks this card's question again after a student's question.
   const waitingHere = !!waitingKey && (waitingKey === beat.key || st.beats.some((b) => b.key === waitingKey && b.checkOf === beat.key));
   const answered = picked !== undefined;
   return (
-    <div className="wb-check mt-4 max-w-[36rem] animate-rise rounded-2xl border-2 border-dashed border-moss/40 bg-paper/95 p-4" role="group" aria-label="Quick question from your tutor">
-      <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-moss">
-        <Hand className="size-3.5" /> Quick question
-      </p>
-      <p className="mt-1 font-hand text-[1.55rem] leading-snug text-ink sm:text-[1.7rem]">{check.prompt}</p>
-      <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        {check.options.map((o, i) => {
-          const right = answered && i === check.answer;
-          const wrong = answered && i === picked && picked !== check.answer;
-          return (
-            <button
-              key={i}
-              type="button"
-              disabled={!waitingHere}
-              onClick={() => engine.answerCheck(i)}
-              aria-pressed={picked === i}
-              className={cn(
-                "flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-[14.5px] font-semibold transition",
-                right ? "border-moss bg-lime/50 text-ink" : wrong ? "border-coral/60 bg-coral/10 text-ink" : "border-line bg-cream/60 text-ink",
-                waitingHere && "hover:border-moss hover:bg-sage active:scale-[0.99]",
-                !waitingHere && !answered && "opacity-60",
-              )}
-            >
-              <span className={cn("grid size-6 shrink-0 place-items-center rounded-full text-[12px] font-bold", right ? "bg-moss text-paper" : wrong ? "bg-coral text-paper" : "bg-sage text-moss")}>
-                {right ? <Check className="size-3.5" /> : wrong ? <X className="size-3.5" /> : LETTERS[i]}
-              </span>
-              {o}
-            </button>
-          );
-        })}
+    <div
+      className={cn(
+        "wb-check mt-5 max-w-[38rem] animate-rise overflow-hidden rounded-2xl border bg-paper shadow-[var(--shadow-soft)] transition-colors",
+        waitingHere ? "border-moss/50 ring-2 ring-lime/50" : "border-line",
+      )}
+      role="group"
+      aria-label="Quick question from your tutor"
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-line/80 bg-cream/80 px-4 py-2.5">
+        <p className="flex items-center gap-2 text-[11.5px] font-semibold uppercase tracking-wider text-moss">
+          <span className="grid size-5 place-items-center rounded-md bg-lime text-ink">
+            <HelpCircle className="size-3" strokeWidth={1.9} />
+          </span>
+          Quick question
+        </p>
+        {waitingHere && (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-lime px-2.5 py-0.5 text-[11px] font-semibold text-ink">
+            <span className="size-1.5 rounded-full bg-ink motion-safe:animate-pulse" aria-hidden="true" />
+            Your turn
+          </span>
+        )}
       </div>
-      {waitingHere && <p className="mt-2 text-[12px] text-muted">Pick an answer (or press 1 to {check.options.length}). Raise your hand if you&apos;re not sure.</p>}
-      {answered && <CheckExplanation check={check} picked={picked} />}
+      <div className="p-4 sm:p-5">
+        <p className="text-[16px] font-semibold leading-snug text-ink sm:text-[17px]">{check.prompt}</p>
+        <div className="mt-3.5 grid gap-2 sm:grid-cols-2">
+          {check.options.map((o, i) => {
+            const right = answered && i === check.answer;
+            const wrong = answered && i === picked && picked !== check.answer;
+            return (
+              <button
+                key={i}
+                type="button"
+                disabled={!waitingHere}
+                onClick={() => engine.answerCheck(i)}
+                aria-pressed={picked === i}
+                className={cn(
+                  "flex min-h-[44px] items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-[14px] font-medium transition",
+                  right
+                    ? "border-moss/50 bg-lime/35 text-ink"
+                    : wrong
+                      ? "border-coral/50 bg-coral/15 text-ink"
+                      : "border-line bg-cream/65 text-ink-2",
+                  waitingHere && "hover:border-moss/50 hover:bg-sage/50 active:scale-[0.99]",
+                  !waitingHere && !answered && "opacity-55",
+                )}
+              >
+                <span
+                  className={cn(
+                    "grid size-6 shrink-0 place-items-center rounded-lg text-[11.5px] font-bold transition-colors",
+                    right ? "bg-lime text-ink" : wrong ? "bg-coral text-paper" : "bg-sage/80 text-ink-2",
+                  )}
+                >
+                  {right ? <Check className="size-3.5" strokeWidth={2} /> : wrong ? <X className="size-3.5" strokeWidth={2} /> : LETTERS[i]}
+                </span>
+                <span className="min-w-0 flex-1 leading-snug">{o}</span>
+              </button>
+            );
+          })}
+        </div>
+        {waitingHere && <p className="mt-3 text-[12px] text-muted">Pick an answer (or press 1–{check.options.length}). Ask a question below if you&apos;re not sure.</p>}
+        {answered && <CheckExplanation check={check} picked={picked} />}
+      </div>
     </div>
   );
 }
@@ -565,17 +707,20 @@ function CheckExplanation({ check, picked }: { check: CheckQuestion; picked: num
     <div
       role="status"
       data-wb-check-feedback
-      className={cn("mt-3 rounded-xl px-3.5 py-2.5 text-[14px] leading-relaxed", right ? "bg-lime/40 text-ink" : "bg-coral/10 text-ink")}
+      className={cn(
+        "mt-3 rounded-xl border px-3.5 py-2.5 text-[13.5px] leading-relaxed text-ink-2",
+        right ? "border-lime/30 bg-lime/10" : "border-coral/30 bg-coral/10",
+      )}
     >
       {right ? (
-        <p><b>That&apos;s right.</b> {check.explain}</p>
+        <p><b className="text-lime">That&apos;s right.</b> {check.explain}</p>
       ) : (
         <>
           <p>
-            <b>Not quite.</b> {whyNot ? <>&ldquo;{check.options[picked]}&rdquo; isn&apos;t it: {whyNot}</> : null}
+            <b className="text-coral">Not quite.</b> {whyNot ? <>&ldquo;{check.options[picked]}&rdquo; isn&apos;t it: {whyNot}</> : null}
           </p>
           <p className="mt-1">
-            The answer is <b>{check.options[check.answer]}</b>.{check.explain ? <> {check.explain}</> : null}
+            The answer is <b className="text-ink">{check.options[check.answer]}</b>.{check.explain ? <> {check.explain}</> : null}
           </p>
         </>
       )}
@@ -586,26 +731,32 @@ function CheckExplanation({ check, picked }: { check: CheckQuestion; picked: num
 function ConfirmChips({ engine, onAskAgain }: { engine: LessonEngine; onAskAgain: () => void }) {
   const [error, setError] = useState<string | null>(null);
   return (
-    <div className="mt-3 animate-rise" role="group" aria-label="Did the answer help?">
+    <div className="mt-4 max-w-[36rem] animate-rise rounded-2xl border border-line bg-paper p-3.5 shadow-[var(--shadow-soft)]" role="group" aria-label="Did the answer help?">
+      <p className="mb-2.5 text-[12px] font-medium text-muted">Did that clear it up?</p>
       <div className="flex flex-wrap gap-2">
-        <Button variant="lime" size="sm" icon={<Check className="size-4" />} onClick={() => engine.continueLesson()}>
+        <Button variant="lime" size="sm" className="h-9 rounded-xl px-3.5" icon={<Check className="size-4" strokeWidth={1.75} />} onClick={() => engine.continueLesson()}>
           Yes, carry on
         </Button>
-        <Button
-          variant="outline"
-          size="sm"
+        <button
+          type="button"
+          className="inline-flex h-9 items-center justify-center rounded-xl border border-line bg-cream/80 px-3.5 text-[13px] font-medium text-ink transition hover:bg-sage/60"
           onClick={() => {
             setError(null);
             engine.explainSimpler().catch(() => setError("Sorry, I couldn't explain it again just now. You can carry on or ask again."));
           }}
         >
           Explain it more simply
-        </Button>
-        <Button variant="ghost" size="sm" icon={<Hand className="size-4" />} onClick={onAskAgain}>
+        </button>
+        <button
+          type="button"
+          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl px-3 text-[13px] font-medium text-muted transition hover:bg-sage/60 hover:text-ink"
+          onClick={onAskAgain}
+        >
+          <Hand className="size-3.5" strokeWidth={1.75} />
           Ask something else
-        </Button>
+        </button>
       </div>
-      {error && <div className="mt-2"><ErrorNote>{error}</ErrorNote></div>}
+      {error && <div className="mt-2.5"><ErrorNote>{error}</ErrorNote></div>}
     </div>
   );
 }
@@ -639,67 +790,133 @@ function Intro({
   const minutes = Math.max(1, Math.round(words / 140 + content.sections.length * 0.15));
   return (
     <div className="absolute inset-0 overflow-y-auto scroll-thin">
-      <div className="flex min-h-full items-center justify-center p-4 sm:p-8">
-        <div className="w-full max-w-md animate-rise rounded-2xl border border-line bg-paper/95 p-5 shadow-[var(--shadow-soft)] sm:p-6">
+      <div className="flex min-h-full items-center justify-center p-5 sm:p-10">
+        <div className="w-full max-w-lg animate-rise">
           <div className="flex items-center gap-3">
-            <Avatar speaking={false} size={68} mood="happy" />
+            <div className="shrink-0 rounded-2xl border border-line bg-paper p-1 shadow-[var(--shadow-soft)]">
+              <Avatar speaking={false} size={52} mood="happy" />
+            </div>
             <div className="min-w-0">
-              <p className="text-[12px] font-bold uppercase tracking-wide text-moss">Whiteboard lesson</p>
-              <p className="text-[13px] text-muted">
-                {content.sections.length} {content.sections.length === 1 ? "part" : "parts"} · about {minutes} min
-              </p>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Whiteboard lesson</p>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-ink-2">
+                <span className="inline-flex items-center gap-1 rounded-full border border-line bg-paper/90 px-2.5 py-0.5">
+                  <Layers className="size-3 text-moss" strokeWidth={1.75} />
+                  {content.sections.length} {content.sections.length === 1 ? "part" : "parts"}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-line bg-paper/90 px-2.5 py-0.5">
+                  <Clock className="size-3 text-moss" strokeWidth={1.75} />
+                  ~{minutes} min
+                </span>
+              </div>
             </div>
           </div>
-          <h2 className="mt-3 font-hand text-[2.2rem] font-bold leading-[1.05] text-ink" style={{ fontFamily: "var(--font-hand)", letterSpacing: 0 }}>
+
+          <h2 className="mt-5 font-display text-[1.75rem] font-bold leading-[1.15] tracking-[-0.025em] text-ink sm:text-[2.1rem]">
             {content.title}
           </h2>
-          <ol className="mt-3 space-y-1.5">
-            {content.sections.map((s, i) => (
-              <li key={i} className={cn("flex items-start gap-2.5 text-[14px] text-ink-3", from > 0 && i === from && "font-semibold text-ink")}>
-                <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-sage text-[11px] font-bold text-moss">{i + 1}</span>
-                <span>{s.title}{from > 0 && i === from ? " · your next step" : ""}</span>
-              </li>
-            ))}
+
+          {/* Signature YouLearn-style warm butter-cream highlighted topic list */}
+          <ol className="mt-5 space-y-2">
+            {content.sections.map((s, i) => {
+              const isNext = from > 0 && i === from;
+              return (
+                <li key={i} className="flex items-baseline gap-2.5 text-[14.5px] leading-snug">
+                  <span className="w-5 shrink-0 text-right font-mono text-[12px] font-medium text-muted">{i + 1}.</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="inline rounded-[5px] bg-lime/80 px-2 py-0.5 font-medium text-ink box-decoration-clone">
+                      {s.title}
+                    </span>
+                    {isNext && (
+                      <span className="ml-2 inline-flex items-center rounded-full bg-lime/20 px-2 py-0.5 text-[11px] font-semibold text-lime">
+                        Your next step
+                      </span>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
           </ol>
-          <div className="mt-5 flex flex-wrap items-center gap-2">
+
+          <p className="mt-5 text-[13.5px] leading-relaxed text-muted">
+            Would you like to walk through all {content.sections.length} {content.sections.length === 1 ? "part" : "parts"} step by step?
+          </p>
+
+          <div className="mt-5 flex flex-wrap items-center gap-2.5">
             {fromStep ? (
               <>
-                <Button variant="lime" size="lg" icon={<Play className="size-4 fill-current" />} onClick={() => onStart(from, fromStep)}>
+                <button
+                  type="button"
+                  onClick={() => onStart(from, fromStep)}
+                  className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-ink px-5 text-[14px] font-semibold text-paper shadow-[var(--shadow-soft)] transition hover:bg-ink-2 active:scale-[0.98]"
+                >
+                  <Play className="size-4 fill-current" strokeWidth={1.75} />
                   {fromLab ? `Open lab in part ${from + 1}` : `Start at part ${from + 1}`}
-                </Button>
-                <Button variant="outline" size="lg" onClick={() => onStart(0)}>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onStart(0)}
+                  className="inline-flex h-11 items-center justify-center rounded-full border border-line bg-paper px-4 text-[13.5px] font-medium text-ink transition hover:bg-sage/60"
+                >
                   From the beginning
-                </Button>
+                </button>
               </>
             ) : from > 0 ? (
               <>
-                <Button variant="lime" size="lg" icon={<Play className="size-4 fill-current" />} onClick={() => onStart(from)}>
+                <button
+                  type="button"
+                  onClick={() => onStart(from)}
+                  className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-ink px-5 text-[14px] font-semibold text-paper shadow-[var(--shadow-soft)] transition hover:bg-ink-2 active:scale-[0.98]"
+                >
+                  <Play className="size-4 fill-current" strokeWidth={1.75} />
                   Start at part {from + 1}
                   {(content.sections[from]?.title ?? "").length <= 24 ? `: ${content.sections[from]?.title}` : ""}
-                </Button>
-                <Button variant="outline" size="lg" onClick={() => onStart(0)}>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onStart(0)}
+                  className="inline-flex h-11 items-center justify-center rounded-full border border-line bg-paper px-4 text-[13.5px] font-medium text-ink transition hover:bg-sage/60"
+                >
                   From the beginning
-                </Button>
+                </button>
               </>
             ) : (
-              <Button variant="lime" size="lg" icon={<Play className="size-4 fill-current" />} onClick={() => onStart(0)}>
+              <button
+                type="button"
+                onClick={() => onStart(0)}
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-ink px-5 text-[14px] font-semibold text-paper shadow-[var(--shadow-soft)] transition hover:bg-ink-2 active:scale-[0.98]"
+              >
+                <Play className="size-4 fill-current" strokeWidth={1.75} />
                 Start lesson
-              </Button>
+              </button>
             )}
             {canSpeak && (
-              <Button variant="outline" size="lg" aria-pressed={sound} icon={sound ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />} onClick={() => onSound(!sound)}>
+              <button
+                type="button"
+                aria-pressed={sound}
+                onClick={() => onSound(!sound)}
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-line bg-paper px-4 text-[13.5px] font-medium text-ink-2 transition hover:bg-sage/60 hover:text-ink"
+              >
+                {sound ? <Volume2 className="size-4" strokeWidth={1.75} /> : <VolumeX className="size-4" strokeWidth={1.75} />}
                 {sound ? "Sound on" : "Sound off"}
-              </Button>
+              </button>
             )}
           </div>
-          {!canSpeak && <p className="mt-3 text-[13px] text-muted">This browser can&apos;t read aloud, so the captions will guide you through the lesson.</p>}
+
+          {!canSpeak && <p className="mt-3 text-[13px] text-muted">This browser can&apos;t read aloud, so live captions will guide you through the lesson.</p>}
           {offline && (
-            <p className="mt-3 flex items-start gap-1.5 rounded-xl bg-amber/15 px-3 py-2 text-[12.5px] text-[#8a5322]">
-              <Info className="mt-0.5 size-3.5 shrink-0" />
+            <p className="mt-4 flex items-start gap-2 rounded-xl border border-amber/25 bg-amber/10 px-3 py-2.5 text-[12.5px] leading-relaxed text-amber">
+              <Info className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.75} />
               This lesson was made without an AI model, so it simply walks through your material. Connect a model for a full lesson.
             </p>
           )}
-          <p className="mt-3 hidden text-[12px] text-muted sm:block">Tip: press Space to pause, and the arrow keys to move between steps.</p>
+          <p className="mt-6 hidden items-center gap-2 text-[12px] text-muted sm:flex">
+            <span>Shortcuts:</span>
+            <kbd className="rounded border border-line bg-paper px-1.5 py-0.5 font-mono text-[10.5px] text-ink-2">Space</kbd>
+            <span>pause</span>
+            <kbd className="rounded border border-line bg-paper px-1.5 py-0.5 font-mono text-[10.5px] text-ink-2">←</kbd>
+            <kbd className="rounded border border-line bg-paper px-1.5 py-0.5 font-mono text-[10.5px] text-ink-2">→</kbd>
+            <span>step</span>
+          </p>
         </div>
       </div>
     </div>
@@ -707,19 +924,91 @@ function Intro({
 }
 
 /* ------------------------------------------------------------------ */
-/* Board                                                               */
+/* Board — Horizontal Sliding Dark Studio Sheets                       */
 /* ------------------------------------------------------------------ */
 
-function Board({ st, titles, engine, onOpenTool, onAskAgain }: { st: LessonState; titles: string[]; engine: LessonEngine; onOpenTool?: StudyViewProps<Content>["onOpenTool"]; onAskAgain: () => void }) {
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const [contentRef, width] = useWidth<HTMLDivElement>();
+interface SheetItem {
+  beat: Beat;
+  bi: number;
+  firstOfSection: boolean;
+  showLab: boolean;
+  showCheck: boolean;
+  showConfirm: boolean;
+  showThinking: boolean;
+}
+
+interface BoardSheet {
+  id: string;
+  section: number;
+  items: SheetItem[];
+  hasDone: boolean;
+}
+
+function estimateBeatWeight(item: SheetItem): number {
+  let w = item.firstOfSection ? 1.2 : 0;
+  for (const el of item.beat.board) {
+    switch (el.type) {
+      case "heading":
+        w += 1.3;
+        break;
+      case "note":
+        w += 1.5;
+        break;
+      case "math":
+        w += 1.3;
+        break;
+      case "list":
+        w += 1.1 + (el.items?.length ?? 0) * 0.45;
+        break;
+      case "table":
+        w += 1.7 + (el.rows?.length ?? 0) * 0.48;
+        break;
+      case "diagram":
+        w += 3.2;
+        break;
+      case "model3d":
+        w += 4.2;
+        break;
+      default:
+        w += 1.0 + Math.min(1.5, (el.text?.length ?? 0) / 140);
+        break;
+    }
+  }
+  if (item.showCheck) w += 3.4;
+  if (item.showLab) w += 4.6;
+  if (item.showConfirm) w += 1.4;
+  if (item.showThinking) w += 0.9;
+  return Math.max(0.8, w);
+}
+
+function Board({
+  st,
+  titles,
+  engine,
+  onOpenTool,
+  onAskAgain,
+  navRef,
+  onNavChange,
+  following,
+  onFollowing,
+}: {
+  st: LessonState;
+  titles: string[];
+  engine: LessonEngine;
+  onOpenTool?: StudyViewProps<Content>["onOpenTool"];
+  onAskAgain: () => void;
+  navRef: RefObject<{ followTutor: () => void; scrollToSheet: (i: number) => void } | null>;
+  onNavChange: (nav: { shown: number; total: number; live: number }) => void;
+  following: boolean;
+  onFollowing: (v: boolean) => void;
+}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [stageRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < 560;
   const done = st.status === "done";
   const visible = useMemo(() => st.beats.slice(0, st.idx + 1), [st.beats, st.idx]);
-  // A quick question asked again shows once, at its newest place.
   const shownChecks = useMemo(() => visibleCheckKeys(visible), [visible]);
 
-  // Marks drawn so far, grouped by the element they sit on.
   const marks = useMemo(() => {
     const out = new Map<string, MarkSpec[]>();
     visible.forEach((b, bi) => {
@@ -732,7 +1021,47 @@ function Board({ st, titles, engine, onOpenTool, onAskAgain }: { st: LessonState
     return out;
   }, [visible, st.animIdx, st.plan]);
 
-  // The camera follows the newest writing.
+  const sheets = useMemo<BoardSheet[]>(() => {
+    const capacity = narrow ? 4.8 : 6.4;
+    const out: BoardSheet[] = [];
+    let cur: BoardSheet | null = null;
+    let curWeight = 0;
+
+    for (let bi = 0; bi < visible.length; bi++) {
+      const b = visible[bi];
+      const item: SheetItem = {
+        beat: b,
+        bi,
+        firstOfSection: startsSection(visible, bi),
+        showLab: !!(b.lab && !b.labOf && (bi < st.idx || (bi === st.idx && (st.waiting?.key === b.key || st.labs[b.key] !== undefined)))),
+        showCheck: !!(b.check && shownChecks.has(b.key) && (bi < st.idx || (bi === st.idx && (st.waiting?.key === b.key || st.answers[b.key] !== undefined)))),
+        showConfirm: b.kind === "confirm" && bi === st.idx && st.status === "waiting",
+        showThinking: b.kind === "question" && st.status === "asking" && bi === st.idx,
+      };
+      const hasVisual = item.firstOfSection || b.board.length > 0 || item.showLab || item.showCheck || item.showConfirm || item.showThinking;
+      if (!hasVisual && cur) continue;
+
+      const weight = estimateBeatWeight(item);
+      if (!cur || (cur.items.length > 0 && (item.firstOfSection || curWeight + weight > capacity))) {
+        cur = { id: `sheet-${out.length}`, section: b.section, items: [item], hasDone: false };
+        out.push(cur);
+        curWeight = weight;
+      } else {
+        cur.items.push(item);
+        curWeight += weight;
+      }
+    }
+
+    if (done) {
+      if (cur && curWeight <= 2.4) {
+        cur.hasDone = true;
+      } else {
+        out.push({ id: `sheet-${out.length}`, section: titles.length - 1, items: [], hasDone: true });
+      }
+    }
+    return out;
+  }, [visible, narrow, st.idx, st.waiting?.key, st.labs, st.answers, st.status, shownChecks, done, titles.length]);
+
   let focusKey = "";
   if (done) focusKey = "__done";
   else {
@@ -742,175 +1071,339 @@ function Board({ st, titles, engine, onOpenTool, onAskAgain }: { st: LessonState
     else if (b?.board.length) focusKey = b.board[b.board.length - 1].key;
     else if (b?.mark) focusKey = resolveMarkTarget(st.beats, st.idx, b.mark.target) ?? "";
   }
+
+  const focusSheetIdx = useMemo(() => {
+    if (!sheets.length) return 0;
+    if (done) return sheets.length - 1;
+    for (let si = sheets.length - 1; si >= 0; si--) {
+      if (sheets[si].items.some((it) => it.bi === st.idx)) return si;
+    }
+    return sheets.length - 1;
+  }, [sheets, done, st.idx]);
+
+  const [activeSheet, setActiveSheet] = useState(0);
+  const scrollRaf = useRef<number | null>(null);
+
+  // Set while the student moves the boards by hand (drag, swipe, wheel, board buttons, clicking a board),
+  // so the scroll that follows can unlock follow mode. Programmatic glides never set it.
+  const manual = useRef(false);
+  const manualTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const markManual = useCallback(() => {
+    manual.current = true;
+    if (manualTimer.current) clearTimeout(manualTimer.current);
+    manualTimer.current = setTimeout(() => (manual.current = false), 1500);
+  }, []);
+  const followingRef = useRef(following);
   useEffect(() => {
-    const box = scrollRef.current;
-    if (!box || !focusKey) return;
+    followingRef.current = following;
+  }, [following]);
+  const focusRef = useRef(focusSheetIdx);
+  useEffect(() => {
+    focusRef.current = focusSheetIdx;
+  }, [focusSheetIdx]);
+
+  const scrollToSheet = useCallback(
+    (idx: number, instant = false, byHand = false) => {
+      if (byHand) {
+        const target = Math.max(0, Math.min(sheets.length - 1, idx));
+        if (target !== focusRef.current) onFollowing(false);
+        else onFollowing(true);
+      }
+      const track = trackRef.current;
+      if (!track) return;
+      const clamped = Math.max(0, Math.min(sheets.length - 1, idx));
+      const el = track.querySelector<HTMLElement>(`[data-wb-sheet="${clamped}"]`);
+      if (!el) return;
+      const reduce = instant || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      const targetLeft = el.offsetLeft - (track.clientWidth - el.clientWidth) / 2;
+      track.scrollTo({ left: Math.max(0, targetLeft), behavior: reduce ? "auto" : "smooth" });
+      setActiveSheet(clamped);
+    },
+    [sheets.length, onFollowing],
+  );
+
+  useEffect(() => {
+    navRef.current = {
+      followTutor: () => {
+        onFollowing(true);
+        scrollToSheet(focusSheetIdx);
+      },
+      scrollToSheet: (i: number) => scrollToSheet(i, false, true),
+    };
+  }, [navRef, scrollToSheet, focusSheetIdx, onFollowing]);
+
+  const shownSheet = Math.min(activeSheet, Math.max(0, sheets.length - 1));
+  useEffect(() => {
+    onNavChange({ shown: shownSheet, total: sheets.length, live: focusSheetIdx });
+  }, [shownSheet, sheets.length, focusSheetIdx, onNavChange]);
+
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track || !sheets.length) return;
     const frame = requestAnimationFrame(() => {
-      const target = [...box.querySelectorAll<HTMLElement>("[data-wb-key]")].find((n) => n.dataset.wbKey === focusKey);
-      if (!target) return;
-      const ch = box.clientHeight;
-      const top = target.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
-      const bottom = top + target.offsetHeight;
-      const viewTop = box.scrollTop;
-      if (top >= viewTop + ch * 0.06 && bottom <= viewTop + ch * 0.72) return; // already in a comfortable spot
-      let want = bottom - ch * 0.66;
-      if (top - want < ch * 0.12) want = top - ch * 0.12;
+      const sheetEl = track.querySelector<HTMLElement>(`[data-wb-sheet="${focusSheetIdx}"]`);
+      if (!sheetEl) return;
+      if (!followingRef.current) return; // the student is looking at another board
       const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-      box.scrollTo({ top: Math.max(0, want), behavior: reduce ? "auto" : "smooth" });
+      const targetLeft = sheetEl.offsetLeft - (track.clientWidth - sheetEl.clientWidth) / 2;
+      track.scrollTo({ left: Math.max(0, targetLeft), behavior: reduce ? "auto" : "smooth" });
+      setActiveSheet(focusSheetIdx);
+
+      if (focusKey) {
+        const target = [...sheetEl.querySelectorAll<HTMLElement>("[data-wb-key]")].find((n) => n.dataset.wbKey === focusKey);
+        if (target) {
+          const ch = sheetEl.clientHeight;
+          const top = target.getBoundingClientRect().top - sheetEl.getBoundingClientRect().top + sheetEl.scrollTop;
+          const bottom = top + target.offsetHeight;
+          const viewTop = sheetEl.scrollTop;
+          if (top < viewTop + ch * 0.06 || bottom > viewTop + ch * 0.72) {
+            let want = bottom - ch * 0.62;
+            if (top - want < ch * 0.1) want = top - ch * 0.1;
+            sheetEl.scrollTo({ top: Math.max(0, want), behavior: reduce ? "auto" : "smooth" });
+          }
+        }
+      }
     });
     return () => cancelAnimationFrame(frame);
-  }, [focusKey, st.animRun, width]);
+  }, [focusKey, focusSheetIdx, sheets.length, st.animRun, width, following]);
+
+  const onTrackScroll = () => {
+    if (scrollRaf.current !== null) return;
+    scrollRaf.current = requestAnimationFrame(() => {
+      scrollRaf.current = null;
+      const track = trackRef.current;
+      if (!track) return;
+      const center = track.scrollLeft + track.clientWidth / 2;
+      let best = 0;
+      let bestDist = Infinity;
+      track.querySelectorAll<HTMLElement>("[data-wb-sheet]").forEach((el, idx) => {
+        const mid = el.offsetLeft + el.clientWidth / 2;
+        const d = Math.abs(mid - center);
+        if (d < bestDist) {
+          bestDist = d;
+          best = idx;
+        }
+      });
+      setActiveSheet(best);
+      if (manual.current) {
+        if (best !== focusRef.current && followingRef.current) onFollowing(false);
+        else if (best === focusRef.current && !followingRef.current) onFollowing(true);
+      }
+    });
+  };
+
+  useEffect(() => {
+    return () => {
+      if (scrollRaf.current !== null) cancelAnimationFrame(scrollRaf.current);
+      if (manualTimer.current) clearTimeout(manualTimer.current);
+    };
+  }, []);
+
+  const multi = sheets.length > 1;
 
   return (
-    <div ref={scrollRef} className="wb-board absolute inset-0 overflow-y-auto overflow-x-hidden scroll-thin">
-      <div ref={contentRef} className="mx-auto max-w-3xl px-4 pb-[42svh] pt-12 sm:px-10 sm:pt-14">
-        {visible.map((b, bi) => {
-          const animating = bi === st.animIdx;
-          const plan = animating ? st.plan : null;
-          const firstOfSection = startsSection(visible, bi);
-          const writesOwnHeading = b.board[0]?.type === "heading";
+    <div ref={stageRef} className="absolute inset-0 flex flex-col">
+      <div
+        ref={trackRef}
+        onScroll={onTrackScroll}
+        onWheel={markManual}
+        onTouchMove={markManual}
+        onPointerDown={(e) => {
+          // A press on the scrollbar or a drag starts a manual move; a plain tap on the active board does not.
+          if (e.pointerType !== "mouse" || e.target === e.currentTarget) markManual();
+        }}
+        className={cn(
+          "flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden scroll-thin",
+          multi ? "gap-4 px-4 py-4 sm:gap-6 sm:px-8 sm:py-5" : "p-0",
+        )}
+      >
+        {sheets.map((sheet, si) => {
+          const isActive = si === shownSheet;
           return (
-            <Fragment key={b.key}>
-              {firstOfSection && <SectionTitle key={plan ? `t@${st.animRun}` : "t"} n={b.section} title={titles[b.section] ?? ""} showTitle={!writesOwnHeading} timing={plan ? { delay: 0, duration: 600 } : null} />}
-              {!!b.board.length && (
-                <div className={cn("space-y-4", b.kind === "lesson" ? "mt-4" : "mt-3", b.kind === "answer" && "ml-1 border-l-[3px] border-sky/70 pl-4")}>
-                  {b.kind === "answer" && visible[bi - 1]?.kind === "question" && (
-                    <p className="-mb-2 text-[11px] font-bold uppercase tracking-wide text-ink-3">Tutor&apos;s answer</p>
-                  )}
-                  {b.board.map((el) => {
-                    const t = plan?.elements.find((x) => x.key === el.key);
-                    const timing = t ? { delay: t.delay, duration: t.duration } : null;
-                    // a new key restarts the writing when a step is played again
-                    return <BoardItem key={plan ? `${el.key}@${st.animRun}` : el.key} el={el} timing={timing} marks={marks.get(el.key)} narrow={narrow} question={b.kind === "question"} />;
-                  })}
-                </div>
+            <section
+              key={sheet.id}
+              data-wb-sheet={si}
+              aria-label={`Board ${si + 1} of ${sheets.length}`}
+              onClick={multi && !isActive ? () => scrollToSheet(si, false, true) : undefined}
+              className={cn(
+                "wb-sheet relative h-full shrink-0 snap-center overflow-y-auto overflow-x-hidden scroll-thin motion-safe:transition-[opacity,transform,border-color] motion-safe:duration-300",
+                multi
+                  ? "w-[calc(100%-24px)] rounded-2xl border sm:w-[calc(100%-96px)]"
+                  : "w-full",
+                multi && (isActive
+                  ? "border-line opacity-100 scale-100 shadow-[var(--shadow-soft)]"
+                  : "cursor-pointer border-line/60 opacity-55 scale-[0.988] hover:opacity-85"),
               )}
-              {b.lab && !b.labOf && (bi < st.idx || (bi === st.idx && (st.waiting?.key === b.key || st.labs[b.key] !== undefined))) && <LabSlot beat={b} st={st} engine={engine} />}
-              {b.check && shownChecks.has(b.key) && (bi < st.idx || (bi === st.idx && (st.waiting?.key === b.key || st.answers[b.key] !== undefined))) && (
-                <div data-wb-key={`${b.key}/check`}>
-                  <CheckCard beat={b} st={st} engine={engine} />
-                </div>
+            >
+              {multi && (
+                <span className="pointer-events-none absolute right-4 top-3.5 z-10 rounded-full border border-line bg-paper/90 px-2.5 py-0.5 text-[10.5px] font-medium tabular-nums text-muted">
+                  Board {si + 1}
+                </span>
               )}
-              {b.kind === "confirm" && bi === st.idx && st.status === "waiting" && (
-                <div data-wb-key={`${b.key}/confirm`}>
-                  <ConfirmChips engine={engine} onAskAgain={onAskAgain} />
-                </div>
-              )}
-              {b.kind === "question" && st.status === "asking" && bi === st.idx && (
-                <p className="wb-thinking mt-2 flex items-center gap-1 pl-1 font-hand text-[1.4rem] text-moss" role="status">
-                  Let me think
-                  <span>.</span>
-                  <span style={{ animationDelay: "0.15s" }}>.</span>
-                  <span style={{ animationDelay: "0.3s" }}>.</span>
-                </p>
-              )}
-            </Fragment>
+              <div className="mx-auto flex min-h-full w-full max-w-[660px] flex-col justify-center px-5 pb-44 pt-10 sm:px-10 sm:pb-40 sm:pt-12">
+                {sheet.items.map((item, ii) => {
+                  const { beat: b, bi, firstOfSection } = item;
+                  const animating = bi === st.animIdx;
+                  const plan = animating ? st.plan : null;
+                  const writesOwnHeading = b.board[0]?.type === "heading";
+                  return (
+                    <Fragment key={b.key}>
+                      {firstOfSection && (
+                        <SectionTitle
+                          key={plan ? `t@${st.animRun}` : "t"}
+                          n={b.section}
+                          title={titles[b.section] ?? ""}
+                          showTitle={!writesOwnHeading}
+                          divider={ii > 0}
+                          timing={plan ? { delay: 0, duration: 600 } : null}
+                        />
+                      )}
+                      {!!b.board.length && (
+                        <div
+                          className={cn(
+                            "space-y-4",
+                            b.kind === "lesson" ? "mt-4" : "mt-3",
+                            b.kind === "answer" && "rounded-r-2xl border-l-2 border-sky/70 bg-sky/[0.06] py-3 pl-4 pr-3.5",
+                          )}
+                        >
+                          {b.kind === "answer" && visible[bi - 1]?.kind === "question" && (
+                            <p className="-mb-1.5 inline-flex items-center gap-1.5 rounded-full bg-sky/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-sky">
+                              <Sparkles className="size-3" strokeWidth={1.75} />
+                              Tutor&apos;s answer
+                            </p>
+                          )}
+                          {b.board.map((el) => {
+                            const t = plan?.elements.find((x) => x.key === el.key);
+                            const timing = t ? { delay: t.delay, duration: t.duration } : null;
+                            return (
+                              <BoardItem
+                                key={plan ? `${el.key}@${st.animRun}` : el.key}
+                                el={el}
+                                timing={timing}
+                                marks={marks.get(el.key)}
+                                narrow={narrow}
+                                question={b.kind === "question"}
+                              />
+                            );
+                          })}
+                        </div>
+                      )}
+                      {item.showLab && <LabSlot beat={b} st={st} engine={engine} />}
+                      {item.showCheck && (
+                        <div data-wb-key={`${b.key}/check`}>
+                          <CheckCard beat={b} st={st} engine={engine} />
+                        </div>
+                      )}
+                      {item.showConfirm && (
+                        <div data-wb-key={`${b.key}/confirm`}>
+                          <ConfirmChips engine={engine} onAskAgain={onAskAgain} />
+                        </div>
+                      )}
+                      {item.showThinking && (
+                        <p className="wb-thinking mt-3 flex items-center gap-1 pl-1 text-[14px] font-medium text-moss" role="status">
+                          Thinking
+                          <span>.</span>
+                          <span style={{ animationDelay: "0.15s" }}>.</span>
+                          <span style={{ animationDelay: "0.3s" }}>.</span>
+                        </p>
+                      )}
+                    </Fragment>
+                  );
+                })}
+                {sheet.hasDone && (
+                  <div data-wb-key="__done" className="mt-4 animate-rise overflow-hidden rounded-2xl border border-line bg-paper shadow-[var(--shadow-soft)]">
+                    <div className="border-b border-line/80 bg-cream/80 px-5 py-4 sm:px-6">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-lime/20 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-lime">
+                        <CheckCircle2 className="size-3" strokeWidth={1.75} /> Completed
+                      </span>
+                      <p className="mt-2 font-display text-[1.6rem] font-bold leading-tight text-ink">That&apos;s the lesson!</p>
+                      <p className="mt-0.5 text-[13.5px] text-muted">You covered all {titles.length} parts:</p>
+                    </div>
+                    <div className="p-5 sm:p-6">
+                      <ul className="grid gap-2 sm:grid-cols-2">
+                        {titles.map((t, i) => (
+                          <li key={i} className="flex items-start gap-2 rounded-xl border border-line/80 bg-cream/65 px-3 py-2 text-[13px] text-ink-2">
+                            <span className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full bg-lime/25 text-lime">
+                              <Check className="size-2.5" strokeWidth={2} />
+                            </span>
+                            <span className="leading-snug">{t}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="mt-5 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => engine.restart()}
+                          className="inline-flex h-10 items-center gap-2 rounded-full bg-ink px-4 text-[13.5px] font-semibold text-paper transition hover:bg-ink-2"
+                        >
+                          <RotateCcw className="size-3.5" strokeWidth={1.75} />
+                          Watch again
+                        </button>
+                        {onOpenTool && (
+                          <Button variant="lime" className="rounded-full" onClick={() => onOpenTool("quiz")}>
+                            Quiz me on this
+                          </Button>
+                        )}
+                        {onOpenTool && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenTool("flashcards")}
+                            className="inline-flex h-10 items-center rounded-full border border-line bg-paper px-4 text-[13.5px] font-medium text-ink transition hover:bg-sage/60"
+                          >
+                            Make flashcards
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </section>
           );
         })}
-        {done && (
-          <div data-wb-key="__done" className="mt-10 animate-rise rounded-2xl border border-line bg-paper/95 p-5 shadow-[var(--shadow-soft)]">
-            <p className="font-hand text-[2rem] font-bold leading-tight text-ink">That&apos;s the lesson!</p>
-            <p className="mt-1 text-[14px] text-muted">You went through all {titles.length} parts. Here&apos;s what we covered:</p>
-            <ul className="mt-3 space-y-1.5">
-              {titles.map((t, i) => (
-                <li key={i} className="flex items-start gap-2 text-[14px] text-ink-3">
-                  <Check className="mt-0.5 size-4 shrink-0 text-moss" />
-                  {t}
-                </li>
-              ))}
-            </ul>
-            <div className="mt-4 flex flex-wrap gap-2">
-              <Button variant="primary" icon={<RotateCcw className="size-4" />} onClick={() => engine.restart()}>
-                Watch again
-              </Button>
-              {onOpenTool && (
-                <Button variant="lime" onClick={() => onOpenTool("quiz")}>
-                  Quiz me on this
-                </Button>
-              )}
-              {onOpenTool && (
-                <Button variant="outline" onClick={() => onOpenTool("flashcards")}>
-                  Make flashcards
-                </Button>
-              )}
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* Captions                                                            */
+/* Centered Floating Bottom Studio Dock (Captions + Controls + Ask)    */
 /* ------------------------------------------------------------------ */
 
-function CaptionBar({ st, beat, onJump }: { st: LessonState; beat: Beat | undefined; onJump: (p: number) => void }) {
-  const say = beat?.say ?? "";
-  // Like subtitles: one sentence at a time, so the bar keeps a steady size.
-  const chunks = useMemo(() => splitForSpeech(say, 170), [say]);
-  let ci = 0;
-  for (let i = 0; i < chunks.length; i++) if (chunks[i].start <= st.charIndex) ci = i;
-  const chunk = chunks[ci];
-  const words = useMemo(() => (chunk ? splitWords(chunk.text).map((w) => ({ ...w, start: w.start + chunk.start, end: w.end + chunk.start })) : []), [chunk]);
-  const cur = st.status === "playing" || st.status === "paused" ? wordAt(words, st.charIndex) : -1;
-  const finished = say.length > 0 && st.charIndex >= say.length;
-  let body: ReactNode;
-  if (st.status === "asking") body = <span className="text-cream/70">Thinking about your question…</span>;
-  else if (st.status === "waiting" && st.waiting?.kind === "check") body = <span className="text-lime">Your turn: pick an answer on the board.</span>;
-  else if (st.status === "done") body = <span className="text-cream/70">Lesson finished. Watch it again or test yourself.</span>;
-  else if (!say) body = <span className="text-cream/60">…</span>;
-  else
-    body = words.map((w, i) => (
-      <Fragment key={i}>
-        {i > 0 && " "}
-        <span className={cn("rounded-[5px] transition-colors duration-150", i === cur && !finished ? "bg-lime px-0.5 text-ink" : i < cur || finished ? "text-cream" : "text-cream/50")}>{w.text}</span>
-      </Fragment>
-    ));
-  return (
-    <div className="rounded-xl bg-ink px-3.5 py-2.5 sm:px-4" data-wb-caption>
-      <div className="flex items-start gap-3">
-        <p className="min-h-[2.9em] flex-1 text-[14px] leading-[1.45] sm:text-[15px]">{body}</p>
-        {!!beat?.pages.length && (
-          <span className="shrink-0 pt-0.5 [&_button]:bg-ink-3 [&_button]:text-lime">
-            <Pages pages={beat.pages} onJump={onJump} />
-          </span>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Ask the tutor                                                       */
-/* ------------------------------------------------------------------ */
-
-function AskBar({
+function BottomDock({
+  st,
+  beat,
   engine,
-  status,
-  onClose,
-  inputRef: outerRef,
-  autoFocus = true,
+  captions,
+  setCaptions,
+  onJump,
+  onToggle,
+  playing,
+  inputRef,
 }: {
+  st: LessonState;
+  beat: Beat | undefined;
   engine: LessonEngine;
-  status: LessonState["status"];
-  onClose?: () => void;
-  inputRef?: RefObject<HTMLInputElement | null>;
-  autoFocus?: boolean;
+  captions: boolean;
+  setCaptions: (v: boolean) => void;
+  onJump: (p: number) => void;
+  onToggle: () => void;
+  playing: boolean;
+  inputRef: RefObject<HTMLInputElement | null>;
 }) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
+  const [expandedCaption, setExpandedCaption] = useState(false);
   const canListen = useCanListen();
   const recRef = useRef<RecognitionLike | null>(null);
-  const ownRef = useRef<HTMLInputElement>(null);
-  const inputRef = outerRef ?? ownRef;
-  const asking = status === "asking";
+  const asking = st.status === "asking";
+  const waiting = st.status === "waiting";
+  const done = st.status === "done";
+  const at = SPEEDS.indexOf(st.rate as (typeof SPEEDS)[number]);
+  const speedName = (r: number) => (r < 1 ? "Slower" : r === 1 ? "Normal" : r <= 1.25 ? "A bit faster" : "Faster");
 
-  useEffect(() => {
-    if (autoFocus) inputRef.current?.focus();
-    return () => recRef.current?.abort();
-  }, [autoFocus, inputRef]);
+  useEffect(() => () => recRef.current?.abort(), []);
 
   const submit = async () => {
     const q = text.trim();
@@ -919,11 +1412,11 @@ function AskBar({
     setError(null);
     setText("");
     try {
-      if ((await engine.ask(q)) && onClose) onClose();
+      await engine.ask(q);
     } catch (e) {
       setText(q);
       const why = e instanceof Error && e.message ? ` (${e.message})` : "";
-      setError(`Sorry, I couldn't answer that just now${why}. Try again, or carry on with the lesson.`);
+      setError(`Sorry, I couldn't answer that just now${why}. Try again or carry on.`);
     }
   };
 
@@ -948,7 +1441,7 @@ function AskBar({
     rec.onerror = (e) => {
       setListening(false);
       if (e.error !== "aborted" && e.error !== "no-speech")
-        setError(e.error === "not-allowed" ? "Microphone access is off. You can type your question instead." : "I couldn't hear that. Try again or type your question.");
+        setError(e.error === "not-allowed" ? "Microphone access is off. Type your question instead." : "Couldn't hear that. Try again or type.");
     };
     rec.onend = () => setListening(false);
     recRef.current = rec;
@@ -961,16 +1454,95 @@ function AskBar({
     }
   };
 
+  // Caption computation
+  const say = beat?.say ?? "";
+  const chunks = useMemo(() => splitForSpeech(say, 170), [say]);
+  let ci = 0;
+  for (let i = 0; i < chunks.length; i++) if (chunks[i].start <= st.charIndex) ci = i;
+  const chunk = chunks[ci];
+  const words = useMemo(() => (chunk ? splitWords(chunk.text).map((w) => ({ ...w, start: w.start + chunk.start, end: w.end + chunk.start })) : []), [chunk]);
+  const cur = st.status === "playing" || st.status === "paused" ? wordAt(words, st.charIndex) : -1;
+  const finished = say.length > 0 && st.charIndex >= say.length;
+
+  let captionBody: ReactNode;
+  if (asking) captionBody = <span className="text-muted">Thinking about your question…</span>;
+  else if (waiting && st.waiting?.kind === "check") captionBody = <span className="font-medium text-moss">Your turn: pick an answer on the board.</span>;
+  else if (done) captionBody = <span className="text-muted">Lesson finished. Watch again or test yourself.</span>;
+  else if (!say) captionBody = <span className="text-muted/60">…</span>;
+  else
+    captionBody = words.map((w, i) => (
+      <Fragment key={i}>
+        {i > 0 && " "}
+        <span className={cn("rounded px-0.5 transition-colors duration-150", i === cur && !finished ? "bg-lime font-medium text-ink" : i < cur || finished ? "text-ink" : "text-muted/65")}>
+          {w.text}
+        </span>
+      </Fragment>
+    ));
+
+  const mainAction = asking
+    ? { label: "Thinking…", icon: <Pause className="size-3.5" strokeWidth={1.75} />, disabled: true }
+    : waiting
+      ? { label: st.waiting?.kind === "check" ? "Answer on the board" : "Choose on the board", icon: <Play className="size-3.5" strokeWidth={1.75} />, disabled: true }
+      : done
+        ? { label: "Watch again", icon: <RotateCcw className="size-3.5" strokeWidth={1.75} />, disabled: false }
+        : playing
+          ? { label: "Pause the tutor", icon: <Pause className="size-3.5 fill-current" strokeWidth={1.75} />, disabled: false }
+          : { label: "Continue", icon: <Play className="size-3.5 fill-current" strokeWidth={1.75} />, disabled: false };
+
   return (
-    <div className="animate-rise rounded-xl border border-line bg-cream/70 p-2.5">
+    <div className="pointer-events-auto w-full max-w-[560px] rounded-2xl border border-line/90 bg-paper/95 p-2 shadow-[var(--shadow-lift)] backdrop-blur-xl">
+      {captions && (
+        <div className="flex items-start justify-between gap-2.5 px-2 pb-2 pt-0.5" data-wb-caption>
+          <p className={cn("min-w-0 flex-1 text-[13px] leading-[1.45] text-ink-2", !expandedCaption && "line-clamp-2")}>
+            {captionBody}
+          </p>
+          <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
+            {!!beat?.pages.length && (
+              <span className="[&_button]:border-line [&_button]:bg-sage/70 [&_button]:text-ink-2">
+                <Pages pages={beat.pages} onJump={onJump} />
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setExpandedCaption((v) => !v)}
+              aria-label={expandedCaption ? "Collapse captions" : "Expand captions"}
+              title={expandedCaption ? "Collapse captions" : "Expand captions"}
+              className="grid size-6 place-items-center rounded-md text-muted transition hover:bg-sage/70 hover:text-ink"
+            >
+              {expandedCaption ? <Minimize2 className="size-3" strokeWidth={1.75} /> : <Maximize2 className="size-3" strokeWidth={1.75} />}
+            </button>
+          </div>
+        </div>
+      )}
+
       <form
-        className="flex items-center gap-2"
+        className="flex items-center gap-1.5 rounded-xl border border-line/80 bg-cream/90 p-1.5"
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
         }}
       >
-        <MessageCircleQuestion className="ml-1 hidden size-4 shrink-0 text-moss sm:block" aria-hidden="true" />
+        <button
+          type="button"
+          onClick={onToggle}
+          disabled={mainAction.disabled}
+          aria-label={mainAction.label}
+          title={mainAction.label}
+          className="grid size-9 shrink-0 place-items-center rounded-lg border border-line/80 bg-paper text-ink transition hover:bg-sage/65 active:scale-95 disabled:pointer-events-none disabled:opacity-40"
+        >
+          {mainAction.icon}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => engine.setRate(SPEEDS[(at + 1) % SPEEDS.length])}
+          aria-label={`Voice speed: ${st.rate}x`}
+          title={`Voice speed (${speedName(st.rate)})`}
+          className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg px-2 text-[12px] font-semibold tabular-nums text-ink-2 transition hover:bg-sage/65 hover:text-ink active:scale-95"
+        >
+          {st.rate}×
+        </button>
+
         <label htmlFor="wb-ask" className="sr-only">
           Ask the tutor a question
         </label>
@@ -980,76 +1552,93 @@ function AskBar({
           value={text}
           onChange={(e) => setText(e.target.value)}
           onFocus={() => {
-            // Like raising a hand: the tutor stops talking while the student writes.
             engine.pause();
             stopAll();
           }}
-          onKeyDown={(e) => e.key === "Escape" && onClose?.()}
           maxLength={1000}
           disabled={asking}
-          placeholder={listening ? "Listening…" : "Raise your hand: ask anything"}
-          className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-paper px-3 text-[15px] text-ink outline-none placeholder:text-muted/70 focus:border-moss focus:ring-4 focus:ring-lime/40 disabled:opacity-60"
+          placeholder={listening ? "Listening…" : "Ask a question or type your answer…"}
+          className="h-9 min-w-0 flex-1 bg-transparent px-1.5 text-[13.5px] text-ink outline-none placeholder:text-muted/75 disabled:opacity-50"
         />
-        {canListen && (
+
+        {asking ? (
+          <button
+            type="button"
+            onClick={() => engine.cancelAsk()}
+            className="inline-flex h-9 shrink-0 items-center rounded-full border border-line bg-paper px-3 text-[12.5px] font-medium text-ink transition hover:bg-sage/65"
+          >
+            Cancel
+          </button>
+        ) : text.trim() ? (
+          <button
+            type="submit"
+            aria-label="Ask"
+            title="Send question"
+            className="grid size-9 shrink-0 place-items-center rounded-full bg-ink text-lime shadow-sm transition hover:bg-ink-2 active:scale-95"
+          >
+            <ArrowUp className="size-4" strokeWidth={2} />
+          </button>
+        ) : canListen ? (
           <button
             type="button"
             onClick={listen}
-            disabled={asking}
             aria-label={listening ? "Stop listening" : "Ask with your voice"}
             aria-pressed={listening}
-            className={cn("grid size-10 shrink-0 place-items-center rounded-lg transition disabled:opacity-50", listening ? "bg-coral text-white" : "bg-sage text-ink hover:bg-sage-2")}
+            title={listening ? "Stop listening" : "Ask with your voice"}
+            className={cn(
+              "grid size-9 shrink-0 place-items-center rounded-full shadow-sm transition active:scale-95",
+              listening ? "bg-coral text-paper motion-safe:animate-pulse" : "bg-ink text-lime hover:bg-ink-2",
+            )}
           >
-            {listening ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+            {listening ? <MicOff className="size-4" strokeWidth={1.9} /> : <Mic className="size-4" strokeWidth={1.9} />}
           </button>
-        )}
-        {asking ? (
-          <Button type="button" variant="outline" onClick={() => engine.cancelAsk()} className="shrink-0">
-            Cancel
-          </Button>
         ) : (
-          <Button type="submit" variant="primary" disabled={!text.trim()} className="shrink-0 px-3" aria-label="Ask" icon={<SendHorizontal className="size-4" />}>
-            <span className="hidden sm:inline">Ask</span>
-          </Button>
-        )}
-        {onClose && (
-          <button type="button" onClick={onClose} aria-label="Close question box" className="grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-sage">
-            <X className="size-4" />
+          <button
+            type="submit"
+            disabled
+            aria-label="Ask"
+            className="grid size-9 shrink-0 place-items-center rounded-full bg-sage/80 text-muted"
+          >
+            <ArrowUp className="size-4" strokeWidth={2} />
           </button>
         )}
       </form>
-      {error && (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <ErrorNote>{error}</ErrorNote>
-          </div>
-          <Button
-            size="sm"
-            variant="soft"
-            onClick={() => {
-              setError(null);
-              onClose?.();
-              engine.play();
-            }}
-          >
-            Carry on
-          </Button>
+
+      {!captions && !!beat?.pages.length && (
+        <div className="mt-1.5 flex items-center justify-between px-2 text-[11.5px] text-muted">
+          <span className="flex items-center gap-1.5 [&_button]:bg-sage/70 [&_button]:text-ink-2">
+            From your material <Pages pages={beat.pages} onJump={onJump} />
+          </span>
+          <button type="button" onClick={() => setCaptions(true)} className="text-muted hover:text-ink">
+            Show captions
+          </button>
         </div>
       )}
-      {asking && <p className="mt-1.5 px-1 text-[12px] text-muted">The tutor is looking through your material…</p>}
+
+      {error && (
+        <div className="mt-2 flex items-center gap-2 px-1">
+          <div className="min-w-0 flex-1 text-[12.5px] text-coral">{error}</div>
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              engine.play();
+            }}
+            className="shrink-0 rounded-lg bg-sage/75 px-2.5 py-1 text-[12px] font-medium text-ink hover:bg-sage-2"
+          >
+            Carry on
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* Controls                                                            */
+/* Dark Options Popover (from Top Bar)                                 */
 /* ------------------------------------------------------------------ */
 
-/**
- * Tutor controls instead of a video player bar: one clear button to stop or continue the tutor, raise your hand,
- * and a "More" menu with the lesson parts, "say that again", "skip this step", talking speed, sound and captions.
- * Keyboard: Space stops or continues, the left arrow says the step again, the right arrow skips it.
- */
-function Controls({
+function OptionsPopover({
   st,
   titles,
   engine,
@@ -1057,15 +1646,9 @@ function Controls({
   setCaptions,
   showAvatar,
   setShowAvatar,
-  askOpen,
-  setAskOpen,
-  panel,
-  setPanel,
-  onToggle,
-  playing,
   canSpeak,
-  onRaiseHand,
-  sideAsk,
+  onClose,
+  onFollow,
 }: {
   st: LessonState;
   titles: string[];
@@ -1074,114 +1657,94 @@ function Controls({
   setCaptions: (v: boolean) => void;
   showAvatar: boolean;
   setShowAvatar: (v: boolean) => void;
-  askOpen: boolean;
-  setAskOpen: (v: boolean) => void;
-  panel: null | "outline" | "more";
-  setPanel: (v: null | "outline" | "more") => void;
-  onToggle: () => void;
-  playing: boolean;
   canSpeak: boolean;
-  onRaiseHand: () => void;
-  sideAsk: boolean;
+  onClose: () => void;
+  onFollow: () => void;
 }) {
   const asking = st.status === "asking";
-  const waiting = st.status === "waiting";
   const done = st.status === "done";
-  const section = st.beats[st.idx]?.section ?? 0;
   const at = SPEEDS.indexOf(st.rate as (typeof SPEEDS)[number]);
   const speedName = (r: number) => (r < 1 ? "Slower" : r === 1 ? "Normal" : r <= 1.25 ? "A bit faster" : "Faster");
 
-  // The one main action, worded the way you'd say it to a tutor.
-  const main = asking
-    ? { label: "Thinking…", short: "Thinking…", icon: null as ReactNode, disabled: true }
-    : waiting
-      ? { label: st.waiting?.kind === "check" ? "Answer on the board" : "Choose on the board", short: "Your turn", icon: null as ReactNode, disabled: true }
-      : done
-        ? { label: "Watch again", short: "Watch again", icon: <RotateCcw className="size-4" />, disabled: false }
-        : playing
-          ? { label: "Pause the tutor", short: "Pause", icon: <Pause className="size-4 fill-current" />, disabled: false }
-          : { label: "Continue", short: "Continue", icon: <Play className="size-4 fill-current" />, disabled: false };
-
-  const menuItem = (label: string, onClick: () => void, icon: ReactNode, opts: { disabled?: boolean; pressed?: boolean } = {}) => (
+  const menuItem = (
+    label: string,
+    onClick: () => void,
+    icon: ReactNode,
+    opts: { disabled?: boolean; pressed?: boolean; trailing?: ReactNode; ariaLabel?: string; srText?: string } = {},
+  ) => (
     <button
       type="button"
-      onClick={() => {
-        onClick();
-      }}
+      onClick={onClick}
       disabled={opts.disabled}
       aria-pressed={opts.pressed}
-      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[14px] text-ink transition hover:bg-sage disabled:pointer-events-none disabled:opacity-40"
+      aria-label={opts.ariaLabel}
+      className="flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] font-medium text-ink-2 transition hover:bg-sage/60 hover:text-ink disabled:pointer-events-none disabled:opacity-35 sm:min-h-[34px]"
     >
-      <span className="grid size-5 shrink-0 place-items-center text-ink-3">{icon}</span>
-      {label}
+      <span className="grid size-4 shrink-0 place-items-center text-muted">{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {opts.srText && <span className="sr-only">{opts.srText}</span>}
+      {opts.trailing}
     </button>
   );
 
-  return (
-    <div className="relative rounded-2xl border border-line bg-paper p-1.5">
-      <div className="flex items-center gap-1.5">
-        {!sideAsk && (
-          <button
-            type="button"
-            onClick={() => (askOpen ? setAskOpen(false) : onRaiseHand())}
-            aria-pressed={askOpen}
-            aria-label="Raise your hand to ask a question"
-            className={cn("inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-[14px] font-semibold transition", askOpen ? "bg-lime text-ink" : "bg-sage/70 text-ink hover:bg-sage")}
-          >
-            <Hand className="size-[18px]" />
-            <span className="hidden min-[380px]:inline">Raise hand</span>
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={onToggle}
-          disabled={main.disabled}
-          aria-label={main.label}
-          className={cn(
-            "inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 text-[14px] font-semibold transition active:scale-[0.99]",
-            main.disabled ? "bg-cream text-muted" : playing ? "bg-sage/70 text-ink hover:bg-sage" : "bg-ink text-paper hover:bg-ink-3",
-          )}
-        >
-          {main.icon}
-          <span className="sm:hidden" aria-hidden>{main.short}</span>
-          <span className="hidden sm:inline" aria-hidden>{main.label}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setPanel(panel === "more" ? null : "more")}
-          aria-expanded={panel === "more"}
-          aria-label="More: lesson parts, say that again, speed and sound"
-          className={cn("inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-[13px] font-semibold text-ink-3 transition hover:bg-sage", panel === "more" && "bg-sage")}
-        >
-          <span className="tabular-nums">{done ? "Done" : `Part ${section + 1}/${titles.length}`}</span>
-          <SlidersHorizontal className="size-4" />
-        </button>
-      </div>
-
-      {panel === "more" && (
-        <>
-          <button type="button" aria-label="Close" tabIndex={-1} className="fixed inset-0 z-20 cursor-default" onClick={() => setPanel(null)} />
-          <div role="dialog" aria-label="More lesson options" className="absolute bottom-[calc(100%+6px)] right-1 z-30 max-h-[70svh] w-[min(21rem,calc(100%-8px))] animate-rise overflow-y-auto rounded-2xl border border-line bg-paper p-2 shadow-[var(--shadow-lift)] scroll-thin">
-            {!sideAsk && (
-              <>
-                <p className="px-2.5 pb-1 pt-1 text-[12px] font-bold uppercase tracking-wide text-moss">Lesson parts</p>
-                <OutlineList st={st} titles={titles} engine={engine} onPick={() => setPanel(null)} />
-                <div className="my-1.5 h-px bg-line" />
-              </>
-            )}
-            {menuItem("Say that again", () => { engine.prev(); setPanel(null); }, <RotateCcw className="size-4" />, { disabled: asking || (st.idx === 0 && st.charIndex < 12) })}
-            {menuItem("Skip this step", () => { engine.next(); setPanel(null); }, <SkipForward className="size-4" />, { disabled: asking || done })}
-            {menuItem(`Talking speed: ${speedName(st.rate)}`, () => engine.setRate(SPEEDS[(at + 1) % SPEEDS.length]), <Volume2 className="size-4" />)}
-            {canSpeak && menuItem(st.sound ? "Turn the voice off" : "Turn the voice on", () => engine.setSound(!st.sound), st.sound ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />, { pressed: !st.sound })}
-            {menuItem(captions ? "Hide what the tutor says" : "Show what the tutor says", () => setCaptions(!captions), captions ? <CaptionsOff className="size-4" /> : <Captions className="size-4" />, { pressed: !captions })}
-            {menuItem(showAvatar ? "Hide the tutor" : "Show the tutor", () => setShowAvatar(!showAvatar), showAvatar ? <UserRoundX className="size-4" /> : <UserRound className="size-4" />, { pressed: !showAvatar })}
-            {menuItem("Start the lesson again", () => { engine.restart(); setPanel(null); }, <RotateCcw className="size-4" />)}
-            <div className="my-1.5 h-px bg-line" />
-            <VoiceTest engine={engine} rate={st.rate} />
-          </div>
-        </>
+  const badge = (text: string, active = false) => (
+    <span
+      className={cn(
+        "shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums",
+        active ? "bg-lime text-ink" : "bg-sage/70 text-muted",
       )}
-    </div>
+    >
+      {text}
+    </span>
+  );
+
+  return (
+    <>
+      <button type="button" aria-label="Close" tabIndex={-1} className="fixed inset-0 z-30 cursor-default" onClick={onClose} />
+      <div
+        role="dialog"
+        aria-label="More lesson options"
+        className="absolute right-0 top-[calc(100%+8px)] z-40 max-h-[min(72svh,480px)] w-[min(17.5rem,calc(100vw-24px))] animate-rise overflow-y-auto rounded-2xl border border-line bg-paper/96 p-2 pb-2.5 shadow-[var(--shadow-lift)] backdrop-blur-xl scroll-thin"
+      >
+        <p className="px-2.5 pb-1 pt-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-muted">Playback</p>
+        {menuItem("Replay step", () => { engine.prev(); onClose(); }, <RotateCcw className="size-4" strokeWidth={1.75} />, {
+          disabled: asking || (st.idx === 0 && st.charIndex < 12),
+          trailing: <kbd className="hidden rounded border border-line bg-cream px-1.5 py-0.5 font-mono text-[10px] text-muted sm:inline">←</kbd>,
+        })}
+        {menuItem("Skip step", () => { engine.next(); onClose(); }, <SkipForward className="size-4" strokeWidth={1.75} />, {
+          disabled: asking || done,
+          trailing: <kbd className="hidden rounded border border-line bg-cream px-1.5 py-0.5 font-mono text-[10px] text-muted sm:inline">→</kbd>,
+        })}
+        <div className="my-1.5 h-px bg-line/70" />
+        <p className="px-2.5 pb-1 pt-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-muted">Audio &amp; display</p>
+        {menuItem("Voice speed", () => engine.setRate(SPEEDS[(at + 1) % SPEEDS.length]), <Gauge className="size-4" strokeWidth={1.75} />, {
+          ariaLabel: `Talking speed: ${speedName(st.rate)}`,
+          srText: ` ${speedName(st.rate)}`,
+          trailing: badge(`${st.rate}×`, st.rate !== 1),
+        })}
+        {canSpeak && menuItem("Tutor voice", () => engine.setSound(!st.sound), st.sound ? <Volume2 className="size-4" strokeWidth={1.75} /> : <VolumeX className="size-4" strokeWidth={1.75} />, {
+          pressed: st.sound,
+          trailing: badge(st.sound ? "On" : "Off", st.sound),
+        })}
+        {menuItem("Live captions", () => setCaptions(!captions), <Captions className="size-4" strokeWidth={1.75} />, {
+          pressed: captions,
+          trailing: badge(captions ? "On" : "Off", captions),
+        })}
+        {menuItem("Tutor avatar", () => setShowAvatar(!showAvatar), <UserRound className="size-4" strokeWidth={1.75} />, {
+          pressed: showAvatar,
+          trailing: badge(showAvatar ? "On" : "Off", showAvatar),
+        })}
+        <div className="my-1.5 h-px bg-line/70" />
+        <p className="px-2.5 pb-1 pt-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-muted">Session</p>
+        {menuItem("Restart lesson", () => { engine.restart(); onClose(); }, <RefreshCw className="size-4" strokeWidth={1.75} />)}
+        <VoiceTest engine={engine} rate={st.rate} />
+        <div className="my-1.5 h-px bg-line/70 sm:hidden" />
+        <div className="sm:hidden">
+          <p className="px-2.5 pb-1 pt-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-muted">Lesson outline</p>
+          <OutlineList st={st} titles={titles} engine={engine} onPick={onClose} onFollow={onFollow} />
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -1194,26 +1757,31 @@ function VoiceNotice({ sound, captions, onCaptions }: { sound: boolean; captions
   const v = useVoiceStatus();
   const [hidden, setHidden] = useState<string | null>(null);
   const kind = !sound ? null : v.path === "none" ? "none" : v.path === "device" && v.why === "resting" ? "resting" : null;
-  // Captions come on by themselves when nothing can be heard.
   useEffect(() => {
     if (kind === "none" && !captions) onCaptions();
   }, [kind, captions, onCaptions]);
   if (!kind || hidden === kind) return null;
   return (
-    <div role="status" data-wb-voice-notice={kind} className={cn("flex items-start gap-2 rounded-xl px-3 py-2 text-[13px] leading-relaxed", kind === "none" ? "bg-coral/10 text-ink" : "bg-sage/60 text-ink-3")}>
-      <Info className="mt-0.5 size-4 shrink-0" />
+    <div
+      role="status"
+      data-wb-voice-notice={kind}
+      className={cn(
+        "flex items-start gap-2 rounded-xl border px-3 py-2 text-[12.5px] leading-relaxed backdrop-blur-md",
+        kind === "none" ? "border-coral/40 bg-paper/95 text-ink shadow-[var(--shadow-soft)]" : "border-line bg-paper/95 text-ink-2 shadow-[var(--shadow-soft)]",
+      )}
+    >
+      <Info className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.75} />
       <p className="min-w-0 flex-1">
         {kind === "none" ? (
           <>
-            <b>No voice can play in this browser right now</b>, so the captions show what the tutor says. You can check with
-            &ldquo;Test the voice&rdquo; in the menu.
+            <b>No voice can play in this browser right now</b>, so live captions show what the tutor says.
           </>
         ) : (
-          <>The tutor&apos;s natural voice has reached its limit for now, so this device&apos;s own voice is speaking.</>
+          <>The natural voice is resting for now, so your device&apos;s voice is speaking.</>
         )}
       </p>
-      <button type="button" onClick={() => setHidden(kind)} aria-label="Hide this note" className="grid size-6 shrink-0 place-items-center rounded-md text-muted hover:bg-sage">
-        <X className="size-3.5" />
+      <button type="button" onClick={() => setHidden(kind)} aria-label="Hide this note" className="grid size-6 shrink-0 place-items-center rounded-md text-muted hover:bg-sage/70 hover:text-ink">
+        <X className="size-3.5" strokeWidth={1.75} />
       </button>
     </div>
   );
@@ -1223,41 +1791,41 @@ function voiceResult(v: VoiceStatus): string {
   if (v.path === "server") return `You should hear the ${v.provider === "elevenlabs" ? "ElevenLabs" : "Gemini"} voice.`;
   if (v.path === "device")
     return `You should hear this device's voice${v.deviceVoice ? ` (${v.deviceVoice})` : ""}${v.why === "resting" ? ", because the natural voice has reached its limit for now" : ""}. Nothing? Check that the sound is on.`;
-  if (v.path === "none") return "No voice could play in this browser. The captions will guide you; Chrome or Edge with the sound on usually works.";
+  if (v.path === "none") return "No voice could play in this browser. Live captions will guide you; Chrome or Edge with sound on usually works.";
   return "Couldn't tell which voice played.";
 }
 
-/** "Test the voice": says one sentence and reports which voice spoke, or that none could. */
 function VoiceTest({ engine, rate }: { engine: LessonEngine; rate: number }) {
   const [state, setState] = useState<"idle" | "testing" | string>("idle");
   return (
-    <div className="px-2.5 py-1.5">
+    <div>
       <button
         type="button"
         disabled={state === "testing"}
+        aria-label="Test the voice"
         onClick={() => {
           engine.pause();
           stopAll();
           setState("testing");
           void testVoice(rate).then((v) => setState(voiceResult(v)));
         }}
-        className="flex w-full items-center gap-2.5 rounded-xl py-1.5 text-left text-[14px] text-ink transition hover:bg-sage disabled:opacity-60"
+        className="flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] font-medium text-ink-2 transition hover:bg-sage/60 hover:text-ink disabled:opacity-50 sm:min-h-[34px]"
       >
-        <span className="grid size-5 shrink-0 place-items-center text-ink-3"><Volume2 className="size-4" /></span>
-        {state === "testing" ? "Testing the voice…" : "Test the voice"}
+        <span className="grid size-4 shrink-0 place-items-center text-muted"><AudioLines className="size-4" strokeWidth={1.75} /></span>
+        <span className="min-w-0 flex-1 truncate">{state === "testing" ? "Previewing voice…" : "Preview voice"}</span>
       </button>
       {state !== "idle" && state !== "testing" && (
-        <p role="status" data-wb-voice-test className="mt-1 pl-7 text-[12.5px] leading-relaxed text-ink-3">{state}</p>
+        <p role="status" data-wb-voice-test className="mt-1 pl-7 text-[12px] leading-relaxed text-muted">{state}</p>
       )}
     </div>
   );
 }
 
-function OutlineList({ st, titles, engine, onPick }: { st: LessonState; titles: string[]; engine: LessonEngine; onPick?: () => void }) {
+function OutlineList({ st, titles, engine, onPick, onFollow }: { st: LessonState; titles: string[]; engine: LessonEngine; onPick?: () => void; onFollow?: () => void }) {
   const asking = st.status === "asking";
   const curSection = st.beats[st.idx]?.section ?? 0;
   return (
-    <ol className="max-h-[50svh] overflow-y-auto scroll-thin">
+    <ol className="space-y-0.5">
       {titles.map((t, i) => {
         const doneSec = i < curSection || st.status === "done";
         const here = i === curSection && st.status !== "done";
@@ -1268,15 +1836,24 @@ function OutlineList({ st, titles, engine, onPick }: { st: LessonState; titles: 
               disabled={asking}
               onClick={() => {
                 engine.jumpSection(i);
+                onFollow?.();
                 onPick?.();
               }}
-              className={cn("flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left text-[14px] transition hover:bg-sage", here && "bg-sage/70 font-semibold")}
+              className={cn(
+                "flex min-h-[36px] w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] transition hover:bg-sage/50",
+                here ? "bg-sage/70 font-semibold text-ink" : "text-ink-2 hover:bg-sage/45 hover:text-ink",
+              )}
               aria-current={here ? "step" : undefined}
             >
-              <span className={cn("mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-bold", doneSec ? "bg-moss text-paper" : here ? "bg-lime text-ink" : "bg-sage text-moss")}>
-                {doneSec ? <Check className="size-3" /> : i + 1}
+              <span
+                className={cn(
+                  "mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-bold",
+                  doneSec ? "bg-lime/55 text-ink" : here ? "bg-lime text-ink" : "bg-sage/75 text-muted",
+                )}
+              >
+                {doneSec ? <Check className="size-2.5" strokeWidth={2} /> : i + 1}
               </span>
-              <span className="text-ink">{t}</span>
+              <span className="leading-snug">{t}</span>
             </button>
           </li>
         );
@@ -1284,4 +1861,3 @@ function OutlineList({ st, titles, engine, onPick }: { st: LessonState; titles: 
     </ol>
   );
 }
-
