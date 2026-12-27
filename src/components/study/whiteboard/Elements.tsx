@@ -1,7 +1,7 @@
 "use client";
 import { Model3D } from "./Model3D";
 import katex from "katex";
-import { MessageCircleQuestion, StickyNote } from "lucide-react";
+import { HelpCircle, Lightbulb } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "@/components/ui";
 import { DIAGRAM_FONT, layoutDiagram, roughRect, wobble } from "./diagram";
@@ -256,14 +256,15 @@ export const BoardItem = memo(function BoardItem({
       const a = anim(swash, "wb-draw");
       return (
         <Frame el={el} marks={marks}>
-          <span className="relative isolate inline-block pt-2 font-hand text-[2.15rem] font-bold leading-[1.05] text-ink sm:text-[2.6rem]">
-            <svg aria-hidden="true" className="absolute -bottom-1 left-[-4px] -z-10 h-[0.55em] w-[calc(100%+8px)] overflow-visible" viewBox="0 0 100 10" preserveAspectRatio="none">
+          <span className="relative isolate inline-block pt-1 font-display text-[1.65rem] font-bold leading-[1.15] tracking-[-0.025em] text-ink sm:text-[2rem]">
+            <svg aria-hidden="true" className="absolute -bottom-1.5 left-[-2px] -z-10 h-[0.38em] w-[calc(100%+4px)] overflow-visible" viewBox="0 0 100 10" preserveAspectRatio="none">
               <path
-                d="M1 6.5 Q30 3.5 52 6 T99 5"
+                d="M1 6.5 Q30 4 52 6 T99 5"
                 pathLength={1}
                 fill="none"
                 stroke="#d5f07b"
-                strokeWidth={8}
+                strokeOpacity={0.32}
+                strokeWidth={7}
                 strokeLinecap="round"
                 className={a.className}
                 style={{ strokeDasharray: 1, ...a.style }}
@@ -277,7 +278,7 @@ export const BoardItem = memo(function BoardItem({
     case "math":
       return (
         <Frame el={el} marks={marks}>
-          <span className="block max-w-full overflow-x-auto overflow-y-hidden px-1 text-[1.18rem] text-ink sm:text-[1.3rem]">
+          <span className="block max-w-full overflow-x-auto overflow-y-hidden px-1 text-[1.15rem] text-ink sm:text-[1.28rem]">
             <MathBlock latex={el.latex || el.text || ""} timing={timing} />
           </span>
         </Frame>
@@ -287,21 +288,24 @@ export const BoardItem = memo(function BoardItem({
       const parts = timing ? spread(timing, items.map((t) => t.length + 10), 0.1) : [];
       return (
         <Frame el={el} marks={marks} block>
-          <ul className="space-y-1.5 font-hand text-[1.5rem] leading-snug text-ink sm:text-[1.7rem]">
+          <ol className="space-y-2 text-[14.5px] leading-relaxed text-ink-2 sm:text-[15.5px]">
             {items.map((it, i) => {
               const t = parts[i] ?? null;
               const dot = anim(t ? { delay: t.delay, duration: Math.min(260, t.duration * 0.25) } : null, "wb-pop");
               const text = t ? { delay: t.delay + Math.min(200, t.duration * 0.2), duration: t.duration * 0.8 } : null;
+              const pill = anim(text, "wb-wipe");
               return (
-                <li key={i} className="flex gap-3">
-                  <span aria-hidden="true" className={cn("mt-[0.55em] size-2.5 shrink-0 rounded-full bg-moss", dot.className)} style={dot.style} />
-                  <span>
-                    <HandText text={it} timing={text} />
+                <li key={i} className="flex items-baseline gap-2.5">
+                  <span aria-hidden="true" className={cn("w-5 shrink-0 text-right font-mono text-[12px] font-semibold text-muted", dot.className)} style={dot.style}>
+                    {i + 1}.
+                  </span>
+                  <span className={cn("inline rounded-[5px] bg-lime/80 px-2 py-0.5 font-medium text-ink box-decoration-clone", pill.className)} style={pill.style}>
+                    <HandText text={it} timing={null} />
                   </span>
                 </li>
               );
             })}
-          </ul>
+          </ol>
         </Frame>
       );
     }
@@ -310,8 +314,8 @@ export const BoardItem = memo(function BoardItem({
       const parts = timing ? spread(timing, rows.map((r) => r.join("").length + 12), 0.08) : [];
       return (
         <Frame el={el} marks={marks} block>
-          <div className="max-w-full overflow-x-auto pb-1">
-            <table className="border-collapse font-hand text-[1.3rem] leading-tight text-ink sm:text-[1.45rem]">
+          <div className="max-w-full overflow-x-auto rounded-xl border border-line bg-paper shadow-[var(--shadow-soft)]">
+            <table className="w-full min-w-[260px] border-collapse text-[14px] leading-snug text-ink-2 sm:text-[14.5px]">
               <tbody>
                 {rows.map((r, ri) => {
                   const a = anim(parts[ri] ?? null, "wb-wipe");
@@ -324,8 +328,8 @@ export const BoardItem = memo(function BoardItem({
                             key={ci}
                             scope={ri === 0 ? "col" : undefined}
                             className={cn(
-                              "border-ink/25 px-3 py-1.5 text-left align-top",
-                              ri === 0 ? "border-b-2 font-bold" : "border-b",
+                              "border-line/80 px-3.5 py-2.5 text-left align-top",
+                              ri === 0 ? "border-b bg-sage/45 font-semibold text-ink" : ri < rows.length - 1 && "border-b",
                               ci > 0 && "border-l",
                               a.className,
                             )}
@@ -367,17 +371,21 @@ export const BoardItem = memo(function BoardItem({
         <Frame el={el} marks={marks}>
           <span
             className={cn(
-              "inline-block max-w-[34rem] rounded-xl border px-4 py-2.5 shadow-[0_2px_0_rgb(16_43_43/0.06)]",
-              question ? "rotate-[0.6deg] border-sky/60 bg-sky/20" : "-rotate-[0.5deg] border-sage-2 bg-sage/80",
+              "inline-block max-w-[36rem] rounded-2xl border px-4 py-3.5 shadow-[var(--shadow-soft)]",
+              question
+                ? "border-sky/30 bg-sky/[0.08]"
+                : "border-line bg-paper shadow-[var(--shadow-soft)]",
               a.className,
             )}
             style={a.style}
           >
-            <span className={cn("mb-0.5 flex items-center gap-1.5 font-sans text-[11px] font-bold uppercase tracking-wide", question ? "text-ink-3" : "text-moss")}>
-              {question ? <MessageCircleQuestion className="size-3.5" /> : <StickyNote className="size-3.5" />}
-              {question ? "You asked" : "Note"}
+            <span className={cn("mb-2 flex items-center gap-2 font-sans text-[11px] font-semibold uppercase tracking-wider", question ? "text-ink-2" : "text-moss")}>
+              <span className={cn("grid size-5 shrink-0 place-items-center rounded-md", question ? "bg-sky/35 text-ink" : "bg-lime text-ink")}>
+                {question ? <HelpCircle className="size-3" strokeWidth={1.8} /> : <Lightbulb className="size-3" strokeWidth={1.8} />}
+              </span>
+              {question ? "You asked" : "Key takeaway"}
             </span>
-            <span className="block font-hand text-[1.4rem] leading-snug text-ink sm:text-[1.5rem]">
+            <span className="block text-[15px] leading-relaxed text-ink sm:text-[15.5px]">
               <HandText text={el.text ?? ""} timing={text} />
             </span>
           </span>
@@ -387,7 +395,7 @@ export const BoardItem = memo(function BoardItem({
     default:
       return (
         <Frame el={el} marks={marks}>
-          <span className="block font-hand text-[1.55rem] leading-snug text-ink sm:text-[1.75rem]">
+          <span className="block text-[15.5px] leading-relaxed text-ink-2 sm:text-[16.5px]">
             <HandText text={el.text ?? ""} timing={timing} />
           </span>
         </Frame>
@@ -396,30 +404,37 @@ export const BoardItem = memo(function BoardItem({
 });
 
 /** Section title written at the start of a part when the lesson doesn't write its own heading. */
-export function SectionTitle({ n, title, timing, showTitle }: { n: number; title: string; timing: Timing | null; showTitle: boolean }) {
+export function SectionTitle({ n, title, timing, showTitle, divider = n > 0 }: { n: number; title: string; timing: Timing | null; showTitle: boolean; divider?: boolean }) {
   const line = anim(timing ? { delay: timing.delay, duration: 500 } : null, "wb-draw");
   const tag = anim(timing ? { delay: timing.delay, duration: 300 } : null, "wb-fade");
   return (
-    <div className="pt-4" aria-hidden={!showTitle}>
-      {n > 0 && (
-        <svg aria-hidden="true" className="mb-4 h-3 w-full" viewBox="0 0 400 12" preserveAspectRatio="none">
+    <div className={cn(divider ? "pt-7" : "pt-1")} aria-hidden={!showTitle}>
+      {divider && (
+        <svg aria-hidden="true" className="mb-5 h-3 w-full" viewBox="0 0 400 12" preserveAspectRatio="none">
           <path
             d="M2 7 Q50 2 100 6 T200 6 T300 6 T398 5"
             pathLength={1}
             fill="none"
             stroke="#d6e2cd"
-            strokeWidth={2.5}
+            strokeWidth={1.5}
             strokeLinecap="round"
             className={line.className}
             style={{ strokeDasharray: 1, ...line.style }}
           />
         </svg>
       )}
-      <span className={cn("inline-flex items-center rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-lime", tag.className)} style={tag.style}>
+      <span
+        className={cn(
+          "inline-flex items-center gap-1.5 rounded-full border border-line bg-sage/65 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-ink-2",
+          tag.className,
+        )}
+        style={tag.style}
+      >
+        <span className="size-1.5 rounded-full bg-moss" aria-hidden="true" />
         Part {n + 1}
       </span>
       {showTitle && (
-        <h3 className="mt-2 font-hand text-[2.1rem] font-bold leading-tight text-ink sm:text-[2.5rem]" style={{ fontFamily: "var(--font-hand)", letterSpacing: 0 }}>
+        <h3 className="mt-2.5 font-display text-[1.65rem] font-bold leading-[1.18] tracking-[-0.025em] text-ink sm:text-[2rem]">
           <HandText text={title} timing={timing ? { delay: timing.delay + 100, duration: Math.min(560, 120 + title.length * 28) } : null} />
         </h3>
       )}
@@ -429,11 +444,25 @@ export function SectionTitle({ n, title, timing, showTitle }: { n: number; title
 
 export const BOARD_CSS = `
 .wb-board {
-  background-color: #fffefa;
+  background-color: var(--color-cream);
   background-image:
-    linear-gradient(rgb(16 43 43 / 0.045) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(16 43 43 / 0.045) 1px, transparent 1px);
-  background-size: 28px 28px;
+    radial-gradient(circle at 50% 0%, rgb(213 240 123 / 0.16), transparent 50%),
+    radial-gradient(rgb(16 43 43 / 0.085) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
+  background-position: 0 0, 12px 12px;
+  background-attachment: local;
+}
+.wb-stage {
+  background-color: var(--color-cream);
+  background-image: radial-gradient(circle at 50% 0%, rgb(213 240 123 / 0.14), transparent 55%);
+}
+.wb-sheet {
+  background-color: var(--color-paper);
+  background-image:
+    radial-gradient(circle at 50% 0%, rgb(213 240 123 / 0.12), transparent 45%),
+    radial-gradient(rgb(16 43 43 / 0.075) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
+  background-position: 0 0, 12px 12px;
   background-attachment: local;
 }
 .wb-anim { animation-fill-mode: both; animation-iteration-count: 1; }
@@ -451,7 +480,7 @@ export const BOARD_CSS = `
 .wb-paused .wb-anim, .wb-paused .wb-anim * { animation-play-state: paused !important; }
 .wb-math .katex-display { margin: 0.2em 0; text-align: left; }
 .wb-math .katex-display > .katex { text-align: left; }
-.wb-math .katex { color: #102b2b; }
+.wb-math .katex { color: var(--color-ink); }
 @media (prefers-reduced-motion: reduce) {
   .wb-anim, .wb-thinking span { animation: none !important; }
 }
