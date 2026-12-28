@@ -514,7 +514,7 @@ function ClassMemory({ spaceId }: { spaceId: string }) {
   return (
     <Card className="p-5" data-testid="class-memory">
       <h2 className="text-[16px] font-bold">Mistakes students keep making</h2>
-      <p className="mb-4 text-[13px] text-muted">From your students&apos; own quiz, exam, flashcard and lesson answers. The tutor goes over these exact mistakes with each student.</p>
+      <p className="mb-4 text-[13px] text-muted">From your students&apos; own quiz, exam and lesson answers. The tutor goes over these exact mistakes with each student.</p>
       {hard.length ? (
         <ul className="grid gap-3">
           {hard.map((c) => (

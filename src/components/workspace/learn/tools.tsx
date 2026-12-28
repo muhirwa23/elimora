@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { AudioLines, BookOpenText, CalendarCheck, ClipboardList, Layers, ListTree, NotebookPen, Presentation, Settings2, type LucideIcon } from "lucide-react";
+import { BookOpenText, CalendarCheck, ClipboardList, ListTree, NotebookPen, Presentation, Settings2, type LucideIcon } from "lucide-react";
 import { Button, cn, Input, Label, Modal, Segmented } from "@/components/ui";
 import type { StudyKind } from "@/lib/study/schemas";
 import type { QuestionType } from "@/lib/study/schemas";
@@ -17,10 +17,8 @@ export const TOOLS: ToolDef[] = [
   { kind: "summary", label: "Summary", hint: "The big ideas", icon: BookOpenText, options: false },
   { kind: "notes", label: "Notes", hint: "Tidy study notes", icon: NotebookPen, options: false },
   { kind: "chapters", label: "Chapters", hint: "Map of the parts", icon: ListTree, options: false },
-  { kind: "flashcards", label: "Flashcards", hint: "Remember for longer", icon: Layers, options: true },
   { kind: "quiz", label: "Quiz", hint: "Test yourself", icon: ClipboardList, options: true },
   { kind: "lesson_plan", label: "Study plan", hint: "Day by day", icon: CalendarCheck, options: true },
-  { kind: "podcast", label: "Audio recap", hint: "Listen on the go", icon: AudioLines, options: true },
   { kind: "whiteboard", label: "Whiteboard lesson", hint: "A teacher at the board", icon: Presentation, options: false },
 ];
 
@@ -112,18 +110,17 @@ export function ToolOptions({
 }
 
 function OptionsForm({ tool, onSubmit }: { tool: ToolDef; onSubmit: (kind: StudyKind, options: Record<string, unknown>) => void }) {
-  const [count, setCount] = useState(tool.kind === "flashcards" ? "20" : "10");
+  const [count, setCount] = useState("10");
   const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard" | "mixed">("mixed");
   const [types, setTypes] = useState<QuestionType[]>(["mcq", "tf", "fill"]);
   const [days, setDays] = useState("7");
   const [examDate, setExamDate] = useState("");
-  const [length, setLength] = useState<"short" | "detailed">("short");
   const [focus, setFocus] = useState("");
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const o: Record<string, unknown> = {};
-    if (tool.kind === "quiz" || tool.kind === "flashcards") o.count = Number(count);
+    if (tool.kind === "quiz") o.count = Number(count);
     if (tool.kind === "quiz") {
       o.difficulty = difficulty;
       if (types.length) o.types = types;
@@ -133,20 +130,19 @@ function OptionsForm({ tool, onSubmit }: { tool: ToolDef; onSubmit: (kind: Study
       o.days = d;
       if (examDate) o.examDate = examDate;
     }
-    if (tool.kind === "podcast") o.length = length;
     if (focus.trim()) o.focus = focus.trim().slice(0, 200);
     onSubmit(tool.kind, o);
   };
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
-      {(tool.kind === "quiz" || tool.kind === "flashcards") && (
+      {tool.kind === "quiz" && (
         <div>
-          <Label>How many {tool.kind === "quiz" ? "questions" : "cards"}</Label>
+          <Label>How many questions</Label>
           <Segmented
             value={count}
             onChange={setCount}
-            options={(tool.kind === "quiz" ? ["5", "10", "15", "20"] : ["10", "20", "30", "40"]).map((v) => ({ value: v, label: v }))}
+            options={["5", "10", "15", "20"].map((v) => ({ value: v, label: v }))}
           />
         </div>
       )}
@@ -199,19 +195,6 @@ function OptionsForm({ tool, onSubmit }: { tool: ToolDef; onSubmit: (kind: Study
             <Label hint="optional">Exam date</Label>
             <Input type="date" value={examDate} onChange={(e) => setExamDate(e.target.value)} />
           </label>
-        </div>
-      )}
-      {tool.kind === "podcast" && (
-        <div>
-          <Label>Length</Label>
-          <Segmented
-            value={length}
-            onChange={setLength}
-            options={[
-              { value: "short", label: "Short" },
-              { value: "detailed", label: "Detailed" },
-            ]}
-          />
         </div>
       )}
       <label className="block">

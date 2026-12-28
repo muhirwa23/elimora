@@ -8,10 +8,8 @@ import type { StudyKind, StudySet, StudyViewProps } from "./types";
 import { SummaryView } from "./views/Summary";
 import { NotesView } from "./views/Notes";
 import { ChaptersView } from "./views/Chapters";
-import { FlashcardsView } from "./views/Flashcards";
 import { QuizView } from "./views/Quiz";
 import { LessonPlanView } from "./views/LessonPlan";
-import { PodcastView } from "./views/Podcast";
 import { WhiteboardView } from "./whiteboard/WhiteboardPlayer";
 
 type AnyView = ComponentType<StudyViewProps<never>>;
@@ -20,12 +18,21 @@ const VIEWS: Record<StudyKind, AnyView> = {
   summary: SummaryView as AnyView,
   notes: NotesView as AnyView,
   chapters: ChaptersView as AnyView,
-  flashcards: FlashcardsView as AnyView,
+  flashcards: RetiredView as AnyView,
   quiz: QuizView as AnyView,
   lesson_plan: LessonPlanView as AnyView,
-  podcast: PodcastView as AnyView,
+  podcast: RetiredView as AnyView,
   whiteboard: WhiteboardView as AnyView,
 };
+
+/** Flashcards and audio recaps were removed in v4; older sets of those kinds show a short notice instead. */
+function RetiredView() {
+  return (
+    <div className="grid h-full place-items-center px-6 py-10 text-center">
+      <p className="max-w-sm text-[14px] leading-relaxed text-muted">This study tool is no longer part of Algojua. Try a quiz or a whiteboard lesson from the study tools instead.</p>
+    </div>
+  );
+}
 
 const MAKING: Record<StudyKind, string> = {
   summary: "summary",

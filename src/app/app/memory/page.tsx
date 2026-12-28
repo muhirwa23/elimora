@@ -37,7 +37,6 @@ const KIND: Record<string, string> = {
   quiz: "a quiz",
   exam: "a practice exam",
   practice: "practice",
-  flashcard: "flashcards",
   lesson_check: "a lesson question",
   lab: "a lab in a lesson",
 };
@@ -152,7 +151,7 @@ export default function MemoryPage() {
 
       {!total ? (
         <EmptyState icon={<Brain className="size-5" />} title="Nothing remembered yet">
-          Take a quiz, review flashcards or answer the questions in a lesson, and the ideas you practised show up here.
+          Take a quiz or answer the questions in a lesson, and the ideas you practised show up here.
         </EmptyState>
       ) : (
         data.spaces.map((s) => (

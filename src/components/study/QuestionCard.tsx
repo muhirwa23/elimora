@@ -176,7 +176,7 @@ const DAY = 864e5;
 const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
 
 /**
- * A weeks x 7 activity grid (Monday first, UTC like the server's streak), ending with the week of `today`.
+ * A weeks x 7 activity grid (Monday first, UTC), ending with the week of `today`.
  * `days` rows carry a date ("2026-12-20" or an ISO timestamp) and an event count.
  */
 export function buildActivityWeeks(days: { day: string; events: number | string }[], today: Date, weeks = 12) {

@@ -8,7 +8,6 @@ import {
   FileText,
   Globe,
   KeyRound,
-  Layers,
   Link2,
   Loader2,
   Mic,
@@ -56,7 +55,6 @@ interface SpeechRec {
 const QUICK_ACTIONS: { tool: Tool; title: string; rest: string; icon: ReactNode; isNew?: boolean }[] = [
   { tool: "summary", title: "Summarize the main ideas", rest: "so I can review them quickly", icon: <ScrollText className="size-[18px] text-moss" /> },
   { tool: "quiz", title: "Quiz me", rest: "to check what I understand", icon: <BookOpen className="size-[18px] text-coral" /> },
-  { tool: "flashcards", title: "Make flashcards", rest: "to practice key terms", icon: <Layers className="size-[18px] text-coral" /> },
   { tool: "whiteboard", title: "AI whiteboard tutor", rest: "to learn visually, step by step", icon: <Presentation className="size-[18px] text-moss" />, isNew: true },
 ];
 
@@ -483,7 +481,7 @@ export function HomeOmnibox({
         )}
 
         <label htmlFor="home-omnibox-input" className="sr-only">
-          {staged ? "Ask about your material" : "Upload your learning materials or ask anything"}
+          {staged ? "Add a topic to focus on (optional)" : "Upload your learning materials"}
         </label>
         <textarea
           id="home-omnibox-input"
@@ -496,7 +494,7 @@ export function HomeOmnibox({
             if (error) setError(null);
           }}
           onKeyDown={onKeyDown}
-          placeholder={staged ? "Ask about your material" : "Upload your learning materials or ask anything"}
+          placeholder={staged ? "Add a topic to focus on (optional)" : "Upload your learning materials"}
           className="block w-full resize-none bg-transparent px-4 pb-2 pt-4 text-[16px] leading-[26px] text-ink outline-none focus-visible:outline-none! placeholder:text-muted/80 disabled:opacity-70 sm:px-5 sm:text-[17px]"
         />
 

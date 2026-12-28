@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { z } from "zod";
-import { ArrowLeft, ArrowRight, Layers, Pencil, Plus, RotateCcw, Settings2, Sparkles, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Pencil, Plus, RotateCcw, Settings2, Sparkles, Trash2 } from "lucide-react";
 import { QUESTION_TYPES, type Question, type QuestionType, type quizSchema } from "@/lib/study/schemas";
 import { api } from "@/lib/client/api";
 import { Badge, Button, cn, ErrorNote, Input, Label, Modal, Segmented, Textarea } from "@/components/ui";
@@ -239,11 +239,6 @@ function QuizResults({
               </li>
             ))}
           </ul>
-          {onOpenTool && (
-            <Button className="mt-3 w-full sm:w-auto" variant="outline" icon={<Layers className="size-4" />} onClick={() => onOpenTool("flashcards")}>
-              Practise with flashcards
-            </Button>
-          )}
         </section>
       )}
 

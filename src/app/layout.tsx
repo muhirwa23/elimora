@@ -4,7 +4,7 @@ import { appBaseUrl } from "@/lib/base-url";
 
 export const metadata: Metadata = {
   title: { default: "Algojua", template: "%s · Algojua" },
-  description: "Algojua turns your class notes into a tutor that cites the page, lessons on a whiteboard, flashcards, quizzes and exams.",
+  description: "Algojua is an independent mastery system for quantitative STEM and finance: SymPy-verified practice that proves you can solve unseen problems on your own.",
   applicationName: "Algojua",
   metadataBase: new URL(appBaseUrl()),
   openGraph: {
@@ -15,7 +15,7 @@ export const metadata: Metadata = {
         url: "/images/landing/hero-study-motion.jpg",
         width: 1280,
         height: 720,
-        alt: "Algojua — AI tutor turning class notes into whiteboard lessons, flashcards, quizzes, and exams",
+        alt: "Algojua — independent mastery for quantitative STEM and finance",
       },
     ],
   },
@@ -26,7 +26,7 @@ export const metadata: Metadata = {
         url: "/images/landing/hero-study-motion.jpg",
         width: 1280,
         height: 720,
-        alt: "Algojua — AI tutor turning class notes into whiteboard lessons, flashcards, quizzes, and exams",
+        alt: "Algojua — independent mastery for quantitative STEM and finance",
       },
     ],
   },

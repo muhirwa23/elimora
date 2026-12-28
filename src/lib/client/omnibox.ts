@@ -65,11 +65,9 @@ export function classifyOmniboxInput(raw: string): OmniboxIntent {
 }
 
 /** Study tools the home quick actions can open in the document workspace (?tool=). */
-export const OMNIBOX_TOOLS = ["summary", "quiz", "flashcards", "whiteboard"] as const;
+export const OMNIBOX_TOOLS = ["summary", "quiz", "whiteboard"] as const;
 export type OmniboxTool = (typeof OMNIBOX_TOOLS)[number];
 
-/** Longest question passed to the chat via ?ask=. */
-export const MAX_ASK_CHARS = 500;
 /** Longest focus the study-set API accepts (options.focus). */
 export const MAX_FOCUS_CHARS = 200;
 
@@ -80,9 +78,9 @@ export function isOmniboxTool(value: string | null | undefined): value is Omnibo
 /**
  * Address of a document opened from the home omnibox.
  * - A quick action opens its tool (?tool=) and, when the user typed something, passes that text as the tool's
- *   focus (?focus=). It never adds ?ask=, so no hidden chat answer is generated in the background.
- * - A direct submit (no tool) sends typed text to the chat as ?ask=, as before.
- * So ?tool= and ?ask= are mutually exclusive by construction.
+ *   focus (?focus=).
+ * - A direct submit (no tool) just opens the document and its study tools. v4 has no open chat, so typed text is
+ *   never sent to a chat as ?ask=.
  */
 export function documentHandoffHref(id: string, opts: { tool?: OmniboxTool | null; text?: string | null }): string {
   const q = new URLSearchParams();
@@ -90,8 +88,6 @@ export function documentHandoffHref(id: string, opts: { tool?: OmniboxTool | nul
   if (opts.tool) {
     q.set("tool", opts.tool);
     if (text) q.set("focus", text.slice(0, MAX_FOCUS_CHARS));
-  } else if (text) {
-    q.set("ask", text.slice(0, MAX_ASK_CHARS));
   }
   const s = q.toString();
   return `/app/docs/${encodeURIComponent(id)}${s ? `?${s}` : ""}`;
@@ -100,20 +96,19 @@ export function documentHandoffHref(id: string, opts: { tool?: OmniboxTool | nul
 export interface DocumentHandoff {
   /** Valid study tool from ?tool=, else null. */
   tool: OmniboxTool | null;
-  /** Question for the chat from ?ask=; always null when a tool is opened. */
-  ask: string | null;
+  /** Always null: the open chat was removed in v4, so ?ask= is ignored. */
+  ask: null;
   /** Focus for the tool from ?focus=; only meaningful with a tool. */
   focus: string | null;
   /** Whether the address carries any one-shot handoff parameter that should be cleaned up. */
   present: boolean;
 }
 
-/** Reads the one-shot handoff parameters of a document address. A tool wins over ?ask= in old or hand-edited links. */
+/** Reads the one-shot handoff parameters of a document address. ?ask= from old links is ignored. */
 export function readDocumentHandoff(search: { get(name: string): string | null; has(name: string): boolean }): DocumentHandoff {
   const rawTool = search.get("tool");
   const tool = isOmniboxTool(rawTool) ? rawTool : null;
-  const rawAsk = search.get("ask");
-  const ask = !tool && rawAsk ? rawAsk.slice(0, MAX_ASK_CHARS) : null;
+  const ask = null;
   const rawFocus = tool ? search.get("focus")?.trim() : "";
   const focus = rawFocus ? rawFocus.slice(0, MAX_FOCUS_CHARS) : null;
   return { tool, ask, focus, present: search.has("tool") || search.has("ask") || search.has("focus") };

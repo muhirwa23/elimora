@@ -38,6 +38,8 @@ export const POST = route(async (req, ctx: RouteContext<"/api/documents/[id]/stu
   const { space, access } = await documentAccess(user, id);
   if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent before you can use AI study tools.");
   const input = body.parse(await readJson(req));
+  // Flashcards and audio recaps were removed in Algojua v4.
+  if (input.kind === "flashcards" || input.kind === "podcast") throw badRequest("This study tool is no longer available.");
   const sql = db();
   const [doc] = await sql<{ status: string; title: string }[]>`select status, title from documents where id = ${id}`;
   if (doc.status !== "ready") throw badRequest("This document is still being read. Try again in a moment.");

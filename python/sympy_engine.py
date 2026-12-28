@@ -1,0 +1,650 @@
+#!/usr/bin/env python3
+"""Algojua v4 deterministic math engine (JSON on stdin -> JSON on stdout).
+
+Actions:
+  {"action": "list"}
+  {"action": "variant", "templateKey": "IGCSE-0580-E2.5", "seed": 42}
+  {"action": "grade", "submittedLatex": "\\frac{1}{2}", "canonicalExpr": "1/2", "tolerance": 1e-4}
+
+Student input is never evaluated as Python: LaTeX / plain math is normalised to a small
+arithmetic syntax, tokenised, and parsed by a recursive-descent parser that builds SymPy
+objects directly. There is no eval/exec/sympify on user strings.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import sys
+from typing import Any
+
+import sympy
+from sympy import Integer, Rational
+
+MAX_INPUT_LEN = 300
+MAX_TOKENS = 200
+MAX_EXPONENT = 256
+MAX_FACTORIAL = 20
+MAX_DIGITS = 30
+# A grading tolerance >= this value is an absolute tolerance; smaller values are relative.
+ABSOLUTE_TOLERANCE_MIN = 0.005
+
+
+class ParseFailure(Exception):
+    """The submitted answer could not be read as a mathematical expression."""
+
+
+# --------------------------------------------------------------------------- normalisation
+
+_TEXT_CMD = re.compile(
+    r"\\(?:text|textrm|textit|textbf|mathrm|mathbf|mathit|mathsf|operatorname|mbox|hbox|units)\s*\{([^{}]*)\}"
+)
+_DROP_CMDS = [
+    "\\displaystyle", "\\textstyle", "\\limits", "\\left", "\\right",
+    "\\bigl", "\\bigr", "\\Bigl", "\\Bigr", "\\biggl", "\\biggr", "\\Biggl", "\\Biggr",
+    "\\big", "\\Big", "\\bigg", "\\Bigg",
+]
+_SPACES = ["\\qquad", "\\quad", "\\enspace", "\\thinspace", "\\,", "\\;", "\\:", "\\ ", "\\!"]
+_UNICODE = {
+    "\u2212": "-", "\u2013": "-", "\u2014": "-", "\u2010": "-", "\u2011": "-",
+    "\u00d7": "*", "\u22c5": "*", "\u00b7": "*", "\u2219": "*", "\u2022": "*",
+    "\u00f7": "/", "\u2044": "/",
+    "\u03c0": " pi ", "\u221a": "\\sqrt", "\u221e": " oo ",
+    "\u00b2": "^(2)", "\u00b3": "^(3)", "\u00b9": "^(1)", "\u2070": "^(0)",
+    "\u2074": "^(4)", "\u2075": "^(5)", "\u2076": "^(6)", "\u2077": "^(7)",
+    "\u2078": "^(8)", "\u2079": "^(9)", "\u207b": "^(-)",
+    "\u00a0": " ", "\u202f": " ", "\u2009": " ", "\u200b": "", "\u200a": " ",
+    "\u2248": "=", "\u2032": "'",
+}
+_TOKENS = [
+    ("\\dfrac", "\\frac"), ("\\tfrac", "\\frac"), ("\\cfrac", "\\frac"),
+    ("\\cdot", "*"), ("\\times", "*"), ("\\ast", "*"), ("\\div", "/"),
+    ("\\pi", " pi "), ("\\infty", " oo "),
+    ("\\%", "%"),
+    ("\\leq", "<="), ("\\geq", ">="),
+    ("\\lvert", "|"), ("\\rvert", "|"), ("\\vert", "|"),
+    ("\\lbrack", "("), ("\\rbrack", ")"),
+]
+
+
+def _skip_spaces(s: str, i: int) -> int:
+    while i < len(s) and s[i] == " ":
+        i += 1
+    return i
+
+
+def _read_group(s: str, i: int, single_digit: bool) -> tuple[str, int]:
+    """Read a LaTeX argument: {...}, a \\command, a number, or one character."""
+    i = _skip_spaces(s, i)
+    if i >= len(s):
+        raise ParseFailure("incomplete expression")
+    c = s[i]
+    if c == "{":
+        depth = 0
+        for j in range(i, len(s)):
+            if s[j] == "{":
+                depth += 1
+            elif s[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    return s[i + 1:j], j + 1
+        raise ParseFailure("unbalanced braces")
+    if c == "\\":
+        m = re.match(r"\\[a-zA-Z]+", s[i:])
+        if m:
+            cmd = m.group(0)
+            j = i + m.end()
+            # keep a braced argument attached to the command, e.g. \sqrt{2}
+            k = _skip_spaces(s, j)
+            if k < len(s) and s[k] == "{":
+                _, end = _read_group(s, k, False)
+                return s[i:end], end
+            return cmd, j
+        return s[i:i + 2], i + 2
+    if c.isdigit():
+        if single_digit:
+            return c, i + 1
+        j = i
+        while j < len(s) and (s[j].isdigit() or s[j] == "."):
+            j += 1
+        return s[i:j], j
+    if c.isalpha():
+        return c, i + 1
+    if c in "+-":
+        a, j = _read_group(s, i + 1, single_digit)
+        return c + a, j
+    raise ParseFailure("incomplete expression")
+
+
+def _read_exponent(s: str, i: int) -> tuple[str, int]:
+    """Read an exponent after '^'.
+
+    Braced exponents ({...}) and single tokens keep LaTeX semantics, but an unbraced run of digits is
+    read whole, so plain-text powers like 2^10, x^12 or 2^-12 are not cut after the first digit.
+    """
+    j = _skip_spaces(s, i)
+    if j >= len(s):
+        raise ParseFailure("incomplete expression")
+    if s[j] == "{":
+        return _read_group(s, j, False)
+    sign = ""
+    if s[j] in "+-" and not (j + 1 < len(s) and s[j + 1] == "{"):
+        sign = s[j]
+        j = _skip_spaces(s, j + 1)
+    if j < len(s) and s[j].isdigit():
+        k = j
+        while k < len(s) and s[k].isdigit():
+            k += 1
+        # decimal exponent such as 2^1.5 (only when digits follow the dot)
+        if k + 1 < len(s) and s[k] == "." and s[k + 1].isdigit():
+            k += 1
+            while k < len(s) and s[k].isdigit():
+                k += 1
+        return sign + s[j:k], k
+    a, k = _read_group(s, j, True)
+    return sign + a, k
+
+
+def _expand(s: str) -> str:
+    """Expand \\frac, \\sqrt[..]{..}, \\binom into parenthesised infix form."""
+    out: list[str] = []
+    i = 0
+    n = len(s)
+    while i < n:
+        if s.startswith("\\frac", i) and not s[i + 5:i + 6].isalpha():
+            a, j = _read_group(s, i + 5, True)
+            b, j = _read_group(s, j, True)
+            out.append("((" + _expand(a) + ")/( " + _expand(b) + "))")
+            i = j
+        elif s.startswith("\\sqrt", i) and not s[i + 5:i + 6].isalpha():
+            j = _skip_spaces(s, i + 5)
+            index = None
+            if j < n and s[j] == "[":
+                end = s.find("]", j)
+                if end < 0:
+                    raise ParseFailure("unbalanced root index")
+                index = s[j + 1:end]
+                j = end + 1
+            a, j = _read_group(s, j, False)
+            if index is None:
+                out.append(" sqrt(" + _expand(a) + ") ")
+            else:
+                out.append(" root(" + _expand(a) + "," + _expand(index) + ") ")
+            i = j
+        elif s.startswith("\\binom", i):
+            a, j = _read_group(s, i + 6, False)
+            b, j = _read_group(s, j, False)
+            out.append(" binom(" + _expand(a) + "," + _expand(b) + ") ")
+            i = j
+        elif s[i] == "^":
+            a, j = _read_exponent(s, i + 1)
+            out.append("^((" + _expand(a) + "))")
+            i = j
+        elif s[i] == "_":
+            a, j = _read_group(s, i + 1, True)
+            # subscript: keep as part of a name only if simple digits/letters
+            sub = a.strip()
+            if not re.fullmatch(r"[A-Za-z0-9]+", sub):
+                raise ParseFailure("unsupported subscript")
+            out.append("_" + sub)
+            i = j
+        else:
+            out.append(s[i])
+            i += 1
+    return "".join(out)
+
+
+_LABEL_LEFT = re.compile(
+    r"^\s*(?:[A-Za-z](?:\s*\(\s*[A-Za-z0-9]\s*\))?|[A-Za-z]{2,14}(?:\s+[A-Za-z]{1,14}){0,3}|\\[a-zA-Z]+)\s*$"
+)
+
+
+def _strip_label_or_equation(text: str) -> str:
+    if "<=" in text or ">=" in text:
+        return text
+    if text.count("=") == 0:
+        return text
+    if text.count("=") > 1:
+        raise ParseFailure("too many equals signs")
+    left, right = text.split("=")
+    if not left.strip() or not right.strip():
+        raise ParseFailure("incomplete equation")
+    if _LABEL_LEFT.match(left):
+        return right
+    if _LABEL_LEFT.match(right) and not _LABEL_LEFT.match(left):
+        return left
+    # A full equation: the student value is the difference of both sides (compared with canonical difference).
+    return "((" + left + ")-(" + right + "))"
+
+
+# Currency labels written next to an amount, e.g. "RWF 1,250.50", "1250.50 USD", "Fr 300".
+_CURRENCY = re.compile(
+    r"(?<![A-Za-z\\])(?:RWF|FRW|USD|EUR|GBP|KES|UGX|TZS|BIF|CDF|Frw|frw|RwF)(?![A-Za-z])"
+    r"|(?<![A-Za-z\\])(?:RF|FR)(?=\s*\d)",
+    re.IGNORECASE,
+)
+
+
+def normalize_input(raw: str) -> str:
+    if not isinstance(raw, str):
+        raise ParseFailure("answer must be text")
+    s = raw.strip()
+    if not s:
+        raise ParseFailure("empty answer")
+    if len(s) > MAX_INPUT_LEN:
+        raise ParseFailure("answer is too long")
+    if "__" in s:
+        raise ParseFailure("unsupported characters")
+    for k, v in _UNICODE.items():
+        s = s.replace(k, v)
+    for d in ("$$", "$", "\\(", "\\)", "\\[", "\\]"):
+        s = s.replace(d, " ")
+    s = re.sub(r"(?<=\d)\{\s*,\s*\}(?=\d{3})", "", s)
+    # Thousands separators: a comma directly between a digit and exactly three digits (no space) is a
+    # grouping comma, also inside pairs such as "(5,154.19, 6,492.80)". A comma followed by a space
+    # ("(1, 200)") stays a pair delimiter.
+    s = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", s)
+    s = s.replace("\\approx", "=").replace("\\%", "%")
+    s = _CURRENCY.sub(" ", s)
+
+    def _text(m: re.Match[str]) -> str:
+        body = m.group(1).strip()
+        return " % " if body in ("%", "percent", "per cent") else " "
+
+    prev = None
+    while prev != s:
+        prev = s
+        s = _TEXT_CMD.sub(_text, s)
+    s = _strip_label_or_equation(s)
+    for c in _DROP_CMDS:
+        s = s.replace(c, " ")
+    for c in _SPACES:
+        s = s.replace(c, " ")
+    s = s.replace("\\\\", " ")
+    if "|" in s:
+        if s.count("|") % 2:
+            raise ParseFailure("unbalanced absolute value")
+        while "|" in s:
+            a = s.find("|")
+            b = s.find("|", a + 1)
+            s = s[:a] + " abs(" + s[a + 1:b] + ") " + s[b + 1:]
+    for a, b in _TOKENS:
+        s = s.replace(a, b)
+    s = _expand(s)
+    # function names written in LaTeX
+    s = re.sub(r"\\(ln|log|exp|sin|cos|tan)(?![a-zA-Z])", r" \1 ", s)
+    s = s.replace("{", "(").replace("}", ")")
+    if "\\" in s:
+        raise ParseFailure("unsupported symbol")
+    s = s.replace("^", "**")
+    return s
+
+
+# --------------------------------------------------------------------------- tokenising
+
+_TOKEN = re.compile(
+    r"\s*(?:(?P<num>\d+\.\d*|\.\d+|\d+)"
+    r"|(?P<word>[A-Za-z]{2,}(?:_[A-Za-z0-9]+)?)"
+    r"|(?P<name>[A-Za-z](?:_[A-Za-z0-9]+)?)"
+    r"|(?P<op>\*\*|[-+*/(),=%]))"
+)
+_FUNCS = {"sqrt", "root", "ln", "log", "exp", "sin", "cos", "tan", "abs", "binom"}
+_CONSTS = {"pi": sympy.pi, "e": sympy.E, "oo": sympy.oo}
+
+
+def _tokenize(s: str) -> list[tuple[str, str]]:
+    toks: list[tuple[str, str]] = []
+    i = 0
+    while i < len(s):
+        if s[i].isspace():
+            i += 1
+            continue
+        m = _TOKEN.match(s, i)
+        if not m:
+            raise ParseFailure("unsupported characters")
+        i = m.end()
+        if m.group("num") is not None:
+            num = m.group("num")
+            if len(num.replace(".", "")) > MAX_DIGITS:
+                raise ParseFailure("number is too large")
+            toks.append(("num", num))
+        elif m.group("name") is not None:
+            name = m.group("name")
+            low = name.lower()
+            toks.append(("name", low if (low in _FUNCS or low in _CONSTS) else name))
+        elif m.group("word") is not None:
+            word = m.group("word")
+            low = word.lower()
+            if low in _FUNCS or low in _CONSTS:
+                toks.append(("name", low))
+            elif low in {"and", "or", "mod", "units", "cm", "mm", "km", "kg", "hrs"}:
+                # trailing unit words are ignored
+                continue
+            else:
+                # e.g. "xy" -> x*y
+                for ch in word:
+                    toks.append(("name", ch))
+        else:
+            toks.append(("op", m.group("op")))
+        if len(toks) > MAX_TOKENS:
+            raise ParseFailure("answer is too complex")
+    return toks
+
+
+# --------------------------------------------------------------------------- parser -> SymPy
+
+class _Parser:
+    def __init__(self, toks: list[tuple[str, str]]):
+        self.toks = toks
+        self.pos = 0
+
+    def peek(self) -> tuple[str, str] | None:
+        return self.toks[self.pos] if self.pos < len(self.toks) else None
+
+    def take(self) -> tuple[str, str]:
+        t = self.peek()
+        if t is None:
+            raise ParseFailure("incomplete expression")
+        self.pos += 1
+        return t
+
+    def accept(self, kind: str, val: str | None = None) -> bool:
+        t = self.peek()
+        if t and t[0] == kind and (val is None or t[1] == val):
+            self.pos += 1
+            return True
+        return False
+
+    def parse_all(self) -> Any:
+        parts = [self.expr()]
+        while self.accept("op", ","):
+            if self.peek() is None:
+                break
+            parts.append(self.expr())
+        if self.peek() is not None:
+            raise ParseFailure("unexpected input")
+        return parts[0] if len(parts) == 1 else tuple(parts)
+
+    def expr(self) -> Any:
+        v = self.term()
+        while True:
+            if self.accept("op", "+"):
+                v = v + self.term()
+            elif self.accept("op", "-"):
+                v = v - self.term()
+            else:
+                return v
+
+    def starts_atom(self) -> bool:
+        t = self.peek()
+        if t is None:
+            return False
+        return t[0] in ("num", "name") or t == ("op", "(")
+
+    def term(self) -> Any:
+        v = self.unary()
+        while True:
+            if self.accept("op", "*"):
+                v = v * self.unary()
+            elif self.accept("op", "/"):
+                d = self.unary()
+                if d == 0:
+                    raise ParseFailure("division by zero")
+                v = v / d
+            elif self.starts_atom():
+                v = v * self.unary()
+            elif self.accept("op", "%"):
+                # A "%" applies to the whole product/quotient built so far, so "117/10%" = (117/10)%.
+                v = v / Integer(100)
+            else:
+                return v
+
+    def unary(self) -> Any:
+        if self.accept("op", "-"):
+            return -self.unary()
+        if self.accept("op", "+"):
+            return self.unary()
+        return self.power()
+
+    def power(self) -> Any:
+        base = self.postfix()
+        if self.accept("op", "**"):
+            e = self.unary()
+            self._check_exp(e)
+            return sympy.Pow(base, e)
+        return base
+
+    @staticmethod
+    def _check_exp(e: Any) -> None:
+        if isinstance(e, tuple):
+            raise ParseFailure("invalid exponent")
+        if e.is_number:
+            try:
+                if abs(float(e)) > MAX_EXPONENT:
+                    raise ParseFailure("exponent is too large")
+            except (TypeError, ValueError):
+                raise ParseFailure("invalid exponent")
+
+    def postfix(self) -> Any:
+        # "%" is applied at term level (see term) so that "117/10%" reads as (117/10)%.
+        return self.atom()
+
+    def atom(self) -> Any:
+        t = self.take()
+        if t[0] == "num":
+            return Rational(t[1]) if "." in t[1] else Integer(t[1])
+        if t[0] == "name":
+            name = t[1]
+            if name in _FUNCS:
+                if self.accept("op", "("):
+                    args = [self.expr()]
+                    while self.accept("op", ","):
+                        args.append(self.expr())
+                    if not self.accept("op", ")"):
+                        raise ParseFailure("missing closing bracket")
+                    return self.call(name, args)
+                if self.starts_atom() or (self.peek() and self.peek()[0] == "op" and self.peek()[1] in "+-"):
+                    return self.call(name, [self.power()])
+                raise ParseFailure("function needs an argument")
+            if name in _CONSTS:
+                return _CONSTS[name]
+            return sympy.Symbol(name)
+        if t == ("op", "("):
+            parts = [self.expr()]
+            while self.accept("op", ","):
+                parts.append(self.expr())
+            if not self.accept("op", ")"):
+                raise ParseFailure("missing closing bracket")
+            return parts[0] if len(parts) == 1 else tuple(parts)
+        raise ParseFailure("unexpected symbol")
+
+    @staticmethod
+    def call(name: str, args: list[Any]) -> Any:
+        if any(isinstance(a, tuple) for a in args):
+            raise ParseFailure("invalid function argument")
+        if name == "sqrt" and len(args) == 1:
+            return sympy.sqrt(args[0])
+        if name == "root" and len(args) == 2:
+            if args[1] == 0:
+                raise ParseFailure("invalid root")
+            return sympy.Pow(args[0], 1 / args[1])
+        if name == "ln" and len(args) == 1:
+            return sympy.log(args[0])
+        if name == "log":
+            if len(args) == 1:
+                return sympy.log(args[0], 10)
+            if len(args) == 2:
+                return sympy.log(args[1], args[0]) if False else sympy.log(args[0], args[1])
+        if name == "exp" and len(args) == 1:
+            return sympy.exp(args[0])
+        if name in ("sin", "cos", "tan") and len(args) == 1:
+            return getattr(sympy, name)(args[0])
+        if name == "abs" and len(args) == 1:
+            return sympy.Abs(args[0])
+        if name == "binom" and len(args) == 2:
+            return sympy.binomial(*args)
+        raise ParseFailure("invalid function call")
+
+
+def parse_math(raw: str) -> Any:
+    """Parse MathLive LaTeX or plain math into a SymPy expression (or a tuple of them)."""
+    s = normalize_input(raw)
+    toks = _tokenize(s)
+    if not toks:
+        raise ParseFailure("empty answer")
+    v = _Parser(toks).parse_all()
+    for it in (v if isinstance(v, tuple) else (v,)):
+        if not isinstance(it, sympy.Basic):
+            raise ParseFailure("invalid expression")
+        if sum(1 for _ in sympy.preorder_traversal(it)) > MAX_TOKENS * 3:
+            raise ParseFailure("answer is too complex")
+        for p in it.atoms(sympy.Pow):
+            if p.exp.is_number and p.exp.is_real and abs(float(p.exp)) > MAX_EXPONENT:
+                raise ParseFailure("exponent is too large")
+    return v
+
+
+def to_plain(v: Any) -> str:
+    if isinstance(v, tuple):
+        return "(" + ", ".join(to_plain(x) for x in v) + ")"
+    return sympy.sstr(v)
+
+
+def to_latex(v: Any) -> str:
+    if isinstance(v, tuple):
+        return "\\left(" + ",\\ ".join(sympy.latex(x) for x in v) + "\\right)"
+    return sympy.latex(v)
+
+
+# --------------------------------------------------------------------------- grading
+
+def _numeric_close(a: Any, b: Any, tol: float) -> bool | None:
+    try:
+        fa = complex(a.evalf(30))
+        fb = complex(b.evalf(30))
+    except Exception:
+        return None
+    if abs(fa.imag) > 1e-12 or abs(fb.imag) > 1e-12:
+        return False
+    if not (math.isfinite(fa.real) and math.isfinite(fb.real)):
+        return False
+    diff = abs(fa.real - fb.real)
+    if tol >= ABSOLUTE_TOLERANCE_MIN:
+        # Templates that invite rounding to 2 decimal places pass an absolute tolerance (>= 0.005,
+        # typically 0.0055) so both half-up and half-even roundings of a half-cent value are accepted.
+        return diff <= tol + 1e-9
+    return diff <= tol * max(1.0, abs(fb.real))
+
+
+def _equivalent(a: Any, b: Any, tol: float) -> tuple[bool, str]:
+    if isinstance(a, tuple) or isinstance(b, tuple):
+        if not (isinstance(a, tuple) and isinstance(b, tuple)):
+            return False, ("give the values as a pair, e.g. (x, y)" if isinstance(b, tuple) else "expected a single value")
+        if len(a) != len(b):
+            return False, f"expected {len(b)} values"
+        for x, y in zip(a, b):
+            ok, _ = _equivalent(x, y, tol)
+            if not ok:
+                return False, "one or more values are not correct"
+        return True, "equivalent"
+    try:
+        if sympy.simplify(a - b) == 0:
+            return True, "equivalent"
+    except Exception:
+        pass
+    try:
+        if a.equals(b) is True:
+            return True, "equivalent"
+    except Exception:
+        pass
+    if not a.free_symbols and not b.free_symbols and a.is_number and b.is_number:
+        close = _numeric_close(a, b, tol)
+        if close:
+            return True, "equivalent within tolerance"
+        return False, "not equivalent"
+    if a.free_symbols and a.free_symbols == b.free_symbols:
+        syms = sorted(a.free_symbols, key=str)
+        base = [0.37, 1.21, 2.53, -0.83, 3.17, 0.71]
+        try:
+            for k in range(len(base)):
+                subs = {s: base[(k + i) % len(base)] + 0.13 * i for i, s in enumerate(syms)}
+                va, vb = a.evalf(20, subs=subs), b.evalf(20, subs=subs)
+                if _numeric_close(va, vb, tol) is not True:
+                    return False, "not equivalent"
+            return True, "equivalent"
+        except Exception:
+            return False, "not equivalent"
+    return False, "not equivalent"
+
+
+def grade_submission(submitted_latex: Any, canonical_expr: str, tolerance: Any = 1e-4) -> dict[str, Any]:
+    try:
+        tol = float(tolerance)
+    except (TypeError, ValueError):
+        tol = 1e-4
+    if not math.isfinite(tol) or tol < 0 or tol > 0.05:
+        tol = 1e-4
+    canonical = parse_math(canonical_expr)
+    canonical_latex = to_latex(canonical)
+    try:
+        student = parse_math(submitted_latex)
+    except ParseFailure as e:
+        return {"isCorrect": False, "normalizedExpr": None, "canonicalLatex": canonical_latex,
+                "reason": f"could not read the answer: {e}"}
+    except Exception:
+        return {"isCorrect": False, "normalizedExpr": None, "canonicalLatex": canonical_latex,
+                "reason": "could not read the answer"}
+    try:
+        ok, reason = _equivalent(student, canonical, tol)
+    except Exception:
+        ok, reason = False, "could not compare the answer"
+    return {"isCorrect": bool(ok), "normalizedExpr": to_plain(student), "canonicalLatex": canonical_latex, "reason": reason}
+
+
+# --------------------------------------------------------------------------- CLI
+
+def handle(req: dict[str, Any]) -> dict[str, Any]:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from templates import TEMPLATES, generate_variant, list_templates
+
+    action = req.get("action")
+    if action == "list":
+        return {"ok": True, "templates": list_templates()}
+    if action == "variant":
+        key = req.get("templateKey")
+        seed = req.get("seed")
+        if not isinstance(key, str) or key not in TEMPLATES:
+            return {"ok": False, "error": "unknown template", "code": "unknown_template"}
+        if isinstance(seed, bool) or not isinstance(seed, int) or not (0 <= seed <= 2**31 - 1):
+            return {"ok": False, "error": "seed must be an integer between 0 and 2147483647", "code": "bad_seed"}
+        return {"ok": True, "variant": generate_variant(key, seed)}
+    if action == "grade":
+        submitted = req.get("submittedLatex")
+        canonical = req.get("canonicalExpr")
+        if not isinstance(submitted, str) or not isinstance(canonical, str):
+            return {"ok": False, "error": "submittedLatex and canonicalExpr must be strings", "code": "bad_request"}
+        return {"ok": True, "grade": grade_submission(submitted, canonical, req.get("tolerance", 1e-4))}
+    if action == "parse":
+        try:
+            v = parse_math(req.get("input", ""))
+            return {"ok": True, "normalized": to_plain(v), "latex": to_latex(v)}
+        except ParseFailure as e:
+            return {"ok": False, "error": str(e)}
+    return {"ok": False, "error": "unknown action", "code": "bad_action"}
+
+
+def main() -> None:
+    try:
+        req = json.loads(sys.stdin.read() or "{}")
+        if not isinstance(req, dict):
+            raise ValueError("request must be an object")
+        out = handle(req)
+    except Exception as e:
+        out = {"ok": False, "error": f"engine error: {type(e).__name__}", "code": "engine_error"}
+    sys.stdout.write(json.dumps(out, ensure_ascii=False))
+    sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()

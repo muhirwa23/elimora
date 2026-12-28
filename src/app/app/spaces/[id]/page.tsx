@@ -473,7 +473,7 @@ export default function SpacePage() {
 
       <Section
         title="Material"
-        hint={isClass && !manage ? "Added by your lecturer. Open a file to ask questions, make flashcards or start a lesson." : undefined}
+        hint={isClass && !manage ? "Added by your lecturer. Open a file to use its study tools or start a lesson." : undefined}
         action={
           canAdd && (
             <Button size="sm" onClick={() => setAdding("material")} icon={<Plus className="size-4" />}>

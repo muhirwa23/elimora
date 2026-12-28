@@ -99,7 +99,7 @@ export default function LoginPage() {
       copy={{
         kicker: "Welcome back.",
         heading: "Your class notes are waiting, and so is your tutor.",
-        points: ["Answers that point to the page they came from", "Flashcards that come back when you're about to forget", "Practice exams in the style of past papers"],
+        points: ["Answers that point to the page they came from", "SymPy-verified practice with fresh numbers every time", "Practice exams in the style of past papers"],
       }}
     >
       <Suspense fallback={<div className="h-64" />}>

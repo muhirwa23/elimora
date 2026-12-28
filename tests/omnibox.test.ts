@@ -81,7 +81,7 @@ describe("documentHandoffHref", () => {
   });
 
   it("never puts both tool and ask in the address, for every tool", () => {
-    for (const tool of ["summary", "quiz", "flashcards", "whiteboard"] as const) {
+    for (const tool of ["summary", "quiz", "whiteboard"] as const) {
       const q = params(documentHandoffHref("doc1", { tool, text: "What is osmosis?" }));
       expect(q.get("tool")).toBe(tool);
       expect(q.has("ask")).toBe(false);
@@ -89,22 +89,17 @@ describe("documentHandoffHref", () => {
   });
 
   it("opens just the tool when nothing was typed", () => {
-    expect(documentHandoffHref("doc1", { tool: "flashcards", text: "   " })).toBe("/app/docs/doc1?tool=flashcards");
     expect(documentHandoffHref("doc1", { tool: "summary" })).toBe("/app/docs/doc1?tool=summary");
   });
 
-  it("sends a direct submit without a tool to the chat as ?ask=", () => {
-    const q = params(documentHandoffHref("doc1", { text: "Explain photosynthesis" }));
-    expect(q.get("ask")).toBe("Explain photosynthesis");
-    expect(q.has("tool")).toBe(false);
-    expect(q.has("focus")).toBe(false);
+  it("opens just the document on a direct submit, never a chat question", () => {
+    expect(documentHandoffHref("doc1", { text: "Explain photosynthesis" })).toBe("/app/docs/doc1");
     expect(documentHandoffHref("doc1", {})).toBe("/app/docs/doc1");
   });
 
-  it("limits focus to what the study-set API accepts and ask to 500 characters", () => {
+  it("limits focus to what the study-set API accepts", () => {
     const long = "a".repeat(800);
     expect(params(documentHandoffHref("d", { tool: "quiz", text: long })).get("focus")).toHaveLength(200);
-    expect(params(documentHandoffHref("d", { text: long })).get("ask")).toHaveLength(500);
   });
 });
 
@@ -117,12 +112,12 @@ describe("readDocumentHandoff", () => {
     expect(h.tool).toBe("summary");
     expect(h.ask).toBeNull();
   });
-  it("keeps ?ask= for a direct question", () => {
-    expect(readDocumentHandoff(new URLSearchParams("ask=Why%3F")).ask).toBe("Why?");
+  it("ignores ?ask= from old chat links", () => {
+    expect(readDocumentHandoff(new URLSearchParams("ask=Why%3F")).ask).toBeNull();
   });
   it("ignores unknown tools and a focus without a tool", () => {
     const h = readDocumentHandoff(new URLSearchParams("tool=evil&focus=x&ask=Q"));
-    expect(h).toEqual({ tool: null, ask: "Q", focus: null, present: true });
+    expect(h).toEqual({ tool: null, ask: null, focus: null, present: true });
     expect(readDocumentHandoff(new URLSearchParams("page=2")).present).toBe(false);
   });
 });

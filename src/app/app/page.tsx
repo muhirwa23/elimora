@@ -8,7 +8,6 @@ import {
   ArrowRight,
   BookOpen,
   FileText,
-  Flame,
   Globe,
   GraduationCap,
   KeyRound,
@@ -339,16 +338,6 @@ function HomeInner() {
         </div>
       )}
 
-      <div className="flex justify-end">
-        <div className="flex items-center gap-2 rounded-full bg-paper px-3 py-1.5 text-[13px] font-semibold shadow-[var(--shadow-soft)]" title={`${me.streak.daysThisWeek} of ${me.streak.goal} study days this week`}>
-          <Flame className={cn("size-4", me.streak.weeks > 0 ? "text-amber" : "text-muted")} />
-          {me.streak.weeks > 0 ? `${me.streak.weeks}-week streak` : "No streak yet"}
-          <span className="font-normal text-muted">
-            · {me.streak.daysThisWeek}/{me.streak.goal} days
-          </span>
-        </div>
-      </div>
-
       <HomeOmnibox greeting={learnGreeting(me.user.name)} spaceId={defaultSpace} onOpenMaterial={openAdd} onJoinCode={() => setJoinOpen(true)} />
 
       {brandNew && isStaff && (
@@ -477,29 +466,40 @@ function HomeInner() {
           )}
         </Section>
 
-        <Section title="Review">
+        <Section title="Independent mastery">
           <Card className="p-5">
             <div className="flex items-center gap-3">
               <span className="grid size-11 place-items-center rounded-xl bg-lime text-ink">
                 <Layers className="size-5" />
               </span>
               <div>
-                <div className="font-display text-[26px] font-extrabold leading-none">{data.dueCards}</div>
-                <div className="text-[13px] text-muted">{data.dueCards === 1 ? "card due" : "cards due"}</div>
+                <div className="font-display text-[17px] font-extrabold leading-tight">Practice</div>
+                <div className="text-[13px] text-muted">SymPy-verified problems</div>
               </div>
             </div>
             <p className="mt-3 text-[13px] text-muted">
-              {data.dueCards > 0 ? "A few minutes now keeps them fresh for the exam." : "You're up to date. Make flashcards from any file to start reviewing."}
+              Solve parametric problems on your own, then prove it on a fresh version with new numbers.
             </p>
-            <Link
-              href="/app/review"
-              className={cn(
-                "mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold transition",
-                data.dueCards > 0 ? "bg-ink text-paper hover:bg-ink-3" : "border border-line bg-paper text-ink hover:bg-cream",
-              )}
-            >
-              {data.dueCards > 0 ? "Start review" : "Open review"} <ArrowRight className="size-4" />
-            </Link>
+            <div className="mt-4 flex flex-col gap-2">
+              <Link
+                href="/app/practice"
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-ink text-sm font-semibold text-paper transition hover:bg-ink-3"
+              >
+                Start practice <ArrowRight className="size-4" />
+              </Link>
+              <Link
+                href="/readiness"
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-line bg-paper text-sm font-semibold text-ink transition hover:bg-cream"
+              >
+                10-min readiness check
+              </Link>
+              <Link
+                href="/app/upload"
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-line bg-paper text-sm font-semibold text-ink transition hover:bg-cream"
+              >
+                Upload notes or a study list
+              </Link>
+            </div>
           </Card>
         </Section>
       </div>

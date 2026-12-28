@@ -1,12 +1,12 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { ArrowLeft, BookOpen, FileText, GraduationCap, RefreshCw, TriangleAlert } from "lucide-react";
 import { api, useApi, useMe } from "@/lib/client/api";
 import { Badge, Button, cn, Spinner, Textarea } from "@/components/ui";
-import { clampLearnWidth, LEARN_WIDTH, suggestedQuestions, type Citation } from "./lib";
-import type { AskRequest, DocResponse, Highlight, JumpTarget, PagesResponse } from "./types";
+import { clampLearnWidth, LEARN_WIDTH } from "./lib";
+import type { DocResponse, Highlight, JumpTarget, PagesResponse } from "./types";
 import { DocViewer } from "./viewer/DocViewer";
 import { LearnPanel } from "./learn/LearnPanel";
 import { readDocumentHandoff, stripHandoffParams } from "@/lib/client/omnibox";
@@ -31,23 +31,19 @@ function writeStored(key: string, value: string) {
 const KIND_NAME: Record<string, string> = { pdf: "PDF", docx: "Word", pptx: "Slides", text: "Text", web: "Web page" };
 const SPEECH_LANG: Record<string, string> = { en: "en-GB", fr: "fr-FR", rw: "rw-RW", sw: "sw-KE" };
 
-/** The document workspace: the document on one side, the Learn panel (chats + study tools) on the other. */
+/** The document workspace: the document on one side, the Learn panel (study tools) on the other. */
 export function Workspace({ id }: { id: string }) {
-  const router = useRouter();
   const search = useSearchParams();
   const pageParam = Number(search.get("page")) || null;
   // A citation from another document links here with ?page=N&chunk=ID so the cited paragraph lights up.
   const chunkParam = search.get("chunk");
   const setParam = search.get("set");
-  // ?ask= opens the chat with that question (the "next step" card uses it to go over a mistake again).
-  const askParam = search.get("ask");
-  // ?tool=summary|quiz|flashcards|whiteboard opens that study tool once the document is ready (home page quick actions),
-  // optionally focused on what the user typed (?focus=). A tool handoff never also asks the chat.
+  // ?tool=summary|quiz|whiteboard opens that study tool once the document is ready (home page quick actions),
+  // optionally focused on what the user typed (?focus=).
   // Captured once: the ?tool=/?ask=/?focus= parameters are removed from the address once used (see below), and a later
-  // refresh or Back/Forward visit must not create or ask again.
+  // refresh or Back/Forward visit must not create the tool again. (?ask= is a leftover from the removed open chat and is ignored.)
   const [handoff] = useState(() => readDocumentHandoff(search));
   const initialTool = handoff.tool;
-  const initialAsk = handoff.ask;
   const initialFocus = handoff.focus;
   const { data: me } = useMe();
   const { data, error, mutate } = useApi<DocResponse>(`/api/documents/${id}`, {
@@ -58,14 +54,7 @@ export function Workspace({ id }: { id: string }) {
   const { data: hlData, mutate: mutateHighlights } = useApi<{ highlights: Highlight[] }>(ready ? `/api/documents/${id}/highlights` : null);
 
   const [jump, setJump] = useState<JumpTarget | null>(null);
-  const [ask, setAsk] = useState<AskRequest | null>(null);
-  const [mobileView, setMobileView] = useState<"doc" | "learn">(setParam || askParam || initialTool ? "learn" : "doc");
-  const asked = useRef(false);
-  useEffect(() => {
-    if (!ready || !initialAsk || asked.current) return;
-    asked.current = true;
-    setAsk({ selection: "", question: initialAsk.slice(0, 500), nonce: Date.now() });
-  }, [ready, initialAsk]);
+  const [mobileView, setMobileView] = useState<"doc" | "learn">(setParam || initialTool ? "learn" : "doc");
 
   // One-shot deep links: drop ?tool=, ?ask= and ?focus= from the address once the document is ready, so reloading,
   // duplicating the tab or coming back later doesn't ask the question or create the tool again.
@@ -87,32 +76,13 @@ export function Workspace({ id }: { id: string }) {
     }
   }, [pageParam, chunkParam]);
 
-  const onCite = useCallback(
-    (c: Citation) => {
-      if (c.documentId && c.documentId !== id) {
-        router.push(`/app/docs/${c.documentId}?page=${c.pageNo}${c.chunkId != null ? `&chunk=${c.chunkId}` : ""}`);
-        return;
-      }
-      setMobileView("doc");
-      setJump({ pageNo: c.pageNo, chunkId: c.chunkId, nonce: Date.now() });
-    },
-    [id, router],
-  );
   const onJumpPage = useCallback((page: number) => {
     setMobileView("doc");
     setJump({ pageNo: page, nonce: Date.now() });
   }, []);
-  const onAsk = useCallback((selection: string, question?: string) => {
-    setMobileView("learn");
-    setAsk({ selection, question, nonce: Date.now() });
-  }, []);
   const refreshHighlights = useCallback(() => void mutateHighlights(), [mutateHighlights]);
   const refreshDoc = useCallback(() => void mutate(), [mutate]);
 
-  const suggestions = useMemo(
-    () => (data ? suggestedQuestions(data.document.title, pagesData?.chunks.map((c) => c.heading) ?? []) : []),
-    [data, pagesData],
-  );
 
   /* ---------- split pane ---------- */
   const [learnWidth, setLearnWidth] = useState(() => (typeof window === "undefined" ? LEARN_WIDTH.default : clampLearnWidth(readStored(WIDTH_KEY) ?? LEARN_WIDTH.default)));
@@ -251,7 +221,6 @@ export function Workspace({ id }: { id: string }) {
               initialPage={pageParam}
               initialChunk={chunkParam}
               speechLang={SPEECH_LANG[me?.user.language ?? "en"] ?? "en-GB"}
-              onAsk={onAsk}
             />
           )}
         </section>
@@ -290,13 +259,9 @@ export function Workspace({ id }: { id: string }) {
         >
           <LearnPanel
             data={data}
-            me={me}
-            suggestions={suggestions}
-            ask={ask}
             initialSetId={setParam}
             initialTool={initialTool}
             initialFocus={initialFocus}
-            onCite={onCite}
             onJumpPage={onJumpPage}
             onSetsChanged={refreshDoc}
           />

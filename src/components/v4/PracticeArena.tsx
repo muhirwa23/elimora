@@ -1,0 +1,486 @@
+"use client";
+
+/**
+ * Algojua v4 Practice Arena: track/topic selector over the verified SymPy templates, MathLive answers,
+ * optional Learn-Then-Prove walkthrough, the 3-part anti-gaming gate and 2-step coaching loop,
+ * and random 1-in-4 spot checks.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "@/lib/client/api";
+import { MathLiveInput } from "./MathLiveInput";
+import { ProofRubric } from "./ProofRubric";
+import { NoviceWalkthrough } from "./NoviceWalkthrough";
+import { SpotCheckModal } from "./SpotCheckModal";
+import { MathText } from "./ReadinessCheckClient";
+
+interface Template {
+  id: string;
+  syllabusCode: string;
+  subject: string;
+  topic: string;
+  title: string;
+  tier: string;
+  methodTags: string[];
+  isProof: boolean;
+  trackTags: string[];
+  unverifiedTrackTags: string[];
+}
+
+interface Variant {
+  templateId: string;
+  seed: number;
+  topic: string;
+  title: string;
+  prompt: string;
+  promptLatex: string;
+  unit: string | null;
+  methodTags: string[];
+  isomorphicSeed: number;
+  /** Optional signed token issued by the variant endpoint; echoed back on hint/attempt requests. */
+  variantToken?: string;
+}
+
+interface AttemptResult {
+  submissionId: string;
+  isCorrect: boolean;
+  reason?: string;
+  attemptNumber: number;
+  masteryState: string;
+  spotCheck: { id: string; reason: string } | null;
+  soloOutcome: { solvedFreshSolo: boolean } | null;
+  freshSeed: number;
+  isFirstAttemptOnTopic: boolean;
+}
+
+const TRACKS: { slug: string; label: string }[] = [
+  { slug: "", label: "All tracks" },
+  { slug: "nesa-s6", label: "NESA S6" },
+  { slug: "igcse-0580", label: "IGCSE 0580" },
+  { slug: "ib-aa-sl", label: "IB AA SL" },
+  { slug: "university-stem", label: "University STEM" },
+  { slug: "quant-finance", label: "Quantitative finance" },
+  { slug: "accounting-ratios", label: "Accounting ratios" },
+];
+
+const C = { paper: "#fffefa", cream: "#f6f5ed", ink: "#102b2b", lime: "#d5f07b", moss: "#4f784f", coral: "#e06a4e", line: "#d8dfd5" };
+const MIN_THINK = 45;
+
+const card: React.CSSProperties = { background: C.paper, border: `1px solid ${C.line}`, borderRadius: 16, padding: 18, color: C.ink };
+const button = (kind: "primary" | "ghost" | "lime" = "primary"): React.CSSProperties => ({
+  height: 40,
+  padding: "0 16px",
+  borderRadius: 12,
+  border: kind === "ghost" ? `1px solid ${C.line}` : "none",
+  background: kind === "primary" ? C.ink : kind === "lime" ? C.lime : C.paper,
+  color: kind === "primary" ? C.paper : C.ink,
+  fontWeight: 700,
+  cursor: "pointer",
+});
+
+/** Stack the topic list above the problem on narrow screens; keep the 2-column layout from 768px up. */
+const PRACTICE_ARENA_CSS = `
+.practice-arena-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 100%; }
+.practice-arena-item { min-width: 0; max-width: 100%; }
+.practice-arena .practice-arena-math, .practice-arena section { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.practice-arena .katex-display { overflow-x: auto; overflow-y: hidden; max-width: 100%; }
+.practice-arena math-field { max-width: 100%; }
+@media (min-width: 768px) {
+  .practice-arena-grid { grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); }
+}
+`;
+
+/** Bare LaTeX answers (e.g. "\\frac{1}{2}") get $...$ so KaTeX renders them; text with $...$ is left as is. */
+function asMath(s: string): string {
+  if (!s || s.includes("$")) return s;
+  return /\\[a-zA-Z]+|[\^_{}]/.test(s) ? `$${s}$` : s;
+}
+
+const STATE_LABEL: Record<string, string> = {
+  not_started: "Not started",
+  practiced_with_help: "Practiced with help",
+  verified_solo: "Verified solo (proctored)",
+};
+
+export function PracticeArena({ initialTemplate, initialTrack }: { initialTemplate?: string; initialTrack?: string }) {
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [track, setTrack] = useState(initialTrack ?? "");
+  const [selected, setSelected] = useState<string | null>(initialTemplate ?? null);
+  const [variant, setVariant] = useState<Variant | null>(null);
+  const [answer, setAnswer] = useState("");
+  const [wrongCount, setWrongCount] = useState(0);
+  const [methodTag, setMethodTag] = useState("");
+  const [why, setWhy] = useState("");
+  const [hint, setHint] = useState<string | null>(null);
+  const [worked, setWorked] = useState<{ prompt: string; promptLatex?: string; steps: string[]; finalAnswerLatex: string } | null>(null);
+  const [intervention, setIntervention] = useState<"none" | "hint" | "worked_example" | "walkthrough">("none");
+  const [walkthroughViewed, setWalkthroughViewed] = useState(false);
+  /** Server-signed proof that help (hint, worked example or walkthrough) was delivered; sent with the attempt. */
+  const [interventionToken, setInterventionToken] = useState<string | null>(null);
+  const [showWalkthrough, setShowWalkthrough] = useState(false);
+  const [firstOnTopic, setFirstOnTopic] = useState(true);
+  const [message, setMessage] = useState<{ tone: "ok" | "bad" | "info"; text: string } | null>(null);
+  const [mastery, setMastery] = useState<string | null>(null);
+  const [spot, setSpot] = useState<{ id: string; reason: string } | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [solved, setSolved] = useState(false);
+  const startedAt = useRef<number>(Date.now());
+
+  useEffect(() => {
+    api<{ templates: Template[] }>(`/api/v4/templates${track ? `?track=${encodeURIComponent(track)}` : ""}`)
+      .then((r) => setTemplates(r.templates.filter((t) => t.tier !== "personal_upload")))
+      .catch((e: Error) => setMessage({ tone: "bad", text: e.message }));
+  }, [track]);
+
+  const loadVariant = useCallback(async (templateId: string, seed?: number) => {
+    const r = await api<{ variant: Variant }>(
+      `/api/v4/templates/${encodeURIComponent(templateId)}/variant${seed !== undefined ? `?seed=${seed}` : ""}`,
+    );
+    setVariant(r.variant);
+    setAnswer("");
+    setWrongCount(0);
+    setHint(null);
+    setWorked(null);
+    setMessage(null);
+    setSolved(false);
+    setMethodTag("");
+    setWhy("");
+    startedAt.current = Date.now();
+    setElapsed(0);
+  }, []);
+
+  useEffect(() => {
+    if (!selected) return;
+    // Loading the first problem for the chosen topic is a sync with the server, not derived state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadVariant(selected, 1 + Math.floor(Math.random() * 100000)).catch((e: Error) => setMessage({ tone: "bad", text: e.message }));
+  }, [selected, loadVariant]);
+
+  useEffect(() => {
+    const t = setInterval(() => setElapsed(Math.floor((Date.now() - startedAt.current) / 1000)), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const current = useMemo(() => templates.find((t) => t.id === selected) ?? null, [templates, selected]);
+
+  async function submit() {
+    if (!variant || !answer.trim() || busy) return;
+    setBusy(true);
+    try {
+      const durationMs = Date.now() - startedAt.current;
+      const r = await api<AttemptResult>("/api/v4/attempts", {
+        method: "POST",
+        body: {
+          templateId: variant.templateId,
+          seed: variant.seed,
+          submittedLatex: answer,
+          methodTag: methodTag || undefined,
+          thinkSeconds: Math.floor(durationMs / 1000),
+          durationMs,
+          trackTag: track || undefined,
+          walkthroughViewed,
+          intervention,
+          variantToken: variant.variantToken,
+          interventionToken: interventionToken ?? undefined,
+        },
+      });
+      setMastery(r.masteryState);
+      // The walkthrough only "helps" the first fresh solo problem that follows it. Once that problem has
+      // been submitted, later independent problems on this topic are logged without the walkthrough.
+      if (walkthroughViewed) {
+        setWalkthroughViewed(false);
+        if (intervention === "walkthrough") {
+          setIntervention("none");
+          setInterventionToken(null);
+        }
+      }
+      // A worked example moves the learner to a fresh problem with intervention reset to "none" on the
+      // client; its token must still reach that one fresh solo attempt, and is cleared once it is submitted.
+      if (intervention === "none" && interventionToken) setInterventionToken(null);
+      if (r.isFirstAttemptOnTopic) setFirstOnTopic(true);
+      if (r.isCorrect) {
+        setSolved(true);
+        setMessage({
+          tone: "ok",
+          text: r.soloOutcome
+            ? "Correct — and you solved a fresh problem after the help. That's the goal."
+            : "Correct.",
+        });
+        if (r.spotCheck) setSpot(r.spotCheck);
+      } else {
+        const n = wrongCount + 1;
+        setWrongCount(n);
+        setMessage({
+          tone: "bad",
+          text: n === 1 ? "Not yet. Tell us which method you used and why, to get one hint." : "Not yet. You can see a worked example of a similar problem.",
+        });
+      }
+    } catch (e) {
+      setMessage({ tone: "bad", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function askHelp(stuck: boolean) {
+    if (!variant) return;
+    setBusy(true);
+    try {
+      const r = await api<{
+        action: string;
+        hint?: string;
+        workedExample?: { prompt: string; steps: string[]; finalAnswerLatex: string };
+        freshSeed?: number;
+        interventionToken?: string;
+      }>("/api/v4/coaching/hint", {
+        method: "POST",
+        body: {
+          templateId: variant.templateId,
+          seed: variant.seed,
+          stuck,
+          methodTag: methodTag || undefined,
+          whyExplanation: why || undefined,
+          thinkSeconds: elapsed,
+          variantToken: variant.variantToken,
+        },
+      });
+      if (r.interventionToken) setInterventionToken(r.interventionToken);
+      if (r.action === "give_socratic_hint" && r.hint) {
+        setHint(r.hint);
+        setIntervention("hint");
+      } else if (r.workedExample) {
+        setWorked(r.workedExample);
+        setIntervention("worked_example");
+      }
+    } catch (e) {
+      setMessage({ tone: "info", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function freshSolo() {
+    if (!variant || !selected) return;
+    const keep = intervention;
+    // A walkthrough carries over only to the fresh solo problem right after it, and only until that
+    // problem has been submitted. Moving on to the next fresh problem always starts unhelped.
+    const carryWalkthrough = keep === "walkthrough" && walkthroughViewed && !solved;
+    if (!carryWalkthrough) setWalkthroughViewed(false);
+    loadVariant(selected, variant.seed === variant.isomorphicSeed ? variant.seed + 1 : freshFrom(variant)).then(() => {
+      setIntervention(carryWalkthrough ? "walkthrough" : "none");
+      // Keep a worked-example token for the fresh solo problem that follows it; clear it otherwise.
+      const carryWorkedExample = keep === "worked_example" && !solved;
+      if (!carryWalkthrough && !carryWorkedExample) setInterventionToken(null);
+    });
+  }
+
+  function freshFrom(v: Variant) {
+    let next = (v.seed * 1103515245 + 12345) % 2147483647;
+    if (next === v.seed || next === v.isomorphicSeed) next = (next + 7919) % 2147483647;
+    return next;
+  }
+
+  return (
+    <div className="practice-arena" style={{ background: C.cream, color: C.ink, minHeight: "100%", padding: 4, maxWidth: "100%", overflowX: "clip" }}>
+      <style>{PRACTICE_ARENA_CSS}</style>
+      <header style={{ marginBottom: 16 }}>
+        <h1 style={{ margin: 0, fontSize: 26 }}>Practice Arena</h1>
+        <p style={{ margin: "4px 0 0", opacity: 0.75 }}>
+          Solve on paper, enter your answer, and prove it on a fresh problem. Self-tested, not proctored.
+        </p>
+      </header>
+
+      <div className="practice-arena-grid">
+        <aside className="practice-arena-item" style={card}>
+          <label style={{ fontWeight: 600, fontSize: 14 }}>
+            Track
+            <select
+              value={track}
+              onChange={(e) => setTrack(e.target.value)}
+              style={{ display: "block", width: "100%", marginTop: 6, height: 38, borderRadius: 10, border: `1px solid ${C.line}`, background: C.paper }}
+            >
+              {TRACKS.map((t) => (
+                <option key={t.slug} value={t.slug}>{t.label}</option>
+              ))}
+            </select>
+          </label>
+          <ul style={{ listStyle: "none", padding: 0, margin: "12px 0 0", maxHeight: 520, overflowY: "auto" }}>
+            {templates.map((t) => (
+              <li key={t.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIntervention("none");
+                    setInterventionToken(null);
+                    setWalkthroughViewed(false);
+                    setShowWalkthrough(false);
+                    setFirstOnTopic(true);
+                    setSelected(t.id);
+                  }}
+                  style={{
+                    width: "100%",
+                    textAlign: "left",
+                    padding: "8px 10px",
+                    marginBottom: 4,
+                    borderRadius: 10,
+                    border: "none",
+                    background: selected === t.id ? C.lime : "transparent",
+                    color: C.ink,
+                    cursor: "pointer",
+                  }}
+                >
+                  <div style={{ fontWeight: 600, fontSize: 14 }}>{t.title}</div>
+                  <div style={{ fontSize: 12, opacity: 0.7 }}>{t.topic}</div>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </aside>
+
+        <main className="practice-arena-item" style={{ display: "grid", gap: 14, gridTemplateColumns: "minmax(0, 1fr)" }}>
+          {!selected && <div style={card}>Choose a topic to start practising.</div>}
+
+          {selected && showWalkthrough && variant && (
+            <NoviceWalkthrough
+              templateId={selected}
+              seed={variant.seed}
+              onSkip={() => setShowWalkthrough(false)}
+              onDone={(token) => {
+                setShowWalkthrough(false);
+                setWalkthroughViewed(true);
+                setInterventionToken(token ?? null);
+                const next = freshFrom(variant);
+                loadVariant(selected, next).then(() => setIntervention("walkthrough"));
+              }}
+            />
+          )}
+
+          {selected && !showWalkthrough && variant && (
+            <section className="practice-arena-math" style={{ ...card, minWidth: 0, maxWidth: "100%" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                <div>
+                  <div style={{ fontSize: 13, opacity: 0.7 }}>{variant.topic}</div>
+                  <h2 style={{ margin: "2px 0 0", fontSize: 20 }}>{variant.title}</h2>
+                </div>
+                <div style={{ fontSize: 13, opacity: 0.75 }}>
+                  Thinking: {elapsed}s{mastery ? ` · ${STATE_LABEL[mastery] ?? mastery}` : ""}
+                </div>
+              </div>
+
+              {firstOnTopic && !walkthroughViewed && wrongCount === 0 && !solved && intervention === "none" && (
+                <button
+                  type="button"
+                  onClick={() => setShowWalkthrough(true)}
+                  style={{ ...button("lime"), marginTop: 12 }}
+                >
+                  I&apos;m new to this / show me the method
+                </button>
+              )}
+              {walkthroughViewed && (
+                <p style={{ fontSize: 13, color: C.moss, marginBottom: 0 }}>Walkthrough done — this is your fresh solo problem.</p>
+              )}
+
+              <p style={{ background: C.cream, padding: 14, borderRadius: 12, fontSize: 17, marginTop: 14 }}>{variant.prompt}</p>
+
+              <MathLiveInput
+                value={answer}
+                onChange={setAnswer}
+                onSubmit={submit}
+                unit={variant.unit ?? undefined}
+                disabled={solved || !!worked}
+              />
+
+              {current?.isProof && (
+                <div style={{ marginTop: 12 }}>
+                  <ProofRubric />
+                </div>
+              )}
+
+              <div style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
+                {!solved && !worked && (
+                  <button type="button" style={button("primary")} disabled={busy || !answer.trim()} onClick={submit}>
+                    Check answer
+                  </button>
+                )}
+                {!solved && !worked && elapsed >= MIN_THINK && (
+                  <button type="button" style={button("ghost")} disabled={busy} onClick={() => askHelp(true)}>
+                    I&apos;m stuck
+                  </button>
+                )}
+                {(solved || worked) && (
+                  <button type="button" style={button("lime")} onClick={freshSolo}>
+                    {worked ? "Now solve a fresh problem solo" : "Next fresh problem"}
+                  </button>
+                )}
+              </div>
+
+              {message && (
+                <p role="status" style={{ fontWeight: 600, color: message.tone === "ok" ? C.moss : message.tone === "bad" ? C.coral : C.ink }}>
+                  {message.text}
+                </p>
+              )}
+
+              {!solved && wrongCount === 1 && !hint && (
+                <div style={{ borderTop: `1px solid ${C.line}`, marginTop: 12, paddingTop: 12 }}>
+                  <label style={{ display: "block", fontWeight: 600, fontSize: 14 }}>
+                    Which method did you use?
+                    <select
+                      value={methodTag}
+                      onChange={(e) => setMethodTag(e.target.value)}
+                      style={{ display: "block", marginTop: 6, height: 38, borderRadius: 10, border: `1px solid ${C.line}`, background: C.paper, minWidth: 0, maxWidth: "100%", width: "100%" }}
+                    >
+                      <option value="">Choose a method…</option>
+                      {variant.methodTags.map((m) => (
+                        <option key={m} value={m}>{m.replace(/_/g, " ")}</option>
+                      ))}
+                      <option value="other">Other / not sure</option>
+                    </select>
+                  </label>
+                  <label style={{ display: "block", fontWeight: 600, fontSize: 14, marginTop: 10 }}>
+                    Why did that step work? (at least 10 words)
+                    <textarea
+                      rows={3}
+                      value={why}
+                      onChange={(e) => setWhy(e.target.value)}
+                      style={{ display: "block", width: "100%", marginTop: 6, borderRadius: 10, border: `1px solid ${C.line}`, padding: 8 }}
+                    />
+                  </label>
+                  <button type="button" style={{ ...button("ghost"), marginTop: 10 }} disabled={busy} onClick={() => askHelp(false)}>
+                    Get one hint
+                  </button>
+                </div>
+              )}
+
+              {!solved && wrongCount >= 2 && !worked && (
+                <button type="button" style={{ ...button("ghost"), marginTop: 12 }} disabled={busy} onClick={() => askHelp(false)}>
+                  Show a worked example of a similar problem
+                </button>
+              )}
+
+              {hint && (
+                <div style={{ background: C.lime, borderRadius: 12, padding: 12, marginTop: 12 }}>
+                  <strong>Hint: </strong>{hint}
+                </div>
+              )}
+
+              {worked && (
+                <div style={{ border: `1px solid ${C.moss}`, borderRadius: 12, padding: 12, marginTop: 12 }}>
+                  <strong>Worked example (different numbers)</strong>
+                  <p><MathText text={worked.promptLatex || worked.prompt} /></p>
+                  <ol style={{ paddingLeft: 20 }}>{worked.steps.map((s, i) => <li key={i}><MathText text={s} /></li>)}</ol>
+                  <p><strong>Answer:</strong> <MathText text={asMath(worked.finalAnswerLatex)} /></p>
+                  <p style={{ fontSize: 13 }}>Study it, then solve a fresh problem on your own.</p>
+                </div>
+              )}
+            </section>
+          )}
+        </main>
+      </div>
+
+      {spot && <SpotCheckModal spotCheckId={spot.id} reason={spot.reason} onClose={() => setSpot(null)} />}
+    </div>
+  );
+}
+
+export default PracticeArena;

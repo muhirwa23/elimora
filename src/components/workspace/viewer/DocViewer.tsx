@@ -4,13 +4,11 @@ import {
   AArrowDown,
   AArrowUp,
   Highlighter,
-  MessageCircleQuestion,
   Minus,
   MoveHorizontal,
   Pause,
   Play,
   Plus,
-  Sparkles,
   Square,
   Trash2,
   Volume2,
@@ -53,10 +51,9 @@ export interface DocViewerProps {
   /** With initialPage: the cited paragraph to scroll to and light up. */
   initialChunk?: string | null;
   speechLang: string;
-  onAsk: (selection: string, question?: string) => void;
 }
 
-export function DocViewer({ doc, pages, chunks, highlights, refreshHighlights, jump, initialPage, initialChunk, speechLang, onAsk }: DocViewerProps) {
+export function DocViewer({ doc, pages, chunks, highlights, refreshHighlights, jump, initialPage, initialChunk, speechLang }: DocViewerProps) {
   const isPdf = doc.kind === "pdf";
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
@@ -378,12 +375,6 @@ export function DocViewer({ doc, pages, chunks, highlights, refreshHighlights, j
     }
   };
 
-  const ask = (question?: string) => {
-    if (!sel) return;
-    const text = sel.text;
-    clearSelection();
-    onAsk(text, question);
-  };
 
   /* ---------- highlights list ---------- */
   const openHighlight = (h: Highlight) => {
@@ -580,12 +571,6 @@ export function DocViewer({ doc, pages, chunks, highlights, refreshHighlights, j
           style={{ left: sel.x, top: sel.y, transform: `translate(-50%, ${sel.below ? "0" : "-100%"})` }}
           onMouseDown={(e) => e.preventDefault()}
         >
-          <SelBtn onClick={() => ask()} icon={<MessageCircleQuestion className="size-4 text-lime" />}>
-            Ask about this
-          </SelBtn>
-          <SelBtn onClick={() => ask("Explain this simply")} icon={<Sparkles className="size-4 text-lime" />}>
-            Explain simply
-          </SelBtn>
           <SelBtn onClick={saveHighlight} icon={saving ? <Spinner className="size-4 text-lime" /> : <Highlighter className="size-4 text-lime" />}>
             Highlight
           </SelBtn>

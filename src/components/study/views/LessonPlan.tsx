@@ -12,11 +12,11 @@ type TaskKind = Plan["days"][number]["tasks"][number]["kind"];
 
 const TASK: Record<TaskKind, { icon: LucideIcon; label: string; tool?: StudyKind; action?: string }> = {
   read: { icon: BookOpen, label: "Read" },
-  flashcards: { icon: Layers, label: "Flashcards", tool: "flashcards", action: "Open flashcards" },
+  flashcards: { icon: Layers, label: "Review" },
   quiz: { icon: ListChecks, label: "Quiz", tool: "quiz", action: "Take a quiz" },
   whiteboard: { icon: Presentation, label: "Lesson", tool: "whiteboard", action: "Start lesson" },
   practice: { icon: PenLine, label: "Practice", tool: "quiz", action: "Practise" },
-  review: { icon: RotateCcw, label: "Review", tool: "flashcards", action: "Review cards" },
+  review: { icon: RotateCcw, label: "Review" },
 };
 
 // Ticked tasks live in localStorage, per study set, as a JSON list of "day-task" keys.

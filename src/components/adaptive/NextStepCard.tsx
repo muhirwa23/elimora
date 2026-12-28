@@ -64,7 +64,7 @@ function actionLabel(a: Action): string {
     case "fix_mistake":
       return "Spot the tutor's mistake";
     case "chat":
-      return "Ask the tutor";
+      return "Open the material";
     case "doc":
       return "Open the material";
     default:
@@ -93,7 +93,8 @@ export function hrefFor(spaceId: string, a: Action, then?: { href: string; label
       return `/app/spaces/${spaceId}/practice?${q}`;
     }
     case "chat":
-      return `/app/docs/${a.docId}?ask=${encodeURIComponent(a.prompt)}`;
+      // The open chat was removed in v4: open the material and its study tools instead.
+      return `/app/docs/${a.docId}`;
     case "doc":
       return `/app/docs/${a.docId}`;
     default:

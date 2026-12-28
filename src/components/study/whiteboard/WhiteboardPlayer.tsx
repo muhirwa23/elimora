@@ -272,8 +272,8 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
   // Follow mode: the board glides to the tutor's sheet as the lesson moves. Panning or scrolling to another
   // board unlocks it (so the student can look back without being pulled away); "Follow tutor" locks it again.
   const [following, setFollowing] = useState(true);
-  // Live voice mode: hands-free talking with the tutor. Lifted so the top bar and the "Does that make sense?" card know.
-  const [voiceMode, setVoiceMode] = useState(false);
+  // Hands-free live voice mode was removed in v4; this stays false so the mic is a single tap-to-ask.
+  const voiceMode = false;
   const [voiceListening, setVoiceListening] = useState(false);
   // Bumped whenever the lesson restarts, so the dock drops any listening turn or pending re-listen.
   const [voiceReset, setVoiceReset] = useState(0);
@@ -623,7 +623,6 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
               playing={playing}
               inputRef={askInput}
               voiceMode={voiceMode}
-              setVoiceMode={setVoiceMode}
               listening={voiceListening}
               setListening={setVoiceListening}
               resetSignal={voiceReset}
@@ -1418,15 +1417,6 @@ function Board({
                             Quiz me on this
                           </Button>
                         )}
-                        {onOpenTool && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenTool("flashcards")}
-                            className="inline-flex h-10 items-center rounded-full border border-line bg-paper px-4 text-[13.5px] font-medium text-ink transition hover:bg-sage/60"
-                          >
-                            Make flashcards
-                          </button>
-                        )}
                       </div>
                     </div>
                   </div>
@@ -1471,7 +1461,6 @@ function BottomDock({
   playing,
   inputRef,
   voiceMode,
-  setVoiceMode,
   listening,
   setListening,
   resetSignal,
@@ -1487,7 +1476,6 @@ function BottomDock({
   playing: boolean;
   inputRef: RefObject<HTMLInputElement | null>;
   voiceMode: boolean;
-  setVoiceMode: (v: boolean) => void;
   listening: boolean;
   setListening: (v: boolean) => void;
   /** Changes when the lesson restarts: drop any listening turn and pending re-listen. */
@@ -1505,7 +1493,6 @@ function BottomDock({
   /** After Cancel or typing, don't reopen the mic by itself until the next "Does that make sense?" or a mic tap. */
   const holdAutoRef = useRef(false);
   const silentRef = useRef(0);
-  const confirmKeyRef = useRef<string | null>(null);
   const timersRef = useRef<Set<number>>(new Set());
   const beatKey = beat?.key ?? null;
   const beatKeyRef = useRef(beatKey);
@@ -1669,7 +1656,6 @@ function BottomDock({
         // Never keep reopening a blocked or missing microphone.
         clearTimers();
         holdAutoRef.current = true;
-        setVoiceMode(false);
         setError(err === "audio-capture" ? "No microphone found. Check your mic or type your question." : micErrorMessage(err));
         return;
       }
@@ -1753,28 +1739,6 @@ function BottomDock({
     [],
   );
 
-  // Live voice mode: when the tutor reaches "Does that make sense?", open the mic again after a short beat.
-  useEffect(() => {
-    // Only a new "Does that make sense?" starts fresh. Leaving it while the tutor thinks (confirmKey null) and
-    // coming back to the same one after a failed request must keep a hold set by that error.
-    if (confirmKey && confirmKey !== confirmKeyRef.current) {
-      confirmKeyRef.current = confirmKey;
-      holdAutoRef.current = false;
-      silentRef.current = 0;
-    }
-    if (!voiceMode || !confirmKey || listening || asking) return;
-    if (holdAutoRef.current || textRef.current.trim()) return;
-    if (silentRef.current > MAX_SILENT_RELISTENS) return; // heard nothing several times: wait for a tap
-    const t = window.setTimeout(() => {
-      if (!voiceModeRef.current || holdAutoRef.current || turnRef.current || !onConfirm() || textRef.current.trim()) return;
-      if (silentRef.current > MAX_SILENT_RELISTENS) return;
-      if (inputRef.current && document.activeElement === inputRef.current) return; // she is typing
-      startListeningRef.current(true);
-    }, RELISTEN_DELAY_MS);
-    return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [voiceMode, confirmKey, listening, asking]);
-
   // Moving to another beat starts the silence count again.
   useEffect(() => {
     if (beatKey !== beatKeyRef.current) {
@@ -1803,22 +1767,16 @@ function BottomDock({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asking]);
 
-  /** The mic button: starts live voice mode and listens; while listening, stops and sends what was heard. */
+  /** The mic button: listens once for a spoken question; while listening, stops and sends what was heard. */
   const onMic = () => {
     if (listening) {
       finishTurn();
       return;
     }
     unlockVoice();
-    if (canListen) setVoiceMode(true);
+    // Live hands-free voice mode was removed in v4: the mic only ever listens for one question.
     silentRef.current = 0;
     startListening(false);
-  };
-
-  const leaveVoiceMode = () => {
-    cancelTurn();
-    holdAutoRef.current = true;
-    setVoiceMode(false);
   };
 
   const cancelListening = () => {
@@ -1943,18 +1901,6 @@ function BottomDock({
                 <X className="size-3.5" strokeWidth={2} />
               </button>
             </>
-          )}
-          {voiceMode && (
-            <button
-              type="button"
-              onClick={leaveVoiceMode}
-              aria-label="Turn off voice mode"
-              title="Turn off voice mode"
-              className="inline-flex h-7 shrink-0 items-center rounded-full border border-line bg-paper px-2.5 text-[12px] font-medium text-ink-2 transition hover:bg-sage/70 hover:text-ink"
-            >
-              <span className="sm:hidden">Off</span>
-              <span className="hidden sm:inline">Voice mode off</span>
-            </button>
           )}
         </div>
       )}

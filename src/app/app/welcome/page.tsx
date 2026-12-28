@@ -308,8 +308,8 @@ export default function WelcomePage() {
             <ul className="mt-5 grid gap-2.5 text-[14.5px] text-ink-2">
               {[
                 "Your own library: upload notes, books, slides or a YouTube video",
-                "Ask questions and get answers that point to the page",
-                "Whiteboard lessons, quizzes and flashcards made from your material",
+                "Practice that checks whether you can solve problems on your own",
+                "Whiteboard lessons and quizzes made from your material",
                 "A tutor that remembers what you got wrong and brings it back",
               ].map((t) => (
                 <li key={t} className="flex items-start gap-2.5">

@@ -1,0 +1,161 @@
+import crypto from "node:crypto";
+import { db } from "@/lib/db";
+import { checkSignature, signValue } from "@/lib/crypto";
+import type { Intervention } from "./types";
+
+/**
+ * Server-issued, HMAC-signed tokens for Algojua v4 anti-gaming checks.
+ *
+ * - variantToken: issued by GET /api/v4/templates/[id]/variant. Carries { userId, templateId, seed, issuedAtMs }
+ *   so POST /api/v4/coaching/hint can compute the 45 s think time on the server instead of trusting the client.
+ * - interventionToken: issued when the server actually delivers help (a Socratic hint or isomorphic worked
+ *   example from POST /api/v4/coaching/hint, or the novice walkthrough from the variant route). POST
+ *   /api/v4/attempts verifies it before recording help / solo_outcomes, so clients cannot fabricate help.
+ *
+ * Tokens are signed (tamper-proof) but readable; they never contain answers.
+ */
+
+export const VARIANT_TOKEN_TTL_MS = 6 * 60 * 60 * 1000;
+export const INTERVENTION_TOKEN_TTL_MS = 6 * 60 * 60 * 1000;
+/** Tolerance for clock differences between servers issuing and verifying tokens. */
+const FUTURE_SKEW_MS = 5_000;
+
+export interface VariantTokenPayload {
+  v: 1;
+  t: "variant";
+  userId: string;
+  templateId: string;
+  seed: number;
+  issuedAtMs: number;
+}
+
+export type HelpIntervention = Exclude<Intervention, "none">;
+
+export interface InterventionTokenPayload {
+  v: 1;
+  t: "intervention";
+  userId: string;
+  templateId: string;
+  /** Seed of the problem the help was given on (for a walkthrough: the seed the walkthrough was built for). */
+  seed: number;
+  intervention: HelpIntervention;
+  issuedAtMs: number;
+  /** Random id so a token can be recognised if needed; not secret. */
+  nonce: string;
+}
+
+function seal(payload: unknown): string {
+  const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  return `${body}.${signValue(`v4-token.${body}`)}`;
+}
+
+function unseal(token: unknown): Record<string, unknown> | null {
+  if (typeof token !== "string" || token.length < 3 || token.length > 2000) return null;
+  const dot = token.lastIndexOf(".");
+  if (dot <= 0) return null;
+  const body = token.slice(0, dot);
+  if (!checkSignature(`v4-token.${body}`, token.slice(dot + 1))) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function fresh(issuedAtMs: unknown, ttl: number, now: number): issuedAtMs is number {
+  return (
+    typeof issuedAtMs === "number" &&
+    Number.isFinite(issuedAtMs) &&
+    issuedAtMs <= now + FUTURE_SKEW_MS &&
+    now - issuedAtMs <= ttl
+  );
+}
+
+const isSeed = (s: unknown): s is number => typeof s === "number" && Number.isInteger(s) && s >= 0;
+
+export function issueVariantToken(input: { userId: string; templateId: string; seed: number; issuedAtMs?: number }): string {
+  const payload: VariantTokenPayload = {
+    v: 1,
+    t: "variant",
+    userId: input.userId,
+    templateId: input.templateId,
+    seed: input.seed,
+    issuedAtMs: input.issuedAtMs ?? Date.now(),
+  };
+  return seal(payload);
+}
+
+/** Verify a variant token belongs to this user, template and seed and is not expired. Returns null otherwise. */
+export function verifyVariantToken(
+  token: unknown,
+  expect: { userId: string; templateId: string; seed: number },
+  now: number = Date.now(),
+): VariantTokenPayload | null {
+  const p = unseal(token);
+  if (!p || p.v !== 1 || p.t !== "variant") return null;
+  if (p.userId !== expect.userId || p.templateId !== expect.templateId || p.seed !== expect.seed) return null;
+  if (!isSeed(p.seed) || !fresh(p.issuedAtMs, VARIANT_TOKEN_TTL_MS, now)) return null;
+  return p as unknown as VariantTokenPayload;
+}
+
+export function issueInterventionToken(input: {
+  userId: string;
+  templateId: string;
+  seed: number;
+  intervention: HelpIntervention;
+  issuedAtMs?: number;
+}): string {
+  const payload: InterventionTokenPayload = {
+    v: 1,
+    t: "intervention",
+    userId: input.userId,
+    templateId: input.templateId,
+    seed: input.seed,
+    intervention: input.intervention,
+    issuedAtMs: input.issuedAtMs ?? Date.now(),
+    nonce: crypto.randomBytes(9).toString("base64url"),
+  };
+  return seal(payload);
+}
+
+/** Verify an intervention token was issued by the server to this user for this template. Returns null otherwise. */
+export function verifyInterventionToken(
+  token: unknown,
+  expect: { userId: string; templateId: string },
+  now: number = Date.now(),
+): InterventionTokenPayload | null {
+  const p = unseal(token);
+  if (!p || p.v !== 1 || p.t !== "intervention") return null;
+  if (p.userId !== expect.userId || p.templateId !== expect.templateId) return null;
+  if (!isSeed(p.seed) || !fresh(p.issuedAtMs, INTERVENTION_TOKEN_TTL_MS, now)) return null;
+  if (!["hint", "worked_example", "walkthrough"].includes(String(p.intervention))) return null;
+  return p as unknown as InterventionTokenPayload;
+}
+
+/**
+ * Server-side think time (seconds) for the 45 s "I'm stuck" timer.
+ * Start = the variant token's issuedAtMs when a valid token is supplied; otherwise the earliest recorded
+ * attempt on this (user, template, seed). With neither, the start cannot be proven and think time is 0.
+ * The client-reported thinkSeconds is never used.
+ */
+export async function serverThinkSeconds(input: {
+  userId: string;
+  templateId: string;
+  seed: number;
+  variantToken?: unknown;
+  now?: number;
+}): Promise<{ seconds: number; source: "variant_token" | "first_attempt" | "unknown" }> {
+  const now = input.now ?? Date.now();
+  const starts: { at: number; source: "variant_token" | "first_attempt" }[] = [];
+  const tok = verifyVariantToken(input.variantToken, input, now);
+  if (tok) starts.push({ at: tok.issuedAtMs, source: "variant_token" });
+  const [first] = await db()<{ createdAt: Date }[]>`
+    select min(created_at) as created_at from attempt_submissions
+    where user_id = ${input.userId} and template_id = ${input.templateId} and seed = ${input.seed} and quiz_id is null`;
+  if (first?.createdAt) starts.push({ at: new Date(first.createdAt).getTime(), source: "first_attempt" });
+  if (!starts.length) return { seconds: 0, source: "unknown" };
+  // Use the earliest provable start.
+  const earliest = starts.reduce((a, b) => (b.at < a.at ? b : a));
+  return { seconds: Math.max(0, (now - earliest.at) / 1000), source: earliest.source };
+}

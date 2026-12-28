@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { BarChart3, ChevronRight, Flame, Layers, Target } from "lucide-react";
+import { BarChart3, ChevronRight, Target } from "lucide-react";
 import { useApi } from "@/lib/client/api";
 import { Card, cn, EmptyState, ErrorNote, Spinner } from "@/components/ui";
 import { buildActivityWeeks, masteryTone, pct, timeAgo } from "@/components/study/QuestionCard";
@@ -11,7 +11,6 @@ interface ProgressData {
   attempts: { id: string; score: number | null; maxScore: number | null; submittedAt: string; title: string | null; examId: string | null; setId: string | null }[];
   days: { day: string; events: number }[];
   cards: { reviewed: number; due: number } | null;
-  streak: { weeks: number; daysThisWeek: number; goal: number };
 }
 
 const TONE_TILE = {
@@ -59,12 +58,12 @@ export default function ProgressPage() {
             </Link>
           }
         >
-          Open some class material and try a quiz or flashcards. Every answer helps us see what you know.
+          Open some class material and try a quiz. Every answer helps us see what you know.
         </EmptyState>
       )}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-        <StreakCard streak={data.streak} />
+        <MasterySummaryCard mastery={data.mastery} />
         <Card className="p-5">
           <div className="mb-3 flex items-baseline justify-between gap-2">
             <h2 className="text-[16px] font-bold">Last 12 weeks</h2>
@@ -111,69 +110,40 @@ export default function ProgressPage() {
           )}
         </section>
 
-        <section aria-labelledby="cards-heading">
-          <h2 id="cards-heading" className="mb-3 text-[18px] font-bold">
-            Flashcards
-          </h2>
-          <Card className="p-5">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-xl bg-sage/60 p-3">
-                <div className="font-display text-[26px] font-extrabold leading-none">{data.cards?.reviewed ?? 0}</div>
-                <div className="mt-1 text-[12px] text-muted">cards learning</div>
-              </div>
-              <div className={cn("rounded-xl p-3", data.cards?.due ? "bg-lime/60" : "bg-sage/60")}>
-                <div className="font-display text-[26px] font-extrabold leading-none">{data.cards?.due ?? 0}</div>
-                <div className="mt-1 text-[12px] text-muted">due for review</div>
-              </div>
-            </div>
-            <p className="mt-3 text-[13px] text-muted">
-              {data.cards?.due
-                ? "A few minutes of review now helps these stick."
-                : data.cards?.reviewed
-                  ? "All caught up. New cards come due over the next days."
-                  : "Open flashcards on any class material to start."}
-            </p>
-            {!!data.cards?.due && (
-              <Link href="/app/review" className={cn(LIME_LINK, "mt-3 w-full")}>
-                <Layers className="size-4" aria-hidden /> Review {data.cards.due} {data.cards.due === 1 ? "card" : "cards"}
-              </Link>
-            )}
-          </Card>
-        </section>
       </div>
     </div>
   );
 }
 
-function StreakCard({ streak }: { streak: ProgressData["streak"] }) {
-  const met = streak.daysThisWeek >= streak.goal;
+function MasterySummaryCard({ mastery }: { mastery: ProgressData["mastery"] }) {
+  const scores = mastery.map((m) => Math.max(0, Math.min(1, Number(m.score) || 0)));
+  const strong = scores.filter((s) => s >= 0.7).length;
+  const avg = scores.length ? Math.round((scores.reduce((n, s) => n + s, 0) / scores.length) * 100) : null;
   return (
     <Card className="flex flex-col gap-4 bg-ink p-5 text-paper">
       <div className="flex items-center gap-3">
         <span className="grid size-12 place-items-center rounded-2xl bg-lime/15">
-          <Flame className={cn("size-6", streak.weeks ? "text-amber" : "text-paper/50")} aria-hidden />
+          <Target className={cn("size-6", scores.length ? "text-lime" : "text-paper/50")} aria-hidden />
         </span>
         <div>
           <div className="font-display text-[26px] font-extrabold leading-none">
-            {streak.weeks} {streak.weeks === 1 ? "week" : "weeks"}
+            {strong} of {scores.length} {scores.length === 1 ? "topic" : "topics"}
           </div>
-          <div className="mt-1 text-[13px] text-paper/70">{streak.weeks ? "study streak" : "Start your streak this week"}</div>
+          <div className="mt-1 text-[13px] text-paper/70">{scores.length ? "strong (70% or higher)" : "No topics tracked yet"}</div>
         </div>
       </div>
       <div>
         <div className="mb-1.5 flex justify-between text-[12px] text-paper/70">
-          <span>This week</span>
-          <span>
-            {Math.min(streak.daysThisWeek, 7)} of {streak.goal} days
-          </span>
+          <span>Overall mastery</span>
+          <span>{avg === null ? "—" : `${avg}%`}</span>
         </div>
-        <div className="flex gap-1.5" aria-hidden>
-          {Array.from({ length: Math.max(streak.goal, Math.min(streak.daysThisWeek, 7)) }, (_, i) => (
-            <span key={i} className={cn("h-2 flex-1 rounded-full", i < streak.daysThisWeek ? "bg-lime" : "bg-paper/15")} />
-          ))}
+        <div className="flex h-2 overflow-hidden rounded-full bg-paper/15" aria-hidden>
+          <span className="h-2 bg-lime" style={{ width: `${avg ?? 0}%` }} />
         </div>
         <p className="mt-2 text-[13px] text-paper/80">
-          {met ? "Goal met for this week. Keep it up." : `Study ${streak.goal - streak.daysThisWeek} more ${streak.goal - streak.daysThisWeek === 1 ? "day" : "days"} this week to keep it going.`}
+          {scores.length
+            ? "Mastery grows with every answer you give. Topics under 70% are worth another look."
+            : "Take a quiz or an exam and your mastery will appear here."}
         </p>
       </div>
     </Card>

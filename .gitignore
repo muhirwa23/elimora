@@ -47,3 +47,7 @@ next-env.d.ts
 
 # Copied from node_modules by scripts/copy-pyodide.cjs
 /public/pyodide/
+
+# Local Python/SymPy engine for Algojua v4
+.venv-sympy/
+__pycache__/

@@ -1,31 +1,31 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import {
   ArrowRight,
-  BookOpen,
-  Brain,
+  Building2,
   Check,
-  Code2,
-  Layers,
-  LineChart,
+  FileUp,
+  GraduationCap,
+  MessageCircleQuestion,
   Plus,
-  Sparkles,
-  Table2,
-  Volume2,
+  ShieldCheck,
+  Sigma,
+  Timer,
+  UserRound,
 } from "lucide-react";
 import { Logo } from "@/components/ui";
 import { ScrollReveal } from "@/components/landing/ScrollReveal";
 import "./landing.css";
 
 export const metadata: Metadata = {
-  title: { absolute: "Algojua · An AI tutor made for you" },
+  title: { absolute: "Algojua · Independent Mastery for Quantitative STEM & Finance" },
   description:
-    "Turn your PDFs, YouTube videos, slides, and notes into live whiteboard lessons, interactive graph, spreadsheet, and Python labs, cited answers, and adaptive practice.",
+    "Algojua's Independent Mastery System: SymPy-verified parametric practice, anti-gaming coaching, and proctored solo proof for quantitative STEM and finance.",
   openGraph: {
-    title: "Algojua · An AI tutor made for you",
+    title: "Algojua · Independent Mastery for Quantitative STEM & Finance",
     description:
-      "Your personal AI tutor with live whiteboard lessons, 3D models, interactive labs, exact mistake memory, and cited study tools.",
+      "Prove you can solve unseen problems without AI crutches. SymPy-verified grading, Learn-Then-Prove walkthroughs, and a free 10-minute AI-off readiness check.",
     images: [{ url: "/icons/icon-512.png", width: 512, height: 512, alt: "Algojua" }],
   },
 };
@@ -37,68 +37,99 @@ const delay = (ms: number) => ({ "--d": ms + "ms" }) as CSSProperties;
 const STEPS = [
   {
     num: "01",
-    title: "Bring your own materials",
-    body: "Upload PDFs, slides, Word documents, or paste a YouTube link. Algojua indexes every page and timestamp right away.",
+    title: "Learn the method",
+    body: "New to a topic? Take the optional 3-screen Learn-Then-Prove walkthrough: a short concept, a fully worked similar problem with different numbers, and one completion step checked by SymPy.",
   },
   {
     num: "02",
-    title: "Learn with your AI tutor",
-    body: "Watch step-by-step narrated whiteboard lessons, explore 3D models, ask questions anytime, and practice inside real interactive labs.",
+    title: "Practise with guardrails",
+    body: "A 45-second think timer comes before any help. When you get stuck, you explain why a step works and get one concise Socratic hint, never the answer.",
   },
   {
     num: "03",
-    title: "Master what comes next",
-    body: "Your tutor remembers your exact mistakes, adjusts difficulty smoothly, and recommends the right lesson, lab, or review set next.",
+    title: "Prove it solo",
+    body: "A fresh-seed version of the problem, with new numbers, checks that you can do it yourself. Verified Solo is earned only in proctored in-class quizzes.",
   },
 ];
+
+const MASTERY = [
+  { state: "Not started", body: "No attempt on this topic yet.", tone: "border-line bg-paper text-ink-3" },
+  { state: "Practised with help", body: "Solved after a walkthrough, hint or worked example.", tone: "border-amber/50 bg-amber/15 text-ink" },
+  { state: "Verified Solo", body: "Solved unaided in a proctored in-class quiz.", tone: "border-moss/40 bg-lime/60 text-ink" },
+];
+
+const AUDIENCES = [
+  {
+    icon: <GraduationCap className="size-5 text-moss" />,
+    title: "Kigali Cambridge & IB private schools",
+    body: "Built for schools at $6–$10 per student per term, with Proctored Lab mode or Paper + CSV quiz mode and 1-page Principal Impact Briefs comparing the Week-1 baseline with Week-6 unseen transfer.",
+  },
+  {
+    icon: <Building2 className="size-5 text-moss" />,
+    title: "Universities",
+    body: "Quantitative courses get the same verified practice, 1-in-4 spot checks and lecturer misconception digests, with 1-page Dean Impact Briefs.",
+  },
+  {
+    icon: <UserRound className="size-5 text-moss" />,
+    title: "Self-directed learners",
+    body: "Take the free 10-minute AI-off readiness check, or bring your own study list or private notes and route them into verified SymPy skill templates.",
+  },
+];
+
+const TRACKS = ["NESA S6", "IGCSE 0580", "IB AA SL", "Quantitative finance & accounting skills"];
 
 const FAQS = [
   {
-    q: "What is Algojua?",
-    a: "Algojua is a personal AI tutor that turns your own learning materials into live whiteboard lessons, interactive labs, cited Q&A, flashcards, quizzes, and timed practice tests.",
+    q: "What is Algojua's Independent Mastery System?",
+    a: "It is a practice system for quantitative STEM and finance that checks whether you can solve unseen problems on your own. Answers are graded symbolically by SymPy, and mastery is only verified when you solve problems without help.",
   },
   {
-    q: "What kinds of materials can I study with?",
-    a: "You can upload PDFs, slides, Word documents, and personal notes, or add YouTube videos. Every answer stays grounded in your material with clickable page or timestamp citations.",
+    q: "How is grading verified?",
+    a: "Every problem comes from a parametric template. SymPy checks your answer for mathematical equivalence, so grading does not depend on an AI model guessing. You type answers with a visual math keyboard, with no raw LaTeX needed.",
   },
   {
-    q: "How do the interactive labs work?",
-    a: "Lessons include hands-on Graph, Spreadsheet, and in-browser Python (Pyodide) labs. You plot equations, write live formulas, or run real Python code and get graded feedback immediately.",
+    q: "What if I'm new to a topic?",
+    a: "Choose \"I'm new to this\" on a topic's first attempt to open the optional 3-screen Learn-Then-Prove walkthrough. It ends with a fresh-seed solo attempt, and the topic stays at Practised with help.",
   },
   {
-    q: "How does the adaptive tutor pick what I study next?",
-    a: "Algojua tracks mastery per concept along with the exact misconceptions you had. It calibrates difficulty between Building confidence, At your level, and Stretch, and picks your next lesson or lab automatically.",
+    q: "How does Verified Solo work?",
+    a: "Practice moves a topic from Not started to Practised with help. Verified Solo is earned only in proctored in-class quizzes, in a computer lab with AI off or on paper with CSV score import, followed by a spaced re-check 14–21 days later.",
   },
   {
-    q: "Can I interrupt a lesson to ask a question?",
-    a: "Yes. Tap Raise hand during any whiteboard lesson to pause narration, ask your question in plain language, and get a cited answer before jumping right back in.",
+    q: "What happens when I upload my own notes?",
+    a: "Topics that match verified templates go to the SymPy-verified Quant Track. Topics that don't match open in clearly labelled Guided Concept Mode, which is study support only: never graded and never counted toward mastery. Your uploads stay private to you.",
   },
   {
-    q: "Does Algojua create flashcards, quizzes, and practice exams?",
-    a: "Yes. From any uploaded material, your tutor generates spaced-repetition flashcards, topic quizzes, and timed practice tests that feed results back into your adaptive memory.",
+    q: "What is the free readiness check?",
+    a: "Five timed parametric questions for a track you choose, with AI off and no hints on the cold run, plus an optional hinted retry. You get a Readiness Card comparing cold and hinted results that you can share on WhatsApp. It is self-tested, not proctored.",
   },
 ];
 
+function FeatureIcon({ children }: { children: ReactNode }) {
+  return <div className="inline-flex size-11 items-center justify-center rounded-2xl bg-paper text-ink shadow-2xs">{children}</div>;
+}
+
 export default function Landing() {
   return (
-    <div className="lp min-h-screen overflow-x-clip bg-white text-ink selection:bg-lime/70">
+    <div className="lp min-h-screen overflow-x-clip bg-cream text-ink selection:bg-lime/70">
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-paper"
       >
         Skip to content
       </a>
 
-      {/* Ambi-style seamless floating top navbar over warm stone hero canvas */}
-      <header className="sticky top-0 z-40 border-b border-black/[0.04] bg-[#f4f2ee]/85 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-line/70 bg-cream/85 backdrop-blur-xl">
         <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-4 px-5 sm:px-8">
           <Link prefetch={false} href="/" aria-label="Algojua home" className="rounded-lg">
             <Logo />
           </Link>
 
-          <nav className="hidden items-center gap-8 text-[14px] font-medium text-ink/75 md:flex" aria-label="Primary">
+          <nav className="hidden items-center gap-7 text-[14px] font-medium text-ink/75 lg:flex" aria-label="Primary">
             <a href="#features" className="transition hover:text-ink">Features</a>
-            <a href="#labs" className="transition hover:text-ink">Labs</a>
+            <a href="#mastery" className="transition hover:text-ink">Mastery</a>
+            <a href="#schools" className="transition hover:text-ink">For schools</a>
+            <a href="#upload" className="transition hover:text-ink">Your uploads</a>
             <a href="#how" className="transition hover:text-ink">How it works</a>
             <a href="#faq" className="transition hover:text-ink">FAQ</a>
           </nav>
@@ -113,475 +144,310 @@ export default function Landing() {
             </Link>
             <Link
               prefetch={false}
-              href="/signup"
-              className={pillBtn + " h-10 bg-ink px-4 text-[13.5px] font-medium text-white hover:bg-ink-2 sm:px-5"}
+              href="/readiness"
+              className={pillBtn + " hidden h-10 bg-ink px-4 text-[13.5px] font-medium text-paper hover:bg-ink-2 sm:inline-flex sm:px-5"}
             >
-              Start for free
+              Readiness check
             </Link>
           </div>
         </div>
       </header>
 
       <main id="main">
-        {/* Ambi-inspired full-viewport spatial editorial hero */}
-        <section className="relative flex min-h-[calc(100svh-72px)] min-h-[620px] items-center justify-center overflow-hidden bg-[#f4f2ee] px-5 py-20 sm:min-h-[680px] sm:px-8">
-          {/* Subtle radial warmth */}
+        {/* Hero */}
+        <section className="relative overflow-hidden bg-cream px-5 pb-16 pt-16 sm:px-8 sm:pb-24 sm:pt-24">
           <div
-            className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_70%_60%_at_50%_45%,rgba(255,255,255,0.65),transparent_75%)]"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_70%_60%_at_50%_35%,rgba(255,254,250,0.9),transparent_75%)]"
             aria-hidden
           />
-
-          {/* Spatial floating 3D artifacts around the centered editorial headline */}
-          <div className="pointer-events-none absolute inset-0 mx-auto max-w-[1440px]" aria-hidden>
-            {/* 1. Left mid-upper: crisp angled 3D study photo in Ken Burns motion */}
-            <div className="lp-ambi-drift absolute -left-6 top-[4%] w-[104px] sm:left-[5%] sm:top-[17%] sm:w-[155px] lg:left-[7%] lg:w-[178px]" style={delay(0)}>
-              <div className="lp-tilt-left overflow-hidden rounded-[22px] border border-white/70 bg-white shadow-[0_24px_50px_-24px_rgb(16_43_43/0.28)]">
-                <div className="aspect-[3/4] w-full overflow-hidden">
-                  <img
-                    src="/images/landing/hero-study-motion.jpg"
-                    alt=""
-                    loading="eager"
-                    decoding="async"
-                    className="lp-ken-burns h-full w-full object-cover object-[35%_22%]"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* 2. Upper-left depth-of-field softly blurred background card (desktop) */}
-            <div className="lp-ambi-drift-rev absolute left-[24%] top-[10%] hidden w-[96px] opacity-65 blur-[6px] md:block lg:left-[28%] lg:w-[112px]" style={delay(400)}>
-              <div className="lp-tilt-left overflow-hidden rounded-[18px] bg-white">
-                <div className="aspect-[3/4] w-full overflow-hidden">
-                  <img
-                    src="/images/landing/whiteboard-3d.jpg"
-                    alt=""
-                    loading="eager"
-                    decoding="async"
-                    className="h-full w-full object-cover"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* 3. Top-right: angled 3D tile + overlapping crisp white floating tutor card */}
-            <div className="lp-ambi-drift-rev absolute -right-5 top-[7%] sm:right-[10%] sm:top-[6%] lg:right-[15%] lg:top-[5%]" style={delay(250)}>
-              <div className="relative">
-                <div className="lp-tilt-right w-[112px] overflow-hidden rounded-[20px] border border-white/70 bg-white shadow-[0_20px_45px_-22px_rgb(16_43_43/0.25)] sm:w-[132px] lg:w-[144px]">
-                  <div className="aspect-[4/5] w-full overflow-hidden">
-                    <img
-                      src="/images/landing/cited-notes.jpg"
-                      alt=""
-                      loading="eager"
-                      decoding="async"
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
-                </div>
-                <div className="absolute -bottom-10 right-2 hidden w-[138px] rounded-2xl border border-black/[0.06] bg-white/95 p-3 shadow-[0_14px_34px_-18px_rgb(16_43_43/0.22)] backdrop-blur-md sm:block">
-                  <div className="text-[11px] font-bold text-ink">Adaptive step</div>
-                  <div className="mt-0.5 text-[10.5px] leading-snug text-muted">Graph Lab · At your level</div>
-                  <div className="mt-2 flex items-center gap-1">
-                    <span className="size-4 rounded-full bg-sage" />
-                    <span className="size-4 rounded-full bg-lime" />
-                    <span className="size-4 rounded-full bg-mint" />
-                    <span className="size-4 rounded-full bg-ink/15" />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* 4. Bottom-left: crisp white floating study card */}
-            <div className="lp-ambi-drift absolute bottom-[9%] left-[12%] hidden w-[134px] rounded-2xl border border-black/[0.06] bg-white/95 p-3 shadow-[0_18px_40px_-22px_rgb(16_43_43/0.22)] md:block lg:left-[17%]" style={delay(600)}>
-              <div className="text-[9.5px] font-semibold text-muted">Cited notes</div>
-              <div className="mt-0.5 text-[11.5px] font-bold leading-tight text-ink">Chapter 4 Summary &amp; Lab</div>
-              <div className="mt-2 overflow-hidden rounded-lg">
-                <img
-                  src="/images/landing/labs-studio.jpg"
-                  alt=""
-                  loading="eager"
-                  decoding="async"
-                  className="aspect-[16/10] w-full object-cover"
-                />
-              </div>
-            </div>
-
-            {/* 5. Bottom-right: larger angled 3D visual tile + subtle orbital dot field */}
-            <div className="lp-ambi-drift absolute -bottom-4 -right-6 w-[140px] sm:bottom-[6%] sm:right-[7%] sm:w-[175px] lg:right-[10%] lg:w-[205px]" style={delay(350)}>
-              <svg viewBox="0 0 180 180" className="lp-spin-slow absolute -right-10 -top-14 hidden size-40 text-ink/20 sm:block" fill="none">
-                <circle cx="90" cy="90" r="76" stroke="currentColor" strokeWidth="1" strokeDasharray="3 10" />
-                <circle cx="90" cy="90" r="56" stroke="currentColor" strokeWidth="1" strokeDasharray="2 9" />
-                <circle cx="90" cy="90" r="36" stroke="currentColor" strokeWidth="1" strokeDasharray="2 8" />
-              </svg>
-              <div className="lp-tilt-right relative overflow-hidden rounded-[24px] border border-white/70 bg-white shadow-[0_26px_55px_-24px_rgb(16_43_43/0.28)]">
-                <div className="aspect-[3/4] w-full overflow-hidden">
-                  <img
-                    src="/images/landing/adaptive-memory.jpg"
-                    alt=""
-                    loading="eager"
-                    decoding="async"
-                    className="h-full w-full object-cover"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* 6. Mobile bottom-left soft depth-of-field edge card */}
-            <div className="lp-ambi-drift-rev absolute -bottom-6 -left-8 w-[112px] opacity-65 blur-[5px] sm:hidden" style={delay(500)}>
-              <div className="lp-tilt-left overflow-hidden rounded-[18px] bg-white">
-                <div className="aspect-[3/4] w-full overflow-hidden">
-                  <img
-                    src="/images/landing/whiteboard-3d.jpg"
-                    alt=""
-                    loading="eager"
-                    decoding="async"
-                    className="h-full w-full object-cover"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Centered monumental editorial copy + single calm pill CTA */}
-          <div className="relative z-10 mx-auto max-w-3xl text-center">
-            <h1
-              className="lp-rise font-display text-[36px] font-medium leading-[1.08] tracking-[-0.035em] text-ink sm:text-[58px] lg:text-[68px]"
-              style={delay(60)}
-            >
-              Meet Algojua
-              <br />
-              your AI Tutor
-            </h1>
-
-            <p
-              className="lp-rise mx-auto mt-6 max-w-lg text-[15.5px] leading-[1.6] text-ink/75 sm:text-[17px]"
-              style={delay(150)}
-            >
-              Algojua works from your own notes, PDFs, slides, and videos. It teaches live on a whiteboard, grades interactive labs, and remembers your exact mistakes—so your next session never starts from zero.
-            </p>
-
-            <div className="lp-rise mt-8 flex items-center justify-center" style={delay(230)}>
-              <Link
-                prefetch={false}
-                href="/signup"
-                className={pillBtn + " h-11 bg-ink px-7 text-[14.5px] font-medium text-white shadow-[0_12px_30px_-14px_rgb(16_43_43/0.45)] hover:bg-ink-2 sm:h-12 sm:px-8"}
-              >
-                Start learning free
-              </Link>
-            </div>
-          </div>
-        </section>
-
-        {/* Feature Showcase — Studio 3D editorial graphics + smooth motion */}
-        <section id="features" className="scroll-mt-20 border-t border-black/[0.05] bg-gradient-to-b from-[#f4f2ee]/45 via-white to-white py-16 sm:py-24">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="mx-auto max-w-2xl text-center" data-reveal>
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.07] bg-[#f7f7f5] px-3 py-1 text-[12px] font-semibold text-moss">
-                <Sparkles className="size-3.5" />
-                Tutor features
-              </div>
-              <h2 className="mt-4 text-[34px] font-extrabold leading-[1.08] tracking-[-0.035em] text-ink sm:text-[48px]">
-                Save hours, learn smarter.
-              </h2>
-              <p className="mt-4 text-[16px] leading-relaxed text-muted sm:text-[17.5px]">
-                From live step-by-step teaching to hands-on labs and exact mistake memory, your tutor handles every step of learning.
+          <div className="relative mx-auto grid max-w-6xl items-center gap-12 lg:grid-cols-[1.05fr_0.95fr]">
+            <div>
+              <span className="inline-flex items-center gap-2 rounded-full border border-line bg-paper px-3 py-1 text-[12.5px] font-semibold text-ink-2">
+                <span className="size-1.5 rounded-full bg-moss" />
+                Algojua Independent Mastery System
+              </span>
+              <h1 className="mt-5 text-[40px] font-extrabold leading-[1.04] tracking-[-0.035em] text-ink sm:text-[56px] lg:text-[62px]">
+                Independent Mastery for Quantitative STEM &amp; Finance
+              </h1>
+              <p className="mt-5 max-w-xl text-[17px] leading-relaxed text-muted sm:text-[19px]">
+                Prove you can solve unseen problems without AI crutches. Algojua grades parametric problems with SymPy, coaches without giving answers away, and verifies solo mastery only under proctored conditions.
               </p>
+              <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+                <Link
+                  prefetch={false}
+                  href="/readiness"
+                  className={pillBtn + " group h-12 bg-ink px-7 text-[15px] text-paper hover:bg-ink-2"}
+                >
+                  Free 10-min AI-off readiness check
+                  <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+                </Link>
+                <Link
+                  prefetch={false}
+                  href="/organisations"
+                  className={pillBtn + " h-12 border border-ink/20 bg-paper px-7 text-[15px] text-ink hover:bg-sage/60"}
+                >
+                  For schools and universities
+                </Link>
+              </div>
+              <p className="mt-4 text-[13px] text-muted">Self-tested, not proctored. No sign-up needed to start.</p>
             </div>
 
-            <div className="mt-14 space-y-6">
-              {/* Feature 1: Live Whiteboard & Voice Tutor */}
-              <div
-                data-reveal
-                className="lp-art-card group grid items-center gap-8 rounded-[30px] border border-black/[0.06] bg-[#f7f7f5] p-6 sm:p-10 lg:grid-cols-[0.95fr_1.1fr]"
-              >
-                <div>
-                  <div className="inline-flex size-11 items-center justify-center rounded-2xl bg-white text-ink shadow-2xs">
-                    <Volume2 className="size-5 text-moss" />
-                  </div>
-                  <h3 className="mt-5 text-[25px] font-extrabold tracking-tight text-ink sm:text-[30px]">
-                    Live whiteboard &amp; voice tutor
-                  </h3>
-                  <p className="mt-3 text-[15.5px] leading-relaxed text-muted">
-                    Watch concepts unfold step by step on a live board with spoken explanations, rotatable 3D models, and Raise Hand Q&amp;A whenever you want to pause and ask why.
-                  </p>
-                  <ul className="mt-6 space-y-2.5 text-[14.5px] text-ink-2">
-                    <li className="flex items-center gap-2.5"><Check className="size-4 shrink-0 text-moss" /> Narrated step-by-step whiteboard lessons</li>
-                    <li className="flex items-center gap-2.5"><Check className="size-4 shrink-0 text-moss" /> Interactive 3D models for spatial intuition</li>
-                    <li className="flex items-center gap-2.5"><Check className="size-4 shrink-0 text-moss" /> Pause anytime with Raise Hand Q&amp;A</li>
-                  </ul>
-                </div>
-
-                <div className="relative overflow-hidden rounded-[22px] border border-black/[0.07] bg-white shadow-[0_18px_48px_-28px_rgb(16_43_43/0.2)]">
-                  <div className="aspect-[4/3] w-full overflow-hidden">
-                    <img
-                      src="/images/landing/whiteboard-3d.jpg"
-                      alt="Illustration of an interactive emerald glass whiteboard beside a floating 3D geometric model"
-                      loading="eager"
-                      decoding="async"
-                      className="lp-art-img h-full w-full object-cover"
-                    />
-                  </div>
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-ink/25 via-ink/5 to-transparent" />
-                  <div className="lp-float absolute bottom-3.5 left-3.5 right-3.5 flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/60 bg-white/90 px-3 py-1 text-[11.5px] font-semibold text-ink shadow-xs backdrop-blur-md">
-                      <span className="size-1.5 rounded-full bg-moss" />
-                      Live board · Voice + 3D
-                    </span>
-                    <span className="rounded-full border border-white/50 bg-ink/80 px-2.5 py-1 text-[10.5px] font-medium text-white/90 backdrop-blur-md">
-                      Illustration
-                    </span>
-                  </div>
-                </div>
+            {/* Mastery preview (illustration) */}
+            <div className="lp-rise relative rounded-[28px] border border-line bg-paper p-5 shadow-[0_24px_60px_-32px_rgb(16_43_43/0.35)] sm:p-7">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[12px] font-bold uppercase tracking-[0.12em] text-muted">Topic mastery</span>
+                <span className="rounded-full border border-line bg-cream px-2.5 py-0.5 text-[11px] font-medium text-muted">Illustration</span>
               </div>
-
-              {/* Feature 2: Built-in Interactive Labs */}
-              <div
-                id="labs"
-                data-reveal
-                className="lp-art-card group scroll-mt-24 grid items-center gap-8 rounded-[30px] border border-black/[0.06] bg-[#f7f7f5] p-6 sm:p-10 lg:grid-cols-[1.1fr_0.95fr]"
-              >
-                <div className="relative order-2 overflow-hidden rounded-[22px] border border-black/[0.07] bg-white shadow-[0_18px_48px_-28px_rgb(16_43_43/0.2)] lg:order-1">
-                  <div className="aspect-[4/3] w-full overflow-hidden">
-                    <img
-                      src="/images/landing/labs-studio.jpg"
-                      alt="Illustration of interactive graph, spreadsheet, and Python code lab modules"
-                      loading="eager"
-                      decoding="async"
-                      className="lp-art-img h-full w-full object-cover"
-                    />
-                  </div>
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-ink/25 via-ink/5 to-transparent" />
-                  <div className="lp-float-slow absolute bottom-3.5 left-3.5 right-3.5 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap gap-1.5">
-                      <span className="inline-flex items-center gap-1 rounded-full border border-white/60 bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-ink shadow-xs backdrop-blur-md">
-                        <LineChart className="size-3 text-moss" /> Graph
-                      </span>
-                      <span className="inline-flex items-center gap-1 rounded-full border border-white/60 bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-ink shadow-xs backdrop-blur-md">
-                        <Table2 className="size-3 text-moss" /> Spreadsheet
-                      </span>
-                      <span className="inline-flex items-center gap-1 rounded-full border border-white/60 bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-ink shadow-xs backdrop-blur-md">
-                        <Code2 className="size-3 text-moss" /> Python
-                      </span>
-                    </div>
-                    <span className="rounded-full border border-white/50 bg-ink/80 px-2.5 py-1 text-[10.5px] font-medium text-white/90 backdrop-blur-md">
-                      Illustration
+              <ol className="mt-4 space-y-2.5">
+                {MASTERY.map((m, i) => (
+                  <li key={m.state} className={"flex items-start gap-3 rounded-2xl border px-4 py-3 " + m.tone}>
+                    <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-ink text-[11px] font-bold text-lime">{i + 1}</span>
+                    <span>
+                      <span className="block text-[14.5px] font-bold">{m.state}</span>
+                      <span className="block text-[12.5px] text-muted">{m.body}</span>
                     </span>
-                  </div>
+                  </li>
+                ))}
+              </ol>
+              <div className="mt-4 rounded-2xl border border-line bg-cream/70 p-4">
+                <div className="flex items-center gap-2 text-[12.5px] font-semibold text-ink-2">
+                  <Sigma className="size-4 text-moss" /> SymPy equivalence check
                 </div>
-
-                <div className="order-1 lg:order-2">
-                  <div className="inline-flex size-11 items-center justify-center rounded-2xl bg-white text-ink shadow-2xs">
-                    <Layers className="size-5 text-moss" />
-                  </div>
-                  <h3 className="mt-5 text-[25px] font-extrabold tracking-tight text-ink sm:text-[30px]">
-                    Built-in interactive labs
-                  </h3>
-                  <p className="mt-3 text-[15.5px] leading-relaxed text-muted">
-                    Practice by doing right inside your lesson. Plot equations, build spreadsheet formulas, and run real Python in your browser with instant feedback that updates your tutor&rsquo;s memory.
-                  </p>
-                  <div className="mt-6 space-y-2.5">
-                    {[
-                      { label: "Graph Lab", sample: "y = -2x + 4 → (2, 0) ✓" },
-                      { label: "Spreadsheet Lab", sample: "=SUM(C2:C4) → 219 ✓" },
-                      { label: "Python (Pyodide)", sample: "sample_mean() → 81.0 ✓" },
-                    ].map((row) => (
-                      <div key={row.label} className="flex items-center justify-between gap-3 rounded-2xl border border-black/[0.06] bg-white px-4 py-2.5 text-[12.5px]">
-                        <span className="font-bold text-ink">{row.label}</span>
-                        <span className="font-mono text-[11.5px] text-moss">{row.sample}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Features 3 & 4 side-by-side with studio 3D editorial panels */}
-              <div className="grid gap-6 lg:grid-cols-2">
-                {/* Adaptive Memory */}
-                <div
-                  data-reveal
-                  className="lp-art-card group flex flex-col justify-between overflow-hidden rounded-[30px] border border-black/[0.06] bg-[#f7f7f5] p-6 sm:p-8"
-                >
-                  <div className="relative overflow-hidden rounded-[22px] border border-black/[0.07] bg-white shadow-[0_14px_40px_-26px_rgb(16_43_43/0.2)]">
-                    <div className="aspect-[4/3] w-full overflow-hidden">
-                      <img
-                        src="/images/landing/adaptive-memory.jpg"
-                        alt="Illustration of an adaptive learning path connecting concept nodes toward mastery"
-                        loading="eager"
-                        decoding="async"
-                        className="lp-art-img h-full w-full object-cover"
-                      />
-                    </div>
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-ink/25 via-ink/5 to-transparent" />
-                    <div className="lp-float absolute bottom-3 left-3 right-3 flex flex-wrap items-center gap-1.5" style={delay(300)}>
-                      <span className="rounded-full border border-white/60 bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-ink-3 backdrop-blur-md">Building confidence</span>
-                      <span className="rounded-full bg-ink px-2.5 py-1 text-[11px] font-bold text-lime shadow-xs">At your level</span>
-                      <span className="rounded-full border border-white/60 bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-ink-3 backdrop-blur-md">Stretch</span>
-                    </div>
-                  </div>
-
-                  <div className="mt-6">
-                    <div className="inline-flex size-10 items-center justify-center rounded-2xl bg-white text-ink shadow-2xs">
-                      <Brain className="size-5 text-moss" />
-                    </div>
-                    <h3 className="mt-4 text-[23px] font-extrabold tracking-tight text-ink sm:text-[26px]">
-                      Adaptive memory that knows your mistakes
-                    </h3>
-                    <p className="mt-2.5 text-[15px] leading-relaxed text-muted">
-                      Remembers exact misconceptions across sessions, calibrates difficulty automatically, and picks your next lesson or lab so you never waste time repeating what you already know.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Cited Answers, Flashcards & Practice Tests */}
-                <div
-                  data-reveal
-                  style={delay(90)}
-                  className="lp-art-card group flex flex-col justify-between overflow-hidden rounded-[30px] border border-black/[0.06] bg-[#f7f7f5] p-6 sm:p-8"
-                >
-                  <div className="relative overflow-hidden rounded-[22px] border border-black/[0.07] bg-white shadow-[0_14px_40px_-26px_rgb(16_43_43/0.2)]">
-                    <div className="aspect-[4/3] w-full overflow-hidden">
-                      <img
-                        src="/images/landing/cited-notes.jpg"
-                        alt="Illustration of translucent study pages, emerald flashcards, and a magnifying glass"
-                        loading="eager"
-                        decoding="async"
-                        className="lp-art-img h-full w-full object-cover"
-                      />
-                    </div>
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-ink/25 via-ink/5 to-transparent" />
-                    <div className="lp-float-slow absolute bottom-3 left-3 right-3 flex flex-wrap items-center gap-1.5" style={delay(500)}>
-                      <span className="rounded-full border border-white/60 bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-ink backdrop-blur-md">Cited chat</span>
-                      <span className="rounded-full border border-white/60 bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-ink backdrop-blur-md">Spaced flashcards</span>
-                      <span className="rounded-full border border-white/60 bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-ink backdrop-blur-md">Practice exams</span>
-                    </div>
-                  </div>
-
-                  <div className="mt-6">
-                    <div className="inline-flex size-10 items-center justify-center rounded-2xl bg-white text-ink shadow-2xs">
-                      <BookOpen className="size-5 text-moss" />
-                    </div>
-                    <h3 className="mt-4 text-[23px] font-extrabold tracking-tight text-ink sm:text-[26px]">
-                      Cited answers, flashcards &amp; practice tests
-                    </h3>
-                    <p className="mt-2.5 text-[15px] leading-relaxed text-muted">
-                      Every answer points back to the exact page or video timestamp in your own materials—paired with spaced flashcards, quick quizzes, and timed practice exams.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Simple 3-step How It Works */}
-        <section id="how" className="scroll-mt-20 border-t border-black/[0.06] py-16 sm:py-24">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="mx-auto max-w-2xl text-center" data-reveal>
-              <h2 className="text-[32px] font-extrabold leading-[1.12] tracking-[-0.03em] text-ink sm:text-[42px]">
-                How your AI tutor works
-              </h2>
-              <p className="mt-3 text-[16px] text-muted">
-                Drop in any material and start learning in under a minute.
-              </p>
-            </div>
-
-            <div className="mt-12 grid gap-5 md:grid-cols-3">
-              {STEPS.map((step, idx) => (
-                <div
-                  key={step.num}
-                  data-reveal
-                  style={delay(idx * 90)}
-                  className="lp-art-card rounded-[24px] border border-black/[0.06] bg-[#f7f7f5] p-6 sm:p-7"
-                >
-                  <span className="inline-flex size-10 items-center justify-center rounded-full bg-white font-display text-[13.5px] font-extrabold text-ink shadow-2xs">
-                    {step.num}
+                <div className="mt-2 flex flex-wrap items-center gap-2 font-mono text-[13px] text-ink">
+                  <span className="rounded-lg bg-paper px-2 py-1">your answer</span>
+                  <span className="text-muted">≡</span>
+                  <span className="rounded-lg bg-paper px-2 py-1">template answer</span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-lime px-2 py-0.5 text-[11.5px] font-bold">
+                    <Check className="size-3" /> verified
                   </span>
-                  <h3 className="mt-5 text-[19px] font-extrabold tracking-tight text-ink">
-                    {step.title}
-                  </h3>
-                  <p className="mt-2.5 text-[14.5px] leading-relaxed text-muted">
-                    {step.body}
-                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Features */}
+        <section id="features" className="scroll-mt-20 border-t border-line bg-paper py-16 sm:py-24">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="mx-auto max-w-2xl text-center" data-reveal>
+              <h2 className="text-[32px] font-extrabold leading-[1.12] tracking-[-0.03em] text-ink sm:text-[42px]">Built to prove mastery, not to hand out answers</h2>
+              <p className="mt-3 text-[16px] text-muted">Every part of the system is designed so help leads to independent solving.</p>
+            </div>
+
+            <div className="mt-12 grid gap-6 lg:grid-cols-2">
+              <div data-reveal className="lp-art-card rounded-[28px] border border-line bg-cream/60 p-6 sm:p-8">
+                <FeatureIcon><Sigma className="size-5 text-moss" /></FeatureIcon>
+                <h3 className="mt-5 text-[23px] font-extrabold tracking-tight text-ink sm:text-[26px]">SymPy-verified parametric practice</h3>
+                <p className="mt-2.5 text-[15px] leading-relaxed text-muted">
+                  Symbolic math grading with zero AI guesswork: SymPy checks equivalence, so answers are never graded by a language model. Enter answers with a visual MathLive keyboard, no raw LaTeX. Worked examples are isomorphic: different numbers, same method.
+                </p>
+                <ul className="mt-5 space-y-2 text-[14px] text-ink-2">
+                  {["Deterministic seeds give each attempt fresh numbers", "Visual math input built for phones and laptops", "Worked examples never reuse the solo problem"].map((t) => (
+                    <li key={t} className="flex items-start gap-2"><Check className="mt-0.5 size-4 shrink-0 text-moss" />{t}</li>
+                  ))}
+                </ul>
+              </div>
+
+              <div data-reveal style={delay(90)} className="lp-art-card rounded-[28px] border border-line bg-cream/60 p-6 sm:p-8">
+                <FeatureIcon><Timer className="size-5 text-moss" /></FeatureIcon>
+                <h3 className="mt-5 text-[23px] font-extrabold tracking-tight text-ink sm:text-[26px]">Anti-gaming coaching &amp; novice walkthrough</h3>
+                <p className="mt-2.5 text-[15px] leading-relaxed text-muted">
+                  An optional 3-screen Learn-Then-Prove walkthrough for new topics, a 45-second think timer, a &ldquo;Why did that step work?&rdquo; reflection gate, and concise Socratic hints before a fresh-seed solo proof.
+                </p>
+                <div className="mt-5 grid gap-2 sm:grid-cols-3">
+                  {[
+                    ["1", "Concept in 3 lines or fewer"],
+                    ["2", "Worked similar problem"],
+                    ["3", "One completion step"],
+                  ].map(([n, t]) => (
+                    <div key={n} className="rounded-2xl border border-line bg-paper px-3.5 py-3">
+                      <span className="text-[11px] font-bold text-moss">Screen {n}</span>
+                      <span className="mt-1 block text-[13px] font-semibold text-ink">{t}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div id="mastery" data-reveal className="lp-art-card scroll-mt-24 rounded-[28px] border border-line bg-cream/60 p-6 sm:p-8 lg:col-span-2">
+                <div className="grid gap-8 lg:grid-cols-[1fr_1fr] lg:items-center">
+                  <div>
+                    <FeatureIcon><ShieldCheck className="size-5 text-moss" /></FeatureIcon>
+                    <h3 className="mt-5 text-[23px] font-extrabold tracking-tight text-ink sm:text-[26px]">3-state verified mastery &amp; 1-in-4 spot checks</h3>
+                    <p className="mt-2.5 text-[15px] leading-relaxed text-muted">
+                      Not Started → Practised with Help → Verified Solo. Verified Solo is earned only in proctored in-class quizzes, with spaced re-checks 14–21 days later. Random 1-in-4 spot checks, 45–60 seconds of voice or typed explanation, feed lecturer misconception digests.
+                    </p>
+                  </div>
+                  <ol className="grid gap-2.5">
+                    {MASTERY.map((m, i) => (
+                      <li key={m.state} className={"flex items-center gap-3 rounded-2xl border px-4 py-3 " + m.tone}>
+                        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-ink text-[11px] font-bold text-lime">{i + 1}</span>
+                        <span className="text-[14.5px] font-bold">{m.state}</span>
+                        <span className="ml-auto hidden text-right text-[12.5px] text-muted sm:block">{m.body}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Schools */}
+        <section id="schools" className="scroll-mt-20 border-t border-line bg-cream py-16 sm:py-24">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="mx-auto max-w-2xl text-center" data-reveal>
+              <h2 className="text-[32px] font-extrabold leading-[1.12] tracking-[-0.03em] text-ink sm:text-[42px]">For schools, universities and independent learners</h2>
+            </div>
+            <div className="mt-12 grid gap-5 md:grid-cols-3">
+              {AUDIENCES.map((a, i) => (
+                <div key={a.title} data-reveal style={delay(i * 90)} className="lp-art-card rounded-[24px] border border-line bg-paper p-6 sm:p-7">
+                  <div className="inline-flex size-10 items-center justify-center rounded-2xl bg-sage">{a.icon}</div>
+                  <h3 className="mt-5 text-[19px] font-extrabold tracking-tight text-ink">{a.title}</h3>
+                  <p className="mt-2.5 text-[14.5px] leading-relaxed text-muted">{a.body}</p>
                 </div>
               ))}
             </div>
           </div>
         </section>
 
-        {/* Clean YouLearn-style FAQs */}
-        <section id="faq" className="scroll-mt-20 border-t border-black/[0.06] py-16 sm:py-24">
-          <div className="mx-auto max-w-3xl px-4 sm:px-6">
-            <h2 data-reveal className="text-center text-[32px] font-extrabold tracking-[-0.03em] text-ink sm:text-[42px]">
-              FAQs
-            </h2>
+        {/* Readiness */}
+        <section id="readiness" className="scroll-mt-20 border-t border-line bg-ink py-16 text-paper sm:py-24">
+          <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 sm:px-6 lg:grid-cols-[1.1fr_0.9fr]">
+            <div data-reveal>
+              <span className="inline-flex items-center gap-2 rounded-full border border-paper/20 px-3 py-1 text-[12.5px] font-semibold text-lime">
+                <Timer className="size-3.5" /> Free · 10 minutes · AI off
+              </span>
+              <h2 className="mt-5 text-[32px] font-extrabold leading-[1.1] tracking-[-0.03em] sm:text-[42px]">Free 10-minute AI-off Readiness Check</h2>
+              <p className="mt-4 text-[16px] leading-relaxed text-paper/75">
+                Five timed parametric questions for the track you choose, with no hints on the cold run and an optional hinted retry. Get a shareable Readiness Card comparing cold and hinted results, with a WhatsApp share link.
+              </p>
+              <div className="mt-6 flex flex-wrap gap-2">
+                {TRACKS.map((t) => (
+                  <span key={t} className="rounded-full border border-paper/20 bg-paper/5 px-3 py-1 text-[13px] font-medium text-paper/90">{t}</span>
+                ))}
+              </div>
+              <Link prefetch={false} href="/readiness" className={pillBtn + " group mt-8 h-12 bg-lime px-7 text-[15px] text-ink hover:bg-lime-2"}>
+                Start the readiness check
+                <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+              </Link>
+            </div>
+            <div data-reveal style={delay(90)} className="rounded-[28px] border border-paper/15 bg-paper p-6 text-ink shadow-[var(--shadow-lift)]">
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-bold uppercase tracking-[0.12em] text-muted">Readiness Card</span>
+                <span className="rounded-full border border-line bg-cream px-2.5 py-0.5 text-[11px] font-medium text-muted">Illustration</span>
+              </div>
+              <div className="mt-4 grid grid-cols-2 gap-3">
+                <div className="rounded-2xl bg-lime/60 p-4">
+                  <div className="text-[12px] font-semibold text-ink-2">Cold</div>
+                  <div className="mt-1 text-[14px] font-bold">Solved with no hints</div>
+                </div>
+                <div className="rounded-2xl bg-sage p-4">
+                  <div className="text-[12px] font-semibold text-ink-2">Hinted</div>
+                  <div className="mt-1 text-[14px] font-bold">Optional hinted retry</div>
+                </div>
+              </div>
+              <p className="mt-4 rounded-xl border border-line bg-cream px-3 py-2 text-[13px] font-semibold text-ink-2">Self-tested, not proctored</p>
+            </div>
+          </div>
+        </section>
 
+        {/* Upload routing */}
+        <section id="upload" className="scroll-mt-20 border-t border-line bg-paper py-16 sm:py-24">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="grid items-start gap-10 lg:grid-cols-[0.9fr_1.1fr]">
+              <div data-reveal>
+                <FeatureIcon><FileUp className="size-5 text-moss" /></FeatureIcon>
+                <h2 className="mt-5 text-[30px] font-extrabold leading-[1.12] tracking-[-0.03em] text-ink sm:text-[38px]">Bring your own study list or notes</h2>
+                <p className="mt-3 text-[16px] leading-relaxed text-muted">
+                  Upload your own notes or PDFs, or list the topics you are studying. Algojua extracts the text and maps it to existing verified templates. Your uploads stay private to you.
+                </p>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div data-reveal className="rounded-[24px] border border-moss/30 bg-lime/30 p-6">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-ink px-2.5 py-1 text-[11.5px] font-bold text-lime"><Sigma className="size-3" /> Matched topics</span>
+                  <h3 className="mt-4 text-[19px] font-extrabold text-ink">Verified Quant Track</h3>
+                  <p className="mt-2 text-[14.5px] leading-relaxed text-ink-2">Topics that match verified templates are practised and graded by SymPy.</p>
+                </div>
+                <div data-reveal style={delay(90)} className="rounded-[24px] border border-line bg-cream p-6">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-2.5 py-1 text-[11.5px] font-bold text-ink-2"><MessageCircleQuestion className="size-3" /> Unmatched topics</span>
+                  <h3 className="mt-4 text-[19px] font-extrabold text-ink">Guided Concept Mode</h3>
+                  <p className="mt-2 text-[14.5px] leading-relaxed text-muted">Clearly labelled study support only: never graded, never counted toward mastery, and never shown on Readiness Cards.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* How it works */}
+        <section id="how" className="scroll-mt-20 border-t border-line bg-cream py-16 sm:py-24">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="mx-auto max-w-2xl text-center" data-reveal>
+              <h2 className="text-[32px] font-extrabold leading-[1.12] tracking-[-0.03em] text-ink sm:text-[42px]">How independent mastery works</h2>
+              <p className="mt-3 text-[16px] text-muted">Learn the method, practise with guardrails, then prove it on your own.</p>
+            </div>
+            <div className="mt-12 grid gap-5 md:grid-cols-3">
+              {STEPS.map((step, idx) => (
+                <div key={step.num} data-reveal style={delay(idx * 90)} className="lp-art-card rounded-[24px] border border-line bg-paper p-6 sm:p-7">
+                  <span className="inline-flex size-10 items-center justify-center rounded-full bg-ink font-display text-[13.5px] font-extrabold text-lime">{step.num}</span>
+                  <h3 className="mt-5 text-[19px] font-extrabold tracking-tight text-ink">{step.title}</h3>
+                  <p className="mt-2.5 text-[14.5px] leading-relaxed text-muted">{step.body}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* FAQ */}
+        <section id="faq" className="scroll-mt-20 border-t border-line bg-paper py-16 sm:py-24">
+          <div className="mx-auto max-w-3xl px-4 sm:px-6">
+            <h2 data-reveal className="text-center text-[32px] font-extrabold tracking-[-0.03em] text-ink sm:text-[42px]">FAQs</h2>
             <div className="mt-10 space-y-2.5" data-reveal>
               {FAQS.map((item) => (
-                <details
-                  key={item.q}
-                  className="lp-faq rounded-2xl border border-black/[0.06] bg-[#f7f7f5] px-5 py-4 transition hover:border-black/[0.12]"
-                >
+                <details key={item.q} className="lp-faq rounded-2xl border border-line bg-cream/60 px-5 py-4 transition hover:border-moss/40">
                   <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[15px] font-semibold text-ink">
                     <span>{item.q}</span>
                     <Plus className="lp-faq-plus size-4 shrink-0 text-muted transition-transform duration-200" />
                   </summary>
-                  <p className="mt-3 pr-6 text-[14.5px] leading-relaxed text-muted">
-                    {item.a}
-                  </p>
+                  <p className="mt-3 pr-6 text-[14.5px] leading-relaxed text-muted">{item.a}</p>
                 </details>
               ))}
             </div>
           </div>
         </section>
 
-        {/* Calm final conversion CTA */}
-        <section className="border-t border-black/[0.06] py-20 sm:py-28">
+        {/* Final CTA */}
+        <section className="border-t border-line bg-cream py-20 sm:py-28">
           <div className="mx-auto max-w-2xl px-4 text-center sm:px-6" data-reveal>
-            <h2 className="text-[36px] font-extrabold leading-[1.08] tracking-[-0.035em] text-ink sm:text-[50px]">
-              Learn smarter, faster, easier.
-            </h2>
-            <p className="mt-4 text-[16px] leading-relaxed text-muted">
-              Bring your notes, slides, or videos and let your AI tutor guide every step.
-            </p>
+            <h2 className="text-[36px] font-extrabold leading-[1.08] tracking-[-0.035em] text-ink sm:text-[50px]">Find out what you can solve on your own.</h2>
+            <p className="mt-4 text-[16px] leading-relaxed text-muted">Take the free 10-minute AI-off readiness check and see your cold and hinted results.</p>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Link
-                prefetch={false}
-                href="/signup"
-                className={pillBtn + " group h-12 w-full bg-ink px-8 text-[15px] text-white shadow-[0_10px_28px_-12px_rgb(16_43_43/0.45)] hover:bg-ink-2 sm:w-auto"}
-              >
-                Start learning free
+              <Link prefetch={false} href="/readiness" className={pillBtn + " group h-12 w-full bg-ink px-7 text-[15px] text-paper hover:bg-ink-2 sm:w-auto"}>
+                Free 10-min AI-off readiness check
                 <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
               </Link>
-              <Link
-                prefetch={false}
-                href="/login"
-                className={pillBtn + " h-12 w-full border border-black/[0.12] bg-white px-7 text-[15px] text-ink hover:bg-[#f7f7f5] sm:w-auto"}
-              >
-                Sign in
+              <Link prefetch={false} href="/signup" className={pillBtn + " h-12 w-full border border-ink/20 bg-paper px-7 text-[15px] text-ink hover:bg-sage/60 sm:w-auto"}>
+                Create an account
               </Link>
             </div>
           </div>
         </section>
       </main>
 
-      {/* Ultra-minimal footer */}
-      <footer className="border-t border-black/[0.06] bg-white">
+      <footer className="border-t border-line bg-paper">
         <div className="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-12 sm:px-6 md:flex-row md:items-start md:justify-between">
           <div>
             <Logo />
-            <p className="mt-3 text-[13px] text-muted">
-              © {new Date().getFullYear()} Algojua. Your personal AI tutor.
-            </p>
+            <p className="mt-3 text-[13px] text-muted">© {new Date().getFullYear()} Algojua. Independent Mastery for Quantitative STEM &amp; Finance.</p>
           </div>
-
           <nav aria-label="Footer" className="grid grid-cols-2 gap-10 text-[13.5px] text-ink-3 sm:gap-16">
             <div className="flex flex-col gap-2.5">
               <a href="#features" className="transition hover:text-ink">Features</a>
-              <a href="#labs" className="transition hover:text-ink">Interactive labs</a>
+              <a href="#mastery" className="transition hover:text-ink">Mastery</a>
               <a href="#how" className="transition hover:text-ink">How it works</a>
               <a href="#faq" className="transition hover:text-ink">FAQ</a>
             </div>
             <div className="flex flex-col gap-2.5">
-              <Link prefetch={false} href="/signup" className="transition hover:text-ink">Start learning</Link>
+              <Link prefetch={false} href="/readiness" className="transition hover:text-ink">Readiness check</Link>
               <Link prefetch={false} href="/login" className="transition hover:text-ink">Sign in</Link>
               <Link prefetch={false} href="/organisations" className="transition hover:text-ink">For schools and organisations</Link>
             </div>

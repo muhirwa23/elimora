@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { BarChart3, BookOpen, Brain, Flame, Home, Layers, LogOut, Menu, Plus, Settings, X, GraduationCap, Building2 } from "lucide-react";
+import { BarChart3, BookOpen, Brain, Home, Layers, LogOut, Menu, Plus, Settings, ShieldCheck, Timer, Upload, X, GraduationCap, Building2 } from "lucide-react";
 import { api, useApi, useMe } from "@/lib/client/api";
 import { cn, Logo, Spinner } from "./ui";
 
@@ -60,8 +60,17 @@ export function Shell({ children }: { children: ReactNode }) {
       <NavLink href="/app" icon={<Home className="size-[18px]" />} active={path === "/app"} onClick={close}>
         Home
       </NavLink>
-      <NavLink href="/app/review" icon={<Layers className="size-[18px]" />} active={path.startsWith("/app/review")} onClick={close}>
-        Review cards
+      <NavLink href="/app/practice" icon={<Layers className="size-[18px]" />} active={path.startsWith("/app/practice")} onClick={close}>
+        Practice
+      </NavLink>
+      <NavLink href="/readiness" icon={<Timer className="size-[18px]" />} active={path.startsWith("/readiness")} onClick={close}>
+        Readiness check
+      </NavLink>
+      <NavLink href="/app/upload" icon={<Upload className="size-[18px]" />} active={path.startsWith("/app/upload")} onClick={close}>
+        Upload notes
+      </NavLink>
+      <NavLink href="/app/proctored" icon={<ShieldCheck className="size-[18px]" />} active={path.startsWith("/app/proctored")} onClick={close}>
+        Proctored quizzes
       </NavLink>
       <NavLink href="/app/progress" icon={<BarChart3 className="size-[18px]" />} active={path.startsWith("/app/progress")} onClick={close}>
         My progress
@@ -87,18 +96,6 @@ export function Shell({ children }: { children: ReactNode }) {
             {s.name}
           </NavLink>
         ))}
-      </div>
-      <div className="mt-2 rounded-xl bg-sage/70 p-3">
-        <div className="flex items-center gap-2 text-[13px] font-semibold">
-          <Flame className="size-4 text-amber" />
-          {me.streak.weeks > 0 ? `${me.streak.weeks}-week streak` : "Start a streak"}
-        </div>
-        <div className="mt-1.5 flex gap-1">
-          {Array.from({ length: me.streak.goal }, (_, i) => (
-            <span key={i} className={cn("h-1.5 flex-1 rounded-full", i < me.streak.daysThisWeek ? "bg-moss" : "bg-paper")} />
-          ))}
-        </div>
-        <p className="mt-1.5 text-[11px] text-muted">Study {me.streak.goal} days a week to keep it going.</p>
       </div>
       <div className="mt-2 border-t border-line pt-2">
         {me.hasStaffRole && (
