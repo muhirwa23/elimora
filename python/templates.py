@@ -838,11 +838,27 @@ TEMPLATES: dict[str, dict[str, Any]] = {}
 def _reg(key: str, subject: str, topic: str, title: str, tags: list[str],
          build: Callable[[random.Random], dict], difficulty: int = 2,
          track_tags: list[str] | None = None, unverified_track_tags: list[str] | None = None,
-         concept_lines: list[str] | None = None) -> None:
+         concept_lines: list[str] | None = None, *,
+         method_family: str | None = None, accepted_method_families: list[str] | None = None,
+         confusable_cluster: str | None = None, confusable_families: list[str] | None = None,
+         prerequisite_ids: list[str] | None = None) -> None:
+    family = method_family.strip() if isinstance(method_family, str) and method_family.strip() else None
+    accepted: list[str] = []
+    for f in ([family] if family else []) + list(accepted_method_families or []):
+        if isinstance(f, str) and f.strip() and f.strip() not in accepted:
+            accepted.append(f.strip())
+    prereqs: list[str] = []
+    for pid in prerequisite_ids or []:
+        if pid not in prereqs:
+            prereqs.append(pid)
     TEMPLATES[key] = dict(templateKey=key, syllabusCode=key, subject=subject, topic=topic, title=title,
                           methodTags=tags, difficulty=difficulty, build=build, tier="algojua_ip", isProof=False,
                           trackTags=list(track_tags or []), unverifiedTrackTags=list(unverified_track_tags or []),
-                          conceptLines=list(concept_lines) if concept_lines else None)
+                          conceptLines=list(concept_lines) if concept_lines else None,
+                          methodFamily=family, acceptedMethodFamilies=accepted,
+                          confusableCluster=(confusable_cluster.strip() or None) if isinstance(confusable_cluster, str) else None,
+                          confusableFamilies=[f for f in dict.fromkeys(confusable_families or []) if f],
+                          prerequisiteIds=prereqs)
 
 
 # Track slugs: school tracks (nesa-s6, igcse-0580, ib-aa-sl), skill tracks (quant-finance,
@@ -983,9 +999,182 @@ _reg("fin_capm_expected_return", "accounting", "Cost of capital", "CAPM expected
                     "Expected return = risk-free rate + beta x market risk premium."])
 
 
+
+# --------------------------------------------------------------------------- v5.1 template metadata
+# method_family: canonical method slug. prerequisite_ids: at most 2 existing template keys (hand-written).
+# confusable_cluster: one of the 4 approved clusters; confusable_families is derived from the cluster.
+
+MAX_PREREQUISITES = 2
+CONFUSABLE_CLUSTERS = ("tvm_discounting", "ratios_returns", "equation_types", "cost_of_capital")
+
+_METADATA: dict[str, dict[str, Any]] = {
+    # Equation types
+    "IGCSE-0580-E2.5": dict(method_family="linear_equation", confusable_cluster="equation_types"),
+    "IGCSE-0580-E2.7": dict(method_family="simultaneous_equations", confusable_cluster="equation_types",
+                            prerequisite_ids=["IGCSE-0580-E2.5"]),
+    "IB-AA-SL-2.4": dict(method_family="quadratic_equation",
+                         accepted_method_families=["quadratic_formula", "factoring", "completing_the_square"],
+                         confusable_cluster="equation_types", prerequisite_ids=["IGCSE-0580-E2.5"]),
+    "IB-AA-SL-2.9": dict(method_family="logarithmic_equation", accepted_method_families=["exponential_equation"],
+                         confusable_cluster="equation_types", prerequisite_ids=["IGCSE-0580-E2.5"]),
+    # Time value of money / discounting
+    "ACC-FIN-2.1": dict(method_family="compound_interest", confusable_cluster="tvm_discounting"),
+    "fin_pv_fv_annuity": dict(method_family="annuity_pv", accepted_method_families=["annuity_fv"],
+                             confusable_cluster="tvm_discounting", prerequisite_ids=["ACC-FIN-2.1"]),
+    "ACC-FIN-2.3": dict(method_family="npv", confusable_cluster="tvm_discounting", prerequisite_ids=["ACC-FIN-2.1"]),
+    "fin_irr_two_period": dict(method_family="irr", confusable_cluster="tvm_discounting",
+                              prerequisite_ids=["ACC-FIN-2.3", "IB-AA-SL-2.4"]),
+    "fin_bond_price": dict(method_family="bond_pricing", confusable_cluster="tvm_discounting",
+                          prerequisite_ids=["ACC-FIN-2.1", "fin_pv_fv_annuity"]),
+    "fin_macaulay_duration": dict(method_family="macaulay_duration", prerequisite_ids=["fin_bond_price"]),
+    # Ratios and returns
+    "acc_current_quick_ratios": dict(method_family="current_ratio", accepted_method_families=["quick_ratio"],
+                                    confusable_cluster="ratios_returns"),
+    "acc_inventory_turnover_days": dict(method_family="inventory_turnover", confusable_cluster="ratios_returns"),
+    "fin_current_yield": dict(method_family="current_yield", confusable_cluster="ratios_returns",
+                             prerequisite_ids=["fin_bond_price"]),
+    "fin_holding_period_return": dict(method_family="holding_period_return", confusable_cluster="ratios_returns"),
+    # Cost of capital
+    "fin_wacc": dict(method_family="wacc", confusable_cluster="cost_of_capital",
+                    prerequisite_ids=["fin_capm_expected_return"]),
+    "fin_capm_expected_return": dict(method_family="capm", confusable_cluster="cost_of_capital"),
+    # Other upstream dependencies
+    "IGCSE-0580-E3.2": dict(method_family="straight_line_gradient", prerequisite_ids=["IGCSE-0580-E2.5"]),
+    "IGCSE-0580-E5.3": dict(method_family="mensuration_volume"),
+    "IGCSE-0580-E8.3": dict(method_family="dependent_probability"),
+    "IB-AA-SL-1.3": dict(method_family="geometric_sequence"),
+    "IB-AA-SL-5.3": dict(method_family="chain_rule_derivative"),
+    "IB-AA-SL-5.5": dict(method_family="definite_integral", prerequisite_ids=["IB-AA-SL-5.3"]),
+    "NESA-S6-MATH-C1": dict(method_family="limits", prerequisite_ids=["IB-AA-SL-2.4"]),
+    "NESA-S6-MATH-C2": dict(method_family="integration_by_substitution", prerequisite_ids=["IB-AA-SL-5.5"]),
+    "NESA-S6-MATH-M1": dict(method_family="matrix_determinant"),
+    "NESA-S6-PHY-K1": dict(method_family="suvat", prerequisite_ids=["IGCSE-0580-E2.5"]),
+    "NESA-S6-PHY-M2": dict(method_family="projectile_motion", prerequisite_ids=["NESA-S6-PHY-K1"]),
+    "NESA-S6-PHY-E1": dict(method_family="series_parallel_circuits"),
+    "ECON-MIC-1.2": dict(method_family="market_equilibrium", prerequisite_ids=["IGCSE-0580-E2.5"]),
+    "ECON-MIC-1.5": dict(method_family="price_elasticity", prerequisite_ids=["IB-AA-SL-5.3"]),
+    "ECON-MAC-2.1": dict(method_family="spending_multiplier"),
+    "ACC-FIN-1.1": dict(method_family="break_even_analysis"),
+    "STAT-INF-1.1": dict(method_family="z_score"),
+    "STAT-INF-2.2": dict(method_family="bayes_theorem", prerequisite_ids=["IGCSE-0580-E8.3"]),
+    "CS-ALG-1.1": dict(method_family="modular_arithmetic"),
+}
+
+
+def _apply_metadata(key: str, meta: dict[str, Any]) -> None:
+    t = TEMPLATES[key]
+    family = meta.get("method_family")
+    family = family.strip() if isinstance(family, str) and family.strip() else None
+    accepted: list[str] = []
+    for f in ([family] if family else []) + list(meta.get("accepted_method_families") or []):
+        if isinstance(f, str) and f.strip() and f.strip() not in accepted:
+            accepted.append(f.strip())
+    t["methodFamily"] = family
+    t["acceptedMethodFamilies"] = accepted
+    cluster = meta.get("confusable_cluster")
+    t["confusableCluster"] = cluster.strip() if isinstance(cluster, str) and cluster.strip() else None
+    t["prerequisiteIds"] = list(dict.fromkeys(meta.get("prerequisite_ids") or []))
+
+
+_METADATA_FINALIZED = False
+
+
+def _finalize_metadata() -> None:
+    """Apply hand-written metadata and derive confusable_families from each cluster (idempotent)."""
+    global _METADATA_FINALIZED
+    if _METADATA_FINALIZED:
+        return
+    for key, meta in _METADATA.items():
+        if key in TEMPLATES:
+            _apply_metadata(key, meta)
+    members: dict[str, list[str]] = {}
+    for t in TEMPLATES.values():
+        if t["confusableCluster"] and t["methodFamily"]:
+            fams = members.setdefault(t["confusableCluster"], [])
+            if t["methodFamily"] not in fams:
+                fams.append(t["methodFamily"])
+    for t in TEMPLATES.values():
+        explicit = list(t.get("confusableFamilies") or [])
+        if t["confusableCluster"]:
+            derived = [f for f in members.get(t["confusableCluster"], []) if f != t["methodFamily"]]
+            t["confusableFamilies"] = list(dict.fromkeys(explicit + derived))
+        else:
+            t["confusableFamilies"] = explicit
+    _METADATA_FINALIZED = True
+
+
+def validate_template_metadata() -> dict[str, Any]:
+    """Check v5.1 metadata invariants. Returns {ok, errors, templateCount, clusters, prerequisites}."""
+    _finalize_metadata()
+    errors: list[str] = []
+    unknown_meta = sorted(k for k in _METADATA if k not in TEMPLATES)
+    for k in unknown_meta:
+        errors.append(f"metadata for unknown template {k}")
+    prereq_edges = 0
+    for key, t in TEMPLATES.items():
+        prereqs = t["prerequisiteIds"]
+        prereq_edges += len(prereqs)
+        if len(prereqs) > MAX_PREREQUISITES:
+            errors.append(f"{key}: more than {MAX_PREREQUISITES} prerequisites")
+        if key in prereqs:
+            errors.append(f"{key}: lists itself as a prerequisite")
+        for pid in prereqs:
+            if pid not in TEMPLATES:
+                errors.append(f"{key}: prerequisite {pid} does not exist")
+        if t["confusableCluster"]:
+            if t["confusableCluster"] not in CONFUSABLE_CLUSTERS:
+                errors.append(f"{key}: unknown confusable cluster {t['confusableCluster']}")
+            if not t["methodFamily"]:
+                errors.append(f"{key}: in cluster {t['confusableCluster']} without a method_family")
+            elif t["methodFamily"] not in t["acceptedMethodFamilies"]:
+                errors.append(f"{key}: method_family not in accepted_method_families")
+        for f in t["confusableFamilies"]:
+            if f == t["methodFamily"]:
+                errors.append(f"{key}: lists its own method_family as confusable")
+    # Cycle detection over prerequisite edges (DFS colours).
+    colour: dict[str, int] = {}
+
+    def visit(k: str, path: list[str]) -> None:
+        colour[k] = 1
+        for pid in TEMPLATES[k]["prerequisiteIds"]:
+            if pid not in TEMPLATES:
+                continue
+            if colour.get(pid) == 1:
+                errors.append("prerequisite cycle: " + " -> ".join(path + [k, pid]))
+            elif not colour.get(pid):
+                visit(pid, path + [k])
+        colour[k] = 2
+
+    for k in TEMPLATES:
+        if not colour.get(k):
+            visit(k, [])
+    clusters: dict[str, dict[str, Any]] = {}
+    for c in CONFUSABLE_CLUSTERS:
+        ts = [t for t in TEMPLATES.values() if t["confusableCluster"] == c]
+        clusters[c] = {
+            "templates": [t["templateKey"] for t in ts],
+            "methodFamilies": sorted({t["methodFamily"] for t in ts if t["methodFamily"]}),
+        }
+        if len(ts) < 2:
+            errors.append(f"cluster {c}: fewer than 2 templates")
+    return {
+        "ok": not errors,
+        "errors": errors,
+        "templateCount": len(TEMPLATES),
+        "clusters": clusters,
+        "templatesWithPrerequisites": sum(1 for t in TEMPLATES.values() if t["prerequisiteIds"]),
+        "prerequisiteEdges": prereq_edges,
+    }
+
+
+_finalize_metadata()
+
+
 def list_templates() -> list[dict[str, Any]]:
     keys = ("templateKey", "syllabusCode", "subject", "topic", "title", "methodTags", "difficulty", "tier", "isProof",
-            "trackTags", "unverifiedTrackTags")
+            "trackTags", "unverifiedTrackTags",
+            "methodFamily", "acceptedMethodFamilies", "confusableCluster", "confusableFamilies", "prerequisiteIds")
+    _finalize_metadata()
     return [{k: (list(t[k]) if isinstance(t[k], list) else t[k]) for k in keys} for t in TEMPLATES.values()]
 
 

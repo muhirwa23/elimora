@@ -2,7 +2,17 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { db } from "@/lib/db";
-import type { AnswerKind, EngineGrade, EngineTemplate, EngineVariant, EngineWalkthrough, PublicWalkthrough } from "./types";
+import type {
+  AnswerKind,
+  EngineGrade,
+  EngineTemplate,
+  EngineTemplateMeta,
+  EngineVariant,
+  EngineWalkthrough,
+  PublicWalkthrough,
+} from "./types";
+
+export type { EngineTemplateMeta };
 
 /**
  * Node bridge to the Python/SymPy engine (python/sympy_engine.py).
@@ -239,10 +249,117 @@ export async function gradeWalkthroughCompletion(
   return gradeWithSympy(submittedLatex, w.completionAnswerExpr, w.completionTolerance, w.completionAnswerKind);
 }
 
+// --------------------------------------------------------------------------- v5.1 template metadata + step localization
+
+export const CONFUSABLE_CLUSTERS = ["tvm_discounting", "ratios_returns", "equation_types", "cost_of_capital"] as const;
+
+export interface TemplateMetadataValidation {
+  ok: boolean;
+  errors: string[];
+  templateCount: number;
+  clusters: Record<string, { templates: string[]; methodFamilies: string[] }>;
+  templatesWithPrerequisites: number;
+  prerequisiteEdges: number;
+}
+
+/**
+ * Mirror of python templates.validate_template_metadata(): every prerequisite exists, <= 2 per template,
+ * no self-reference, no cycles, and every clustered template has a method family listed in its accepted families.
+ */
+export function validateTemplateMetadata(templates: EngineTemplateMeta[]): TemplateMetadataValidation {
+  const errors: string[] = [];
+  const byKey = new Map(templates.map((t) => [t.templateKey, t]));
+  let edges = 0;
+  for (const t of templates) {
+    const prereqs = t.prerequisiteIds ?? [];
+    edges += prereqs.length;
+    if (prereqs.length > 2) errors.push(`${t.templateKey}: more than 2 prerequisites`);
+    if (prereqs.includes(t.templateKey)) errors.push(`${t.templateKey}: lists itself as a prerequisite`);
+    for (const pid of prereqs) if (!byKey.has(pid)) errors.push(`${t.templateKey}: prerequisite ${pid} does not exist`);
+    if (t.confusableCluster) {
+      if (!(CONFUSABLE_CLUSTERS as readonly string[]).includes(t.confusableCluster)) {
+        errors.push(`${t.templateKey}: unknown confusable cluster ${t.confusableCluster}`);
+      }
+      if (!t.methodFamily) errors.push(`${t.templateKey}: in cluster ${t.confusableCluster} without a method_family`);
+      else if (!(t.acceptedMethodFamilies ?? []).includes(t.methodFamily)) {
+        errors.push(`${t.templateKey}: method_family not in accepted_method_families`);
+      }
+    }
+  }
+  const colour = new Map<string, number>();
+  const visit = (k: string) => {
+    colour.set(k, 1);
+    for (const pid of byKey.get(k)?.prerequisiteIds ?? []) {
+      if (!byKey.has(pid)) continue;
+      if (colour.get(pid) === 1) errors.push(`prerequisite cycle through ${k} -> ${pid}`);
+      else if (!colour.get(pid)) visit(pid);
+    }
+    colour.set(k, 2);
+  };
+  for (const t of templates) if (!colour.get(t.templateKey)) visit(t.templateKey);
+  const clusters: TemplateMetadataValidation["clusters"] = {};
+  for (const c of CONFUSABLE_CLUSTERS) {
+    const ts = templates.filter((t) => t.confusableCluster === c);
+    clusters[c] = {
+      templates: ts.map((t) => t.templateKey),
+      methodFamilies: [...new Set(ts.map((t) => t.methodFamily).filter((f): f is string => !!f))].sort(),
+    };
+    if (ts.length < 2) errors.push(`cluster ${c}: fewer than 2 templates`);
+  }
+  return {
+    ok: errors.length === 0,
+    errors,
+    templateCount: templates.length,
+    clusters,
+    templatesWithPrerequisites: templates.filter((t) => (t.prerequisiteIds ?? []).length > 0).length,
+    prerequisiteEdges: edges,
+  };
+}
+
+export type StepLocalizationStatus = "all_equivalent" | "error_localized" | "parse_error" | "invalid_input";
+
+export interface StepLocalization {
+  status: StepLocalizationStatus;
+  first_error_index: number | null;
+  previous_step: string | null;
+  broken_step: string | null;
+  all_steps_equivalent: boolean;
+  reason: string;
+  steps_checked?: number;
+}
+
+export const MAX_LOCALIZATION_STEPS = 6;
+export const MAX_LOCALIZATION_STEP_CHARS = 200;
+
+/** Deterministic SymPy check of where a learner's written steps first stop being equivalent. */
+export async function localizeStepError(params: {
+  originalEq: string;
+  studentSteps: string[];
+  variable?: string;
+}): Promise<StepLocalization> {
+  const res = await callEngine<{ localization: StepLocalization }>({
+    action: "localize_error",
+    originalEq: params.originalEq,
+    studentSteps: params.studentSteps,
+    variable: params.variable ?? "x",
+  });
+  return res.localization;
+}
+
+/**
+ * Pick the starting equation/expression for step localization from a problem prompt: the first $...$
+ * fragment containing "=", else the first math fragment, else the plain prompt.
+ */
+export function extractOriginalEquation(promptLatex: string | null | undefined, prompt?: string | null): string {
+  const src = promptLatex || prompt || "";
+  const maths = [...src.matchAll(/\$([^$]+)\$/g)].map((m) => m[1].trim()).filter(Boolean);
+  return maths.find((m) => m.includes("=") && !/[<>]|\\leq|\\geq/.test(m)) ?? maths[0] ?? (prompt || src).trim();
+}
+
 let seeded: Promise<number> | null = null;
 
 /**
- * Upsert the 35 Tier-A (algojua_ip) templates, including track tags, into problem_templates. Idempotent.
+ * Upsert the 35 Tier-A (algojua_ip) templates, including track tags and v5.1 metadata, into problem_templates. Idempotent.
  * Runs once per process unless `force` is set; a failure is not cached.
  */
 export function ensureAlgojuaIpTemplatesSeeded(force = false): Promise<number> {
@@ -257,16 +374,23 @@ export function ensureAlgojuaIpTemplatesSeeded(force = false): Promise<number> {
 
 async function seedNow(): Promise<number> {
   const templates = await listEngineTemplates();
+  const validation = validateTemplateMetadata(templates);
+  if (!validation.ok) {
+    throw new SympyEngineError(`invalid template metadata: ${validation.errors.join("; ")}`, "bad_template_metadata");
+  }
   const sql = db();
   await sql.begin(async (tx) => {
     for (const t of templates) {
       await tx`
         insert into problem_templates
           (id, syllabus_code, subject, topic, title, tier, institution_id, template_key, difficulty, method_tags, is_proof,
-           track_tags, unverified_track_tags, metadata)
+           track_tags, unverified_track_tags, metadata,
+           method_family, accepted_method_families, confusable_cluster, confusable_families, prerequisite_ids)
         values (${t.templateKey}, ${t.syllabusCode}, ${t.subject}, ${t.topic}, ${t.title}, 'algojua_ip', null,
                 ${t.templateKey}, ${t.difficulty}, ${t.methodTags}, ${t.isProof},
-                ${t.trackTags ?? []}, ${t.unverifiedTrackTags ?? []}, ${tx.json({ engine: "sympy" })})
+                ${t.trackTags ?? []}, ${t.unverifiedTrackTags ?? []}, ${tx.json({ engine: "sympy" })},
+                ${t.methodFamily ?? null}, ${t.acceptedMethodFamilies ?? []}, ${t.confusableCluster ?? null},
+                ${t.confusableFamilies ?? []}, ${t.prerequisiteIds ?? []})
         on conflict (id) do update set
           syllabus_code = excluded.syllabus_code,
           subject = excluded.subject,
@@ -277,7 +401,12 @@ async function seedNow(): Promise<number> {
           method_tags = excluded.method_tags,
           is_proof = excluded.is_proof,
           track_tags = excluded.track_tags,
-          unverified_track_tags = excluded.unverified_track_tags
+          unverified_track_tags = excluded.unverified_track_tags,
+          method_family = excluded.method_family,
+          accepted_method_families = excluded.accepted_method_families,
+          confusable_cluster = excluded.confusable_cluster,
+          confusable_families = excluded.confusable_families,
+          prerequisite_ids = excluded.prerequisite_ids
         where problem_templates.tier = 'algojua_ip'`;
     }
   });

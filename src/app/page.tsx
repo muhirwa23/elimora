@@ -21,11 +21,11 @@ import "./landing.css";
 export const metadata: Metadata = {
   title: { absolute: "Algojua · Independent Mastery for Quantitative STEM & Finance" },
   description:
-    "Algojua's Independent Mastery System: SymPy-verified parametric practice, anti-gaming coaching, and proctored solo proof for quantitative STEM and finance.",
+    "Practice with AI. Prove it without AI. Build real exam confidence in quantitative STEM and finance with SymPy-verified practice and supportive coaching.",
   openGraph: {
     title: "Algojua · Independent Mastery for Quantitative STEM & Finance",
     description:
-      "Prove you can solve unseen problems without AI crutches. SymPy-verified grading, Learn-Then-Prove walkthroughs, and a free 10-minute AI-off readiness check.",
+      "Practice with AI. Prove it without AI. Build real exam confidence with SymPy-verified grading, Learn-Then-Prove walkthroughs, and a free 10-minute AI-off readiness check.",
     images: [{ url: "/icons/icon-512.png", width: 512, height: 512, alt: "Algojua" }],
   },
 };
@@ -42,8 +42,8 @@ const STEPS = [
   },
   {
     num: "02",
-    title: "Practise with guardrails",
-    body: "A 45-second think timer comes before any help. When you get stuck, you explain why a step works and get one concise Socratic hint, never the answer.",
+    title: "Practise with support",
+    body: "Take a short moment to think it through first. When you want help, a concise Socratic nudge, a step-by-step check of your working, or a worked example of a similar problem helps you find the next step yourself.",
   },
   {
     num: "03",
@@ -62,12 +62,12 @@ const AUDIENCES = [
   {
     icon: <GraduationCap className="size-5 text-moss" />,
     title: "Kigali Cambridge & IB private schools",
-    body: "Built for schools at $6–$10 per student per term, with Proctored Lab mode or Paper + CSV quiz mode and 1-page Principal Impact Briefs comparing the Week-1 baseline with Week-6 unseen transfer.",
+    body: "Teachers get clear visibility into which problems each student solved cold, without AI. Built for schools at $6–$10 per student per term, with Proctored Lab mode or Paper + CSV quiz mode and 1-page Principal Impact Briefs comparing the Week-1 baseline with Week-6 unseen transfer.",
   },
   {
     icon: <Building2 className="size-5 text-moss" />,
     title: "Universities",
-    body: "Quantitative courses get the same verified practice, 1-in-4 spot checks and lecturer misconception digests, with 1-page Dean Impact Briefs.",
+    body: "Quantitative courses get the same verified practice, visibility into which problems each student solved cold, 1-in-4 spot checks and lecturer misconception digests, with 1-page Dean Impact Briefs.",
   },
   {
     icon: <UserRound className="size-5 text-moss" />,
@@ -167,10 +167,10 @@ export default function Landing() {
                 Algojua Independent Mastery System
               </span>
               <h1 className="mt-5 text-[40px] font-extrabold leading-[1.04] tracking-[-0.035em] text-ink sm:text-[56px] lg:text-[62px]">
-                Independent Mastery for Quantitative STEM &amp; Finance
+                Practice with AI. Prove it without AI.
               </h1>
               <p className="mt-5 max-w-xl text-[17px] leading-relaxed text-muted sm:text-[19px]">
-                Prove you can solve unseen problems without AI crutches. Algojua grades parametric problems with SymPy, coaches without giving answers away, and verifies solo mastery only under proctored conditions.
+                Build real exam confidence in quantitative STEM and finance. Practise with supportive AI coaching, then see for yourself what you can solve on your own. Every answer is checked by SymPy, and schools can see which problems each student solved cold.
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                 <Link
@@ -230,8 +230,8 @@ export default function Landing() {
         <section id="features" className="scroll-mt-20 border-t border-line bg-paper py-16 sm:py-24">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <div className="mx-auto max-w-2xl text-center" data-reveal>
-              <h2 className="text-[32px] font-extrabold leading-[1.12] tracking-[-0.03em] text-ink sm:text-[42px]">Built to prove mastery, not to hand out answers</h2>
-              <p className="mt-3 text-[16px] text-muted">Every part of the system is designed so help leads to independent solving.</p>
+              <h2 className="text-[32px] font-extrabold leading-[1.12] tracking-[-0.03em] text-ink sm:text-[42px]">Built for real exam confidence</h2>
+              <p className="mt-3 text-[16px] text-muted">Supportive help while you practise, and a clear picture of what you can solve on your own.</p>
             </div>
 
             <div className="mt-12 grid gap-6 lg:grid-cols-2">
@@ -250,7 +250,7 @@ export default function Landing() {
 
               <div data-reveal style={delay(90)} className="lp-art-card rounded-[28px] border border-line bg-cream/60 p-6 sm:p-8">
                 <FeatureIcon><Timer className="size-5 text-moss" /></FeatureIcon>
-                <h3 className="mt-5 text-[23px] font-extrabold tracking-tight text-ink sm:text-[26px]">Anti-gaming coaching &amp; novice walkthrough</h3>
+                <h3 className="mt-5 text-[23px] font-extrabold tracking-tight text-ink sm:text-[26px]">Supportive coaching &amp; novice walkthrough</h3>
                 <p className="mt-2.5 text-[15px] leading-relaxed text-muted">
                   An optional 3-screen Learn-Then-Prove walkthrough for new topics, a 45-second think timer, a &ldquo;Why did that step work?&rdquo; reflection gate, and concise Socratic hints before a fresh-seed solo proof.
                 </p>
@@ -383,7 +383,7 @@ export default function Landing() {
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <div className="mx-auto max-w-2xl text-center" data-reveal>
               <h2 className="text-[32px] font-extrabold leading-[1.12] tracking-[-0.03em] text-ink sm:text-[42px]">How independent mastery works</h2>
-              <p className="mt-3 text-[16px] text-muted">Learn the method, practise with guardrails, then prove it on your own.</p>
+              <p className="mt-3 text-[16px] text-muted">Learn the method, practise with support, then prove it on your own.</p>
             </div>
             <div className="mt-12 grid gap-5 md:grid-cols-3">
               {STEPS.map((step, idx) => (

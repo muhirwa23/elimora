@@ -5,6 +5,7 @@ Actions:
   {"action": "list"}
   {"action": "variant", "templateKey": "IGCSE-0580-E2.5", "seed": 42}
   {"action": "grade", "submittedLatex": "\\frac{1}{2}", "canonicalExpr": "1/2", "tolerance": 1e-4}
+  {"action": "localize_error", "originalEq": "2x + 5 = 17", "studentSteps": ["2x = 12", "x = 6"], "variable": "x"}
 
 Student input is never evaluated as Python: LaTeX / plain math is normalised to a small
 arithmetic syntax, tokenised, and parsed by a recursive-descent parser that builds SymPy
@@ -602,6 +603,255 @@ def grade_submission(submitted_latex: Any, canonical_expr: str, tolerance: Any =
     return {"isCorrect": bool(ok), "normalizedExpr": to_plain(student), "canonicalLatex": canonical_latex, "reason": reason}
 
 
+# --------------------------------------------------------------------------- v5.1 step-by-step error localization
+
+MAX_STUDENT_STEPS = 6
+MAX_STEP_LEN = 200
+
+
+def _clean_step(raw: str) -> str:
+    """Light normalisation that keeps '=' (unlike normalize_input, which rewrites equations)."""
+    s = raw.strip()
+    for k, v in _UNICODE.items():
+        s = s.replace(k, v)
+    for d in ("$$", "$", "\\(", "\\)", "\\[", "\\]"):
+        s = s.replace(d, " ")
+    s = s.replace("\\approx", "=").replace("\\Rightarrow", " ").replace("\\implies", " ")
+    s = s.replace("\\leq", "<=").replace("\\geq", ">=").replace("\\le", "<=").replace("\\ge", ">=")
+    s = s.replace("\u2264", "<=").replace("\u2265", ">=")
+    # drop a leading step label such as "Step 2:" or "(b)"
+    s = re.sub(r"^\s*(?:step\s*\d+\s*[:.)]?|\(\s*[a-z0-9]\s*\)\s*[:.]?)\s*", "", s, flags=re.IGNORECASE)
+    return s.strip()
+
+
+def _parse_step(raw: Any) -> dict[str, Any]:
+    """Parse one line into {kind: 'equation'|'expression', ...}. Raises ParseFailure."""
+    if not isinstance(raw, str):
+        raise ParseFailure("step must be text")
+    if len(raw) > MAX_STEP_LEN:
+        raise ParseFailure("step is too long")
+    s = _clean_step(raw)
+    if not s:
+        raise ParseFailure("empty step")
+    if "<=" in s or ">=" in s or re.search(r"[<>]", s):
+        raise ParseFailure("inequalities are not supported")
+    if s.count("=") > 1:
+        raise ParseFailure("too many equals signs")
+    if "=" in s:
+        left, right = s.split("=")
+        if not left.strip() or not right.strip():
+            raise ParseFailure("incomplete equation")
+        lhs, rhs = parse_math(left), parse_math(right)
+        if isinstance(lhs, tuple) or isinstance(rhs, tuple):
+            raise ParseFailure("unsupported equation")
+        return {"kind": "equation", "lhs": lhs, "rhs": rhs, "diff": lhs - rhs}
+    v = parse_math(s)
+    if isinstance(v, tuple):
+        raise ParseFailure("unsupported tuple")
+    return {"kind": "expression", "expr": v}
+
+
+def _zero(e: Any) -> bool:
+    try:
+        if sympy.simplify(e) == 0:
+            return True
+    except Exception:
+        pass
+    try:
+        return e.equals(0) is True
+    except Exception:
+        return False
+
+
+def _expr_equal(a: Any, b: Any) -> bool:
+    if _zero(a - b):
+        return True
+    try:
+        return _equivalent(a, b, 1e-9)[0]
+    except Exception:
+        return False
+
+
+def _pick_symbol(parsed: dict[str, Any], variable: str) -> Any:
+    syms: set = set()
+    for k in ("diff", "expr", "lhs", "rhs"):
+        if k in parsed:
+            syms |= set(parsed[k].free_symbols)
+    want = sympy.Symbol(variable) if variable else None
+    if want is not None and want in syms:
+        return want
+    if len(syms) == 1:
+        return next(iter(syms))
+    return want if want is not None else sympy.Symbol("x")
+
+
+def _solution_set(diff: Any, sym: Any) -> Any:
+    """'all' (identity), 'none' (contradiction), a frozenset of solutions, or None if unknown."""
+    d = sympy.simplify(diff)
+    if _zero(d):
+        return "all"
+    if not d.free_symbols:
+        return "none"
+    if d.free_symbols - {sym}:
+        return None
+    try:
+        ss = sympy.solveset(d, sym, domain=sympy.S.Complexes)
+        if ss is sympy.S.EmptySet:
+            return "none"
+        if isinstance(ss, sympy.FiniteSet):
+            return frozenset(sympy.simplify(v) for v in ss)
+    except Exception:
+        pass
+    try:
+        sols = sympy.solve(d, sym)
+        if isinstance(sols, list):
+            return frozenset(sympy.simplify(v) for v in sols) if sols else "none"
+    except Exception:
+        pass
+    return None
+
+
+def _fmt_set(ss: Any) -> str:
+    if ss == "all":
+        return "all values"
+    if ss == "none":
+        return "no solution"
+    if isinstance(ss, frozenset):
+        def key(v: Any) -> tuple:
+            try:
+                return (0, float(sympy.re(v)), float(sympy.im(v)))
+            except Exception:
+                return (1, 0.0, 0.0)
+        return "{" + ", ".join(sympy.sstr(v) for v in sorted(ss, key=key)) + "}"
+    return "unknown"
+
+
+def _sets_equal(a: Any, b: Any) -> bool:
+    if isinstance(a, frozenset) and isinstance(b, frozenset):
+        if len(a) != len(b):
+            return False
+        rest = list(b)
+        for x in a:
+            hit = next((y for y in rest if _expr_equal(x, y)), None)
+            if hit is None:
+                return False
+            rest.remove(hit)
+        return True
+    return a == b
+
+
+def _equations_equivalent(p: dict[str, Any], c: dict[str, Any], variable: str) -> tuple[bool, str]:
+    d1, d2 = p["diff"], c["diff"]
+    # Proportionality: multiplying both sides by a non-zero constant keeps the solution set.
+    try:
+        if not _zero(d2):
+            ratio = sympy.simplify(d1 / d2)
+            if not ratio.free_symbols and ratio.is_number and ratio != 0 and ratio.is_finite is not False:
+                return True, "equivalent"
+    except Exception:
+        pass
+    sym = _pick_symbol(p, variable)
+    s1, s2 = _solution_set(d1, sym), _solution_set(d2, sym)
+    if s1 is not None and s2 is not None:
+        if _sets_equal(s1, s2):
+            return True, "equivalent"
+        return False, f"solution set changed from {_fmt_set(s1)} to {_fmt_set(s2)}"
+    # Multi-variable fallback: numeric proportionality check on sample points.
+    syms = sorted(d1.free_symbols | d2.free_symbols, key=str)
+    base = [0.37, 1.21, 2.53, -0.83, 3.17, 0.71, 1.93]
+    ratios = []
+    try:
+        for k in range(len(base)):
+            subs = {s_: base[(k + i) % len(base)] + 0.13 * i for i, s_ in enumerate(syms)}
+            v1 = complex(d1.evalf(20, subs=subs))
+            v2 = complex(d2.evalf(20, subs=subs))
+            if abs(v2) < 1e-12:
+                if abs(v1) > 1e-9:
+                    return False, "the equation is no longer equivalent to the previous step"
+                continue
+            ratios.append(v1 / v2)
+        if ratios and all(abs(r - ratios[0]) < 1e-9 for r in ratios) and abs(ratios[0]) > 1e-12:
+            return True, "equivalent"
+    except Exception:
+        pass
+    return False, "the equation is no longer equivalent to the previous step"
+
+
+def _steps_equivalent(p: dict[str, Any], c: dict[str, Any], variable: str) -> tuple[bool, str]:
+    if p["kind"] == "equation" and c["kind"] == "equation":
+        return _equations_equivalent(p, c, variable)
+    if p["kind"] == "expression" and c["kind"] == "expression":
+        if _expr_equal(p["expr"], c["expr"]):
+            return True, "equivalent"
+        return False, "expression value changed: the new line is not equal to the previous line"
+    eq, ex = (p, c) if p["kind"] == "equation" else (c, p)
+    # Mixed: an expression line is read as the isolated value (e.g. "6" after "x = 6"), or as lhs - rhs.
+    if _expr_equal(ex["expr"], eq["diff"]):
+        return True, "equivalent"
+    sym = _pick_symbol(eq, variable)
+    ss = _solution_set(eq["diff"], sym)
+    if isinstance(ss, frozenset) and len(ss) == 1 and not ex["expr"].free_symbols:
+        if _expr_equal(ex["expr"], next(iter(ss))):
+            return True, "equivalent"
+        return False, f"the value {sympy.sstr(ex['expr'])} is not the solution {_fmt_set(ss)} of the previous equation"
+    return False, "the line is no longer equivalent to the previous step"
+
+
+def _loc_result(status: str, idx: int | None, prev: str | None, broken: str | None, reason: str,
+                checked: int) -> dict[str, Any]:
+    return {
+        "status": status,
+        "first_error_index": idx,
+        "previous_step": prev,
+        "broken_step": broken,
+        "all_steps_equivalent": status == "all_equivalent",
+        "reason": reason,
+        "steps_checked": checked,
+    }
+
+
+def localize_first_error(original_eq: Any, student_steps: Any, variable: str = "x") -> dict[str, Any]:
+    """Walk original_eq -> student_steps[0] -> ... and report the first line that breaks equivalence."""
+    try:
+        if not isinstance(variable, str) or not re.fullmatch(r"[A-Za-z]", variable.strip() or "x"):
+            variable = "x"
+        variable = (variable or "x").strip()
+        if not isinstance(original_eq, str) or not original_eq.strip():
+            return _loc_result("invalid_input", None, None, None, "originalEq must be a non-empty string", 0)
+        if not isinstance(student_steps, list) or not student_steps:
+            return _loc_result("invalid_input", None, original_eq, None, "studentSteps must be a non-empty list", 0)
+        if len(student_steps) > MAX_STUDENT_STEPS:
+            return _loc_result("invalid_input", None, original_eq, None,
+                               f"at most {MAX_STUDENT_STEPS} steps are allowed", 0)
+        if len(original_eq) > MAX_STEP_LEN * 3:
+            return _loc_result("invalid_input", None, None, None, "originalEq is too long", 0)
+        try:
+            prev = _parse_step(original_eq)
+        except Exception:
+            return _loc_result("parse_error", None, None, original_eq, "Could not parse step mathematically", 0)
+        prev_text = original_eq
+        checked = 0
+        for i, raw in enumerate(student_steps):
+            try:
+                cur = _parse_step(raw)
+            except Exception:
+                return _loc_result("parse_error", i, prev_text, raw if isinstance(raw, str) else None,
+                                   "Could not parse step mathematically", checked)
+            try:
+                ok, reason = _steps_equivalent(prev, cur, variable)
+            except Exception:
+                ok, reason = False, "the step could not be compared with the previous step"
+            checked += 1
+            if not ok:
+                return _loc_result("error_localized", i, prev_text, raw, reason, checked)
+            prev, prev_text = cur, raw
+        return _loc_result("all_equivalent", None, prev_text, None,
+                           "every intermediate step is algebraically equivalent to the original", checked)
+    except Exception:
+        return _loc_result("parse_error", None, None, None, "Could not parse step mathematically", 0)
+
+
+
 # --------------------------------------------------------------------------- CLI
 
 def handle(req: dict[str, Any]) -> dict[str, Any]:
@@ -625,6 +875,12 @@ def handle(req: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(submitted, str) or not isinstance(canonical, str):
             return {"ok": False, "error": "submittedLatex and canonicalExpr must be strings", "code": "bad_request"}
         return {"ok": True, "grade": grade_submission(submitted, canonical, req.get("tolerance", 1e-4))}
+    if action == "localize_error":
+        loc = localize_first_error(req.get("originalEq"), req.get("studentSteps"), req.get("variable") or "x")
+        return {"ok": True, "localization": loc}
+    if action == "validate_metadata":
+        from templates import validate_template_metadata
+        return {"ok": True, "validation": validate_template_metadata()}
     if action == "parse":
         try:
             v = parse_math(req.get("input", ""))

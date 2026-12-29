@@ -4,7 +4,9 @@ export const metadata = { title: "Practice Arena · Algojua" };
 
 export default async function PracticePage({ searchParams }: PageProps<"/app/practice">) {
   const sp = await searchParams;
-  const template = typeof sp.template === "string" ? sp.template : undefined;
+  // ?templateId= is used by the mixed-set escape hatch; ?template= stays supported.
+  const template =
+    typeof sp.template === "string" ? sp.template : typeof sp.templateId === "string" ? sp.templateId : undefined;
   const track = typeof sp.track === "string" ? sp.track : undefined;
   return <PracticeArena initialTemplate={template} initialTrack={track} />;
 }

@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
-import { BarChart3, BookOpen, Brain, Home, Layers, LogOut, Menu, Plus, Settings, ShieldCheck, Timer, Upload, X, GraduationCap, Building2 } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { BarChart3, BookOpen, Brain, Home, Layers, LogOut, Menu, Plus, Settings, ShieldCheck, Shuffle, Snowflake, Timer, Upload, X, GraduationCap, Building2 } from "lucide-react";
 import { api, useApi, useMe } from "@/lib/client/api";
 import { cn, Logo, Spinner } from "./ui";
 
@@ -35,6 +35,25 @@ export function Shell({ children }: { children: ReactNode }) {
   const { data: me, error } = useMe();
   const { data: spaces } = useApi<{ spaces: SpaceLite[] }>(me ? "/api/spaces" : null);
   const [open, setOpen] = useState(false);
+  const [mixedSetEnabled, setMixedSetEnabled] = useState(false);
+  const [dailyColdEnabled, setDailyColdEnabled] = useState(false);
+  useEffect(() => {
+    if (!me) return;
+    let cancelled = false;
+    api<{ enabled: boolean }>("/api/v4/mixed-set")
+      .then((r) => {
+        if (!cancelled) setMixedSetEnabled(!!r.enabled);
+      })
+      .catch(() => {});
+    api<{ enabled: boolean }>("/api/v4/daily-cold?view=progress")
+      .then((r) => {
+        if (!cancelled) setDailyColdEnabled(!!r.enabled);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [me]);
   const close = () => setOpen(false);
 
   if (error) {
@@ -63,6 +82,16 @@ export function Shell({ children }: { children: ReactNode }) {
       <NavLink href="/app/practice" icon={<Layers className="size-[18px]" />} active={path.startsWith("/app/practice")} onClick={close}>
         Practice
       </NavLink>
+      {mixedSetEnabled && (
+        <NavLink href="/app/mixed" icon={<Shuffle className="size-[18px]" />} active={path.startsWith("/app/mixed")} onClick={close}>
+          Mixed Set
+        </NavLink>
+      )}
+      {dailyColdEnabled && (
+        <NavLink href="/app/daily" icon={<Snowflake className="size-[18px]" />} active={path.startsWith("/app/daily")} onClick={close}>
+          Daily Cold
+        </NavLink>
+      )}
       <NavLink href="/readiness" icon={<Timer className="size-[18px]" />} active={path.startsWith("/readiness")} onClick={close}>
         Readiness check
       </NavLink>

@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { db } from "@/lib/db";
-import { checkSignature, signValue } from "@/lib/crypto";
+import { checkSignature, decryptSecret, encryptSecret, signValue } from "@/lib/crypto";
 import type { Intervention } from "./types";
 
 /**
@@ -158,4 +158,153 @@ export async function serverThinkSeconds(input: {
   // Use the earliest provable start.
   const earliest = starts.reduce((a, b) => (b.at < a.at ? b : a));
   return { seconds: Math.max(0, (now - earliest.at) / 1000), source: earliest.source };
+}
+
+// --------------------------------------------------------------------------- v5.1 prerequisite tune-up token
+
+/** Short-lived: the whole tune-up is a <= 3-minute flow; 2 hours leaves room for pauses. */
+export const TUNEUP_TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * Signed by GET /api/v4/tuneup (or the grade/attempts response that delivers an offer). Binds
+ * { userId, targetTemplateId: B, prereqTemplateId: A, offeredAt } so the micro-repair solo on A and the
+ * return attempt on B are linked server-side without trusting client-supplied template ids.
+ */
+export interface TuneupTokenPayload {
+  v: 1;
+  t: "tuneup";
+  userId: string;
+  targetTemplateId: string;
+  prereqTemplateId: string;
+  offeredAt: number;
+}
+
+export function issueTuneupToken(input: {
+  userId: string;
+  targetTemplateId: string;
+  prereqTemplateId: string;
+  offeredAt?: number;
+}): string {
+  const payload: TuneupTokenPayload = {
+    v: 1,
+    t: "tuneup",
+    userId: input.userId,
+    targetTemplateId: input.targetTemplateId,
+    prereqTemplateId: input.prereqTemplateId,
+    offeredAt: input.offeredAt ?? Date.now(),
+  };
+  return seal(payload);
+}
+
+/**
+ * Verify a tune-up token was issued to this user and is not expired. Optionally require that the
+ * template being graded is the prerequisite A (micro-repair solo) or the target B (return attempt).
+ */
+export function verifyTuneupToken(
+  token: unknown,
+  expect: { userId: string; prereqTemplateId?: string; targetTemplateId?: string },
+  now: number = Date.now(),
+): TuneupTokenPayload | null {
+  const p = unseal(token);
+  if (!p || p.v !== 1 || p.t !== "tuneup") return null;
+  if (p.userId !== expect.userId) return null;
+  if (typeof p.targetTemplateId !== "string" || typeof p.prereqTemplateId !== "string") return null;
+  if (expect.prereqTemplateId !== undefined && p.prereqTemplateId !== expect.prereqTemplateId) return null;
+  if (expect.targetTemplateId !== undefined && p.targetTemplateId !== expect.targetTemplateId) return null;
+  if (!fresh(p.offeredAt, TUNEUP_TOKEN_TTL_MS, now)) return null;
+  return p as unknown as TuneupTokenPayload;
+}
+
+// --------------------------------------------------------------------------- v5.1 mixed-set item token
+
+/** Mixed-set items expire after 2 hours. */
+export const MIXED_ITEM_TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
+const MIXED_ITEM_TOKEN_PREFIX = "v5m1.";
+
+/**
+ * Payload of a mixed-set item token. Encrypted (AES-256-GCM, authenticated), not merely signed, so the
+ * client cannot base64-decode it to learn the template, method family or accepted alternatives.
+ */
+export interface MixedItemTokenPayload {
+  v: 1;
+  t: "mixed_item";
+  userId: string;
+  cluster: string;
+  templateId: string;
+  templateKey: string;
+  seed: number;
+  methodFamily: string;
+  acceptedMethodFamilies: string[];
+  /** Whether the method picker was hidden when this item was served. */
+  fadeMethodPrompt: boolean;
+  issuedAt: number;
+}
+
+/** Issue an opaque mixed-set item token: `v5m1.<iv>.<tag>.<ciphertext>`. */
+export function issueMixedItemToken(input: {
+  userId: string;
+  cluster: string;
+  templateId: string;
+  templateKey: string;
+  seed: number;
+  methodFamily: string;
+  acceptedMethodFamilies: string[];
+  fadeMethodPrompt?: boolean;
+  issuedAt?: number;
+}): string {
+  const payload: MixedItemTokenPayload = {
+    v: 1,
+    t: "mixed_item",
+    userId: input.userId,
+    cluster: input.cluster,
+    templateId: input.templateId,
+    templateKey: input.templateKey,
+    seed: input.seed,
+    methodFamily: input.methodFamily,
+    acceptedMethodFamilies: [...input.acceptedMethodFamilies],
+    fadeMethodPrompt: input.fadeMethodPrompt ?? false,
+    issuedAt: input.issuedAt ?? Date.now(),
+  };
+  const blob = encryptSecret(JSON.stringify(payload)); // "v1.<iv>.<tag>.<ciphertext>"
+  return MIXED_ITEM_TOKEN_PREFIX + blob.slice("v1.".length);
+}
+
+/**
+ * Decrypt and verify a mixed-set item token: authentic, issued to this user, not expired.
+ * Returns null for forged, tampered, other-user or expired tokens.
+ */
+export function verifyMixedItemToken(
+  token: unknown,
+  expect: { userId: string },
+  now: number = Date.now(),
+): MixedItemTokenPayload | null {
+  if (typeof token !== "string" || token.length < 8 || token.length > 4000) return null;
+  if (!token.startsWith(MIXED_ITEM_TOKEN_PREFIX)) return null;
+  let p: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(decryptSecret("v1." + token.slice(MIXED_ITEM_TOKEN_PREFIX.length)));
+    if (!parsed || typeof parsed !== "object") return null;
+    p = parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (p.v !== 1 || p.t !== "mixed_item") return null;
+  if (typeof p.userId !== "string" || p.userId !== expect.userId) return null;
+  if (typeof p.cluster !== "string" || typeof p.templateId !== "string" || typeof p.templateKey !== "string") return null;
+  if (typeof p.methodFamily !== "string") return null;
+  if (!Array.isArray(p.acceptedMethodFamilies) || !p.acceptedMethodFamilies.every((f) => typeof f === "string")) return null;
+  if (!isSeed(p.seed) || !fresh(p.issuedAt, MIXED_ITEM_TOKEN_TTL_MS, now)) return null;
+  return {
+    v: 1,
+    t: "mixed_item",
+    userId: p.userId,
+    cluster: p.cluster,
+    templateId: p.templateId,
+    templateKey: p.templateKey,
+    seed: p.seed,
+    methodFamily: p.methodFamily,
+    acceptedMethodFamilies: p.acceptedMethodFamilies as string[],
+    fadeMethodPrompt: p.fadeMethodPrompt === true,
+    issuedAt: p.issuedAt as number,
+  };
 }

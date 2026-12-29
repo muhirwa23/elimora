@@ -4,7 +4,8 @@ import { activeMemberships, isStaff, membershipIn, requireUser, type Viewer } fr
 import { badRequest, forbidden, notFound, readJson, route } from "@/lib/http";
 import { rateLimit } from "@/lib/ratelimit";
 import { ensureAlgojuaIpTemplatesSeeded, generateVariant } from "@/lib/v4/sympy";
-import { nextMasteryTransition, scheduleSpacedRecheck } from "@/lib/v4/coaching";
+import { nextMasteryTransition } from "@/lib/v4/coaching";
+import { scheduleVerifiedSoloRecheck } from "@/lib/v4/fsrs-retention";
 import { MAX_SEED } from "@/lib/v4/types";
 
 export const PASS_RATIO = 0.7;
@@ -32,8 +33,9 @@ function staffOf(user: Viewer, institutionId: string | null | undefined): boolea
 export async function promoteVerifiedSolo(userId: string, syllabusCodes: string[]): Promise<void> {
   const sql = db();
   const now = new Date();
-  const due = scheduleSpacedRecheck(now);
   for (const code of syllabusCodes) {
+    // v5.1 Sprint 4: per-learner FSRS re-check (kept within the legacy 14–21 day window) when V51_DAILY_COLD is on.
+    const due = await scheduleVerifiedSoloRecheck(userId, code, now);
     const [m] = await sql<{ state: "not_started" | "practiced_with_help" | "verified_solo" }[]>`
       select state from mastery_records where user_id = ${userId} and syllabus_code = ${code}`;
     const next = nextMasteryTransition({ currentState: m?.state ?? "not_started", solvedSolo: true, isProctored: true });

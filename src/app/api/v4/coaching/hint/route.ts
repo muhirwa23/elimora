@@ -3,7 +3,17 @@ import { db } from "@/lib/db";
 import { activeMemberships, requireUser, aiAllowed } from "@/lib/auth";
 import { badRequest, forbidden, notFound, readJson, route } from "@/lib/http";
 import { rateLimit } from "@/lib/ratelimit";
-import { ensureAlgojuaIpTemplatesSeeded, generateVariant, listEngineTemplates } from "@/lib/v4/sympy";
+import {
+  ensureAlgojuaIpTemplatesSeeded,
+  extractOriginalEquation,
+  generateVariant,
+  listEngineTemplates,
+  localizeStepError,
+  MAX_LOCALIZATION_STEP_CHARS,
+  MAX_LOCALIZATION_STEPS,
+  type StepLocalization,
+} from "@/lib/v4/sympy";
+import { isStepLocalizationEnabled } from "@/lib/v4/flags";
 import { hasOpenProctoredQuiz, loadVisibleTemplate } from "@/lib/v4/access";
 import { issueInterventionToken, serverThinkSeconds } from "@/lib/v4/tokens";
 import { TERM_CAP_TUTOR_TURNS } from "@/lib/v4/coaching";
@@ -32,6 +42,16 @@ const Body = z.object({
   polishWording: z.boolean().optional(),
   /** Present only if the client is inside a proctored quiz: help is always refused there. */
   quizId: z.string().uuid().optional(),
+  /** v5.1 Sprint 1: optional intermediate lines the learner wrote (step localization). */
+  intermediateSteps: z.array(z.string().max(MAX_LOCALIZATION_STEP_CHARS)).max(MAX_LOCALIZATION_STEPS).optional(),
+  /** v5.1: optional starting equation; defaults to the equation extracted from the problem prompt. */
+  originalEq: z.string().trim().max(600).optional(),
+  /** v5.1 polish: 1-click Socratic nudge after a miss (deterministic method-level nudge, no why-gate). */
+  quickNudge: z.boolean().optional(),
+  /** v5.1 polish: learner asks for the short faded worked example of a similar problem right after a miss. */
+  requestWorkedExample: z.boolean().optional(),
+  /** Optional variable for localization (single letter). */
+  variable: z.string().trim().regex(/^[A-Za-z]$/).optional(),
 });
 
 /** Term key for the per-student caps: calendar year. */
@@ -99,6 +119,129 @@ async function bumpHelp(userId: string, syllabusCode: string): Promise<void> {
       last_active_at = now(), updated_at = now()`;
 }
 
+type HintTemplate = NonNullable<Awaited<ReturnType<typeof loadVisibleTemplate>>>;
+
+/** Deterministic fallback nudge for a localized step check (never contains an answer). */
+export function localizationFallbackNudge(loc: StepLocalization): string {
+  if (loc.status === "all_equivalent") {
+    return "Your written steps stay equivalent to the original problem, so check the arithmetic and simplification in your final answer.";
+  }
+  if (loc.status === "parse_error") {
+    const n = (loc.first_error_index ?? 0) + 1;
+    return `Step ${n} could not be read as maths. Can you rewrite that line clearly and compare it with the line before it?`;
+  }
+  const n = (loc.first_error_index ?? 0) + 1;
+  return `Look at the move into your step ${n}: what did you do to both sides there, and does the line before it still balance after that change?`;
+}
+
+/** Keep only the first sentence of a model nudge. */
+function firstSentence(text: string): string {
+  const m = /^.*?[.?!](?=\s|$)/.exec(text.trim());
+  return (m ? m[0] : text).trim();
+}
+
+/**
+ * v5.1 Sprint 1: deterministic step localization runs BEFORE MODEL_REASONING; the model only phrases a
+ * one-sentence Socratic nudge about the exact broken transition that SymPy found.
+ */
+async function localizeHint(input: {
+  userId: string;
+  aiOk: boolean;
+  institutionId: string | null;
+  template: HintTemplate;
+  seed: number;
+  steps: string[];
+  originalEq?: string;
+  variable?: string;
+  lastAnswer: string;
+  wrongCount: number;
+}): Promise<Response> {
+  if (input.wrongCount === 0) throw badRequest("Submit an attempt before checking your steps.");
+  const variant = await generateVariant(input.template.templateKey, input.seed);
+  const originalEq = input.originalEq?.trim() || extractOriginalEquation(variant.promptLatex, variant.prompt);
+  const loc = await localizeStepError({ originalEq, studentSteps: input.steps, variable: input.variable ?? "x" });
+
+  const cap = await bumpTutorTurn(input.userId);
+  if (!cap.allowed) {
+    return Response.json({ action: "term_cap_reached", error: cap.error, errorLocalization: loc }, { status: 429 });
+  }
+
+  let diagnosis: string;
+  if (loc.status === "error_localized") {
+    const n = (loc.first_error_index ?? 0) + 1;
+    diagnosis = [
+      `Deterministic SymPy check: the student's step ${n} is the FIRST line that breaks equivalence.`,
+      `Broken transition: "${loc.previous_step ?? originalEq}" -> "${loc.broken_step ?? ""}"`,
+      `first_error_index: ${loc.first_error_index}`,
+      `Reason: ${loc.reason}`,
+      "Point the student at exactly this transition.",
+    ].join("\n");
+  } else if (loc.status === "all_equivalent") {
+    diagnosis =
+      "Deterministic SymPy check: the student's intermediate steps are all algebraically valid and equivalent to the original problem. " +
+      "Only the final arithmetic or simplification needs checking.";
+  } else if (loc.status === "parse_error") {
+    diagnosis = [
+      `Deterministic SymPy check: step ${(loc.first_error_index ?? 0) + 1} could not be parsed as maths.`,
+      `Previous valid line: "${loc.previous_step ?? originalEq}"`,
+      `Unreadable line: "${loc.broken_step ?? ""}"`,
+      "Ask the student to rewrite that line clearly.",
+    ].join("\n");
+  } else {
+    diagnosis = `Deterministic SymPy check could not analyse the starting problem (${loc.reason}). Give a general method-level nudge.`;
+  }
+
+  let raw = "";
+  let slotVersions: Record<string, string> = {};
+  if (input.aiOk) {
+    try {
+      const res = await callModelSlot({
+        slot: "reasoning",
+        institutionId: input.institutionId,
+        userId: input.userId,
+        maxTokens: 120,
+        systemPrompt:
+          "You are a Socratic math coach. A deterministic computer algebra check has already located where the student's work breaks. " +
+          "Write exactly ONE short Socratic sentence (a question or nudge) that points the student at that specific transition. " +
+          "Do not contradict the check, never give the final answer, never solve the problem, never grade.",
+        userPrompt: [
+          `Topic: ${input.template.topic} — ${input.template.title}`,
+          `Problem: ${variant.prompt}`,
+          `Starting line: ${originalEq}`,
+          `Student steps:\n${input.steps.map((l, i) => `${i + 1}. ${l}`).join("\n")}`,
+          `Student final answer: ${input.lastAnswer}`,
+          diagnosis,
+        ].join("\n"),
+      });
+      raw = res.text;
+      slotVersions = res.slotVersionRecord;
+    } catch {
+      raw = "";
+    }
+  }
+  const hint =
+    firstSentence(sanitizeSocraticHint(raw, variant.answerLatex)) || localizationFallbackNudge(loc);
+  const submissionId = await markIntervention(input.userId, input.template.id, input.seed, "hint", { slotVersions });
+  await bumpHelp(input.userId, input.template.syllabusCode);
+  return Response.json(
+    {
+      action: "give_socratic_hint",
+      hint,
+      submissionId,
+      tutorTurnsRemaining: cap.remaining,
+      originalEq,
+      errorLocalization: { ...loc, originalEq, studentSteps: input.steps },
+      interventionToken: issueInterventionToken({
+        userId: input.userId,
+        templateId: input.template.id,
+        seed: input.seed,
+        intervention: "hint",
+      }),
+    },
+    { headers: { "Cache-Control": "no-store" } },
+  );
+}
+
 /**
  * POST /api/v4/coaching/hint
  * 2-step coaching loop, decided by the pure state machine in coaching.ts:
@@ -129,7 +272,24 @@ export const POST = route(async (req) => {
     order by created_at asc`;
   const last = attempts[attempts.length - 1];
   if (last?.isCorrect) throw badRequest("You already solved this problem. Try a fresh one.");
+
   const wrongCount = attempts.filter((a) => !a.isCorrect).length;
+
+  const learnerSteps = (body.intermediateSteps ?? []).map((l) => l.trim()).filter(Boolean);
+  if (isStepLocalizationEnabled() && learnerSteps.length > 0) {
+    return localizeHint({
+      userId: user.id,
+      aiOk: aiAllowed(user),
+      institutionId: activeMemberships(user)[0]?.institutionId ?? null,
+      template,
+      seed: body.seed,
+      steps: learnerSteps,
+      originalEq: body.originalEq,
+      variable: body.variable,
+      lastAnswer: last?.submittedLatex ?? "",
+      wrongCount,
+    });
+  }
 
   // Server-side think time only: from the signed variantToken's issuedAtMs, or the first recorded attempt
   // on this problem. The client-supplied thinkSeconds is ignored.
@@ -141,6 +301,28 @@ export const POST = route(async (req) => {
   });
   const thinkSeconds = think.seconds;
   const stuck = body.stuck === true;
+  const quickNudge = body.quickNudge === true;
+  const requestWorkedExample = body.requestWorkedExample === true;
+
+  if ((quickNudge || requestWorkedExample) && wrongCount === 0) {
+    throw badRequest("Submit an attempt before asking for help.");
+  }
+
+  if (quickNudge && wrongCount >= 1) {
+    // Productive struggle: a supportive 1-click nudge right after a miss. Deterministic, so it is always
+    // available, and it is a method-level question that never contains the answer.
+    const submissionId = await markIntervention(user.id, template.id, body.seed, "hint", {});
+    await bumpHelp(user.id, template.syllabusCode);
+    return Response.json(
+      {
+        action: "give_socratic_hint",
+        hint: fallbackHint(template.methodTags, template.topic),
+        submissionId,
+        interventionToken: issueInterventionToken({ userId: user.id, templateId: template.id, seed: body.seed, intervention: "hint" }),
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
 
   if (stuck) {
     const timer = validateThinkTimer(thinkSeconds);
@@ -155,7 +337,7 @@ export const POST = route(async (req) => {
   }
 
   const decision = decideCoachingStep({
-    attemptNumber: stuck ? Math.max(1, wrongCount) : wrongCount,
+    attemptNumber: stuck || requestWorkedExample ? Math.max(2, wrongCount) : wrongCount,
     isCorrect: false,
     thinkSeconds,
     requestedStuck: stuck,

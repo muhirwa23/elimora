@@ -8,6 +8,15 @@ import { hasOpenProctoredQuiz, loadVisibleTemplate } from "@/lib/v4/access";
 import { verifyInterventionToken } from "@/lib/v4/tokens";
 import { nextMasteryTransition, shouldTriggerSpotCheck, type MasteryState } from "@/lib/v4/coaching";
 import { MAX_SEED, type Intervention } from "@/lib/v4/types";
+import { verifyTuneupToken } from "@/lib/v4/tokens";
+import { isPrereqTuneupEnabled } from "@/lib/v4/flags";
+import {
+  TUNEUP_FLOWS,
+  linkReturnAttempt,
+  recordMicroRepairResult,
+  tuneupAfterFailedAttempt,
+  type TuneupFlow,
+} from "@/lib/v4/prereq-tuneup";
 import { assertLabQuizOpen, promoteVerifiedSolo } from "../proctored/route";
 
 const Body = z.object({
@@ -30,6 +39,11 @@ const Body = z.object({
   interventionToken: z.string().max(2000).optional(),
   /** Set when this attempt is part of a proctored computer-lab quiz. */
   quizId: z.string().uuid().optional(),
+  /** v5.1: practice flow, stored in attempt_submissions.flow. */
+  flow: z.enum(TUNEUP_FLOWS).optional(),
+  /** v5.1: signed tune-up token linking a return attempt on B to a passed tune-up on prerequisite A. */
+  tuneupToken: z.string().max(2000).optional(),
+  misconceptionTag: z.string().trim().max(80).optional(),
 });
 
 export interface AttemptRow {
@@ -165,6 +179,47 @@ export const POST = route(async (req) => {
     [row] = await insertSubmission(sql);
   }
   const submissionId = row.id;
+  const flow: TuneupFlow = proctored ? "practice" : (body.flow ?? "practice");
+  if (flow !== "practice") {
+    await sql`update attempt_submissions set flow = ${flow} where id = ${submissionId}`;
+  }
+
+  // ---- v5.1 prerequisite tune-up (feature-flagged, never in proctored mode)
+  const tuneupExtra: Record<string, unknown> = {};
+  if (!proctored && isPrereqTuneupEnabled()) {
+    const tuneupTok = body.tuneupToken ?? body.interventionToken;
+    if (flow === "micro_repair") {
+      const tok = verifyTuneupToken(tuneupTok, { userId: user.id, prereqTemplateId: template.id });
+      if (tok) {
+        await recordMicroRepairResult({ userId: user.id, token: tok, submissionId, passed: grade.isCorrect });
+        tuneupExtra.tuneupPassed = grade.isCorrect;
+        tuneupExtra.returnToTargetTemplateId = tok.targetTemplateId;
+      }
+    } else {
+      if (body.tuneupToken) {
+        const linked = await linkReturnAttempt({
+          userId: user.id,
+          templateId: template.id,
+          submissionId,
+          isCorrect: grade.isCorrect,
+          tuneupToken: body.tuneupToken,
+        });
+        if (linked) tuneupExtra.tuneupReturn = { linked: true, solvedFreshSolo: linked.solvedFreshSolo, tuneupPassed: linked.tuneupPassed };
+      }
+      if (!grade.isCorrect && flow === "practice" && !body.tuneupToken) {
+        Object.assign(
+          tuneupExtra,
+          await tuneupAfterFailedAttempt({
+            userId: user.id,
+            templateId: template.id,
+            flow,
+            submissionId,
+            misconceptionTag: body.misconceptionTag,
+          }),
+        );
+      }
+    }
+  }
 
   // ---- solo_outcomes: link this fresh-seed attempt to the intervention that preceded it.
   // Only server-confirmed help counts, and each submission / intervention yields at most one outcome.
@@ -263,6 +318,8 @@ export const POST = route(async (req) => {
       freshSeed: freshSeed(body.seed, variant.isomorphicSeed),
       isFirstAttemptOnTopic: templateAttempts === 1,
       proctored,
+      flow,
+      ...tuneupExtra,
     },
     { headers: { "Cache-Control": "no-store" } },
   );

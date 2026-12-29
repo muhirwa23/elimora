@@ -43,7 +43,20 @@ export interface EngineTemplate {
   isProof: boolean;
   trackTags: string[];
   unverifiedTrackTags: string[];
+  /** v5.1: canonical method slug (e.g. "compound_interest"). */
+  methodFamily?: string | null;
+  /** v5.1: method families that validly solve this template (always includes methodFamily when set). */
+  acceptedMethodFamilies?: string[];
+  /** v5.1: one of tvm_discounting, ratios_returns, equation_types, cost_of_capital. */
+  confusableCluster?: string | null;
+  /** v5.1: other method families in the same cluster that learners confuse with this one. */
+  confusableFamilies?: string[];
+  /** v5.1: at most 2 upstream template keys. */
+  prerequisiteIds?: string[];
 }
+
+/** Alias used by the v5.1 template metadata sync. */
+export type EngineTemplateMeta = EngineTemplate;
 
 /** A worked example with different numbers but the same method. Server-side only. */
 export interface IsomorphicExample {

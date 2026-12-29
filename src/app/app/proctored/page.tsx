@@ -190,8 +190,8 @@ export default function ProctoredPage() {
             <strong style={{ display: "block", fontSize: 16 }}>No proctored quizzes scheduled</strong>
             <p style={{ margin: "6px 0 0", opacity: 0.8, fontSize: 14 }}>
               {staff.length > 0
-                ? "Proctored lab quizzes you create for your learners will be listed here."
-                : "Proctored lab quizzes appear here when an instructor schedules one for you. Until then, keep practising in the Practice Arena."}
+                ? "You get visibility into which problems each student solved cold, without AI. Proctored lab quizzes you create for your learners will be listed here."
+                : "Proctored lab quizzes appear here when an instructor schedules one for you. Until then, keep practising in the Practice Arena and build your cold-solve confidence."}
             </p>
           </div>
         )}

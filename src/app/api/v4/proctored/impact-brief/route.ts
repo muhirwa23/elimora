@@ -114,7 +114,8 @@ export const GET = route(async (req) => {
   const [so] = await sql<{ n: number; solved: number }[]>`
     select count(*)::int as n, count(*) filter (where so.solved_fresh_solo)::int as solved
     from solo_outcomes so
-    join memberships mm on mm.user_id = so.user_id and mm.institution_id = ${institutionId} and mm.status = 'active'`;
+    join memberships mm on mm.user_id = so.user_id and mm.institution_id = ${institutionId} and mm.status = 'active'
+    where so.topic not like 'prereq\_tuneup:%'`;
 
   const learners = await sql<{ lastActiveAt: Date | null }[]>`
     select max(mr.last_active_at) as last_active_at

@@ -23,6 +23,7 @@ import {
 import { api, useApi, useMe, type Me } from "@/lib/client/api";
 import { AddMaterial, type MaterialTab } from "@/components/AddMaterial";
 import { HomeOmnibox } from "@/components/HomeOmnibox";
+import { ColdSolveProgressCard } from "@/components/v4/ColdSolveProgressCard";
 import { learnGreeting } from "@/lib/client/omnibox";
 import { Badge, Button, Card, cn, ErrorNote, Input, Label, Modal, Segmented, Spinner } from "@/components/ui";
 
@@ -339,6 +340,8 @@ function HomeInner() {
       )}
 
       <HomeOmnibox greeting={learnGreeting(me.user.name)} spaceId={defaultSpace} onOpenMaterial={openAdd} onJoinCode={() => setJoinOpen(true)} />
+
+      <ColdSolveProgressCard />
 
       {brandNew && isStaff && (
         <div className="mt-6">
