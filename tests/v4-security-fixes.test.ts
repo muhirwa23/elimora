@@ -216,7 +216,11 @@ describe("server-verified intervention / walkthroughViewed", () => {
     const forged = await json(await attempts.POST(post("/api/v4/attempts", {
       templateId: LINEAR, seed: 112, submittedLatex: await wrongFor(LINEAR, 112), interventionToken: tok.slice(0, -2) + "zz",
     }), undefined as never));
-    expect(forged.body.intervention).toBe("none");
+    // u genuinely viewed the walkthrough on line 211, so the server still marks the attempt as helped (not cold),
+    // while refusing to fabricate a solo_outcomes row from the tampered token.
+    expect(forged.body.intervention).toBe("walkthrough");
+    expect(forged.body.solvedSolo).toBe(false);
+    expect(forged.body.soloOutcome).toBeNull();
 
     const solo = await json(await attempts.POST(post("/api/v4/attempts", {
       templateId: LINEAR, seed: 113, submittedLatex: await answerFor(LINEAR, 113), interventionToken: tok,

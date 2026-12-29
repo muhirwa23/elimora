@@ -105,6 +105,9 @@ export interface EngineVariant {
   seed: number;
   prompt: string;
   promptLatex: string;
+  /** v5.1: method-neutral stem used only inside unlabeled mixed sets (never names the method). */
+  mixedPrompt?: string;
+  mixedPromptLatex?: string;
   unit: string | null;
   methodTags: string[];
   canonicalExpr: string;

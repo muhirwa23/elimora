@@ -63,7 +63,9 @@ export interface CandidateTransferScore {
   interventions: number;
   freshSeedColdTransferRate: number;
   delayedRetentionChecks: number;
-  delayedRetentionRate: number;
+  /** Null when delayedRetentionChecks === 0 so new candidates aren't penalised as 0% retention. */
+  delayedRetentionRate: number | null;
+  delayedRetentionMissing: boolean;
   blendedOutcome: number;
   /** Primary ranking score: freshSeedColdTransferRate * 0.6 + delayedRetentionRate * 0.4 (same as blendedOutcome). */
   compositeTransferScore: number;
@@ -110,8 +112,11 @@ export function scoreTransferCandidates(candidates: TransferCandidate[], rows: T
         if (d.passed) passed++;
       }
     }
-    const delayedRetentionRate = rate(passed, checks);
-    const blendedOutcome = freshSeedColdTransferRate * TRANSFER_WEIGHT + delayedRetentionRate * RETENTION_WEIGHT;
+    const delayedRetentionMissing = checks === 0;
+    const delayedRetentionRate = delayedRetentionMissing ? null : rate(passed, checks);
+    const blendedOutcome = delayedRetentionMissing
+      ? freshSeedColdTransferRate
+      : freshSeedColdTransferRate * TRANSFER_WEIGHT + (delayedRetentionRate as number) * RETENTION_WEIGHT;
     const cost = Number.isFinite(c.costPerInterventionUsd) && c.costPerInterventionUsd > 0 ? c.costPerInterventionUsd : 0;
     // A zero-cost candidate is scored per a tiny floor so the ranking stays finite and deterministic.
     const transferPerDollar = blendedOutcome / Math.max(cost, 1e-6);
@@ -121,7 +126,8 @@ export function scoreTransferCandidates(candidates: TransferCandidate[], rows: T
       interventions: mine.length,
       freshSeedColdTransferRate: round(freshSeedColdTransferRate),
       delayedRetentionChecks: checks,
-      delayedRetentionRate: round(delayedRetentionRate),
+      delayedRetentionRate: delayedRetentionRate === null ? null : round(delayedRetentionRate),
+      delayedRetentionMissing,
       blendedOutcome: round(blendedOutcome),
       compositeTransferScore: round(blendedOutcome),
       costPerInterventionUsd: c.costPerInterventionUsd,
@@ -304,7 +310,7 @@ function formatReport(r: TransferEvalReport): string {
   ];
   for (const c of r.candidates) {
     lines.push(
-      `  #${c.rank} ${c.candidateId.padEnd(28)} n=${String(c.interventions).padStart(4)}  composite=${(c.compositeTransferScore * 100).toFixed(1)}%  fresh=${(c.freshSeedColdTransferRate * 100).toFixed(1)}%  delayed=${(c.delayedRetentionRate * 100).toFixed(1)}% (n=${c.delayedRetentionChecks})  cost=$${c.costPerInterventionUsd}  per$=${c.transferPerDollar}`,
+      `  #${c.rank} ${c.candidateId.padEnd(28)} n=${String(c.interventions).padStart(4)}  composite=${(c.compositeTransferScore * 100).toFixed(1)}%  fresh=${(c.freshSeedColdTransferRate * 100).toFixed(1)}%  delayed=${c.delayedRetentionRate === null ? "n/a" : `${(c.delayedRetentionRate * 100).toFixed(1)}%`} (n=${c.delayedRetentionChecks})  cost=$${c.costPerInterventionUsd}  per$=${c.transferPerDollar}`,
     );
   }
   lines.push(`  winner: ${r.winner ?? "none"}`);

@@ -47,7 +47,9 @@ interface ErrorLocalization {
   previous_step: string | null;
   broken_step: string | null;
   all_steps_equivalent: boolean;
-  reason: string;
+  error_category?: string;
+  extraneous_roots_introduced?: boolean;
+  reason?: string;
   originalEq?: string;
   studentSteps?: string[];
 }
@@ -831,8 +833,16 @@ export function PracticeArena({ initialTemplate, initialTrack }: { initialTempla
                           </ol>
                           <p style={{ fontSize: 13, margin: "6px 0 0", color: stepResult.localization.all_steps_equivalent ? C.moss : C.coral }}>
                             {stepResult.localization.all_steps_equivalent
-                              ? "Your intermediate steps match the original problem."
-                              : stepResult.localization.reason}
+                              ? stepResult.localization.extraneous_roots_introduced
+                                ? "Your steps are valid, but check any candidate solutions back in the original equation."
+                                : "Your intermediate steps match the original problem."
+                              : stepResult.localization.error_category === "sign_error"
+                                ? "Check the signs when moving or combining terms in this step."
+                                : stepResult.localization.error_category === "arithmetic_error"
+                                  ? "Check the arithmetic between this line and the previous line."
+                                  : stepResult.localization.error_category === "parse_error"
+                                    ? "This line could not be read as maths. Rewrite it clearly."
+                                    : "This step is not algebraically equivalent to the previous line."}
                           </p>
                           {stepResult.nudge && (
                             <div style={{ background: C.lime, borderRadius: 12, padding: 12, marginTop: 8 }}>

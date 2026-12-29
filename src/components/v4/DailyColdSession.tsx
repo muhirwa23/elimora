@@ -20,6 +20,7 @@ interface DailyItem {
   answerKind: string;
   unit: string | null;
   source: "due_recheck" | "calibrated_practice";
+  dailyColdToken?: string;
 }
 
 interface Session {
@@ -82,7 +83,7 @@ export function DailyColdSession() {
     try {
       const r = await api<ItemResult>("/api/v4/grade", {
         method: "POST",
-        body: { templateId: item.templateId, seed: item.seed, submittedLatex: answer, flow: "daily_cold" },
+        body: { templateId: item.templateId, seed: item.seed, submittedLatex: answer, flow: "daily_cold", dailyColdToken: item.dailyColdToken },
       });
       setResult({ isCorrect: !!r.isCorrect });
       setResults((prev) => [...prev, !!r.isCorrect]);

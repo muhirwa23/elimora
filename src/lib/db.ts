@@ -33,3 +33,12 @@ export function db(): Sql {
   if (!globalForDb.elimoraSql) globalForDb.elimoraSql = create();
   return globalForDb.elimoraSql;
 }
+
+/** Close and clear the shared connection pool (used by test teardown and clean shutdown). */
+export async function closeDb(): Promise<void> {
+  const current = globalForDb.elimoraSql;
+  globalForDb.elimoraSql = undefined;
+  if (current) {
+    await current.end({ timeout: 5 });
+  }
+}

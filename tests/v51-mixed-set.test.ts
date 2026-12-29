@@ -255,7 +255,7 @@ describe("unlock gating", () => {
     await qualify(u, "personal-wacc-1");
     const list = await json(await mixed.GET(get("/api/v4/mixed-set"), undefined as never));
     const coc = list.body.clusters.find((c: { cluster: string }) => c.cluster === "cost_of_capital");
-    expect(coc).toMatchObject({ unlocked: false, qualifiedFamiliesCount: 2, totalFamiliesCount: 2 });
+    expect(coc).toMatchObject({ unlocked: false, qualifiedFamiliesCount: 2, totalFamiliesCount: 3 });
     expect((await getItem("cost_of_capital")).status).toBe(403);
   });
 });

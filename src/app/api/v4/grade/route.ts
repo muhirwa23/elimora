@@ -5,7 +5,8 @@ import { badRequest, forbidden, notFound, readJson, route } from "@/lib/http";
 import { rateLimit } from "@/lib/ratelimit";
 import { ensureAlgojuaIpTemplatesSeeded, generateVariant, gradeWithSympy, listEngineTemplates } from "@/lib/v4/sympy";
 import { hasOpenProctoredQuiz, loadVisibleTemplate } from "@/lib/v4/access";
-import { verifyTuneupToken } from "@/lib/v4/tokens";
+import { verifyDailyColdToken, verifyTuneupToken } from "@/lib/v4/tokens";
+import { deriveServerHelp } from "@/lib/v4/help-events";
 import {
   TUNEUP_FLOWS,
   linkReturnAttempt,
@@ -28,6 +29,8 @@ const Body = z.object({
   tuneupToken: z.string().max(2000).optional(),
   /** v5.1: token returned by POST /api/v4/tuneup complete_return (same signed tune-up token). */
   interventionToken: z.string().max(2000).optional(),
+  /** v5.1: server-signed token authorising flow = 'daily_cold' for (user, template, seed). */
+  dailyColdToken: z.string().max(2000).optional(),
   misconceptionTag: z.string().trim().max(80).optional(),
   /** v5.1 Sprint 3: encrypted mixed-set item token (flow = 'mixed_gate'). */
   itemToken: z.string().max(4000).optional(),
@@ -94,7 +97,31 @@ export const POST = route(async (req) => {
   };
 
   const tuneupOn = isPrereqTuneupEnabled();
-  const hasToken = !!(body.tuneupToken || body.interventionToken);
+  // Fix 6: validate server-issued flow tokens BEFORE writing anything to attempt_submissions.
+  let verifiedMicroRepairToken: ReturnType<typeof verifyTuneupToken> = null;
+  if (flow === "micro_repair") {
+    if (!tuneupOn) throw forbidden("Prerequisite tune-ups aren't available right now.");
+    verifiedMicroRepairToken = verifyTuneupToken(body.tuneupToken ?? body.interventionToken, {
+      userId: user.id,
+      prereqTemplateId: template.id,
+    });
+    if (!verifiedMicroRepairToken) throw badRequest("This tune-up link is invalid or has expired.");
+  }
+  if (flow === "daily_cold") {
+    const dcTok = verifyDailyColdToken(body.dailyColdToken, { userId: user.id, templateId: template.id, seed });
+    if (!dcTok) throw forbidden("A valid daily cold session token is required for daily_cold submissions.");
+  }
+
+  // Fix 2: derive solved_solo, hint_shown, isomorphic_shown, walkthrough_viewed, and intervention strictly server-side.
+  const help = await deriveServerHelp({
+    userId: user.id,
+    templateId: template.id,
+    seed,
+    interventionToken: body.interventionToken,
+  });
+  const solvedSolo = grade.isCorrect && !help.helped;
+
+  const hasToken = !!(body.tuneupToken || body.interventionToken || body.dailyColdToken);
   const shouldRecord = body.record ?? (body.flow !== undefined || hasToken);
   let submissionId: string | null = null;
   if (shouldRecord) {
@@ -105,33 +132,42 @@ export const POST = route(async (req) => {
       where user_id = ${user.id} and template_id = ${template.id} and seed = ${seed} and quiz_id is null`;
     const [row] = await sql<{ id: string }[]>`
       insert into attempt_submissions
-        (user_id, template_id, seed, attempt_number, submitted_latex, normalized_expr, is_correct, solved_solo, flow)
+        (user_id, template_id, seed, attempt_number, submitted_latex, normalized_expr, is_correct,
+         hint_shown, isomorphic_shown, walkthrough_viewed, intervention, solved_solo, flow)
       values (${user.id}, ${template.id}, ${seed}, ${priorSameSeed + 1}, ${body.submittedLatex},
-              ${grade.normalizedExpr ?? null}, ${grade.isCorrect}, ${grade.isCorrect}, ${flow})
+              ${grade.normalizedExpr ?? null}, ${grade.isCorrect},
+              ${help.hintShown}, ${help.isomorphicShown}, ${help.walkthroughViewed}, ${help.intervention},
+              ${solvedSolo}, ${flow})
       returning id`;
     submissionId = row.id;
   }
 
-  const extra: Record<string, unknown> = { flow, ...(submissionId ? { submissionId } : {}) };
+  const extra: Record<string, unknown> = {
+    flow,
+    solvedSolo,
+    intervention: help.intervention,
+    ...(submissionId ? { submissionId } : {}),
+  };
 
   // v5.1 Sprint 4: a daily cold submission reschedules the FSRS re-check (mastery_records.recheck_due_at).
   if (flow === "daily_cold" && submissionId && isDailyColdEnabled()) {
-    const scheduled = await rescheduleRecheckAfterColdAttempt(user.id, template.id);
+    const scheduled = await rescheduleRecheckAfterColdAttempt(user.id, template.id, new Date(), {
+      isCorrect: grade.isCorrect,
+      helped: help.helped,
+    });
     if (scheduled) {
       extra.recheckDueAt = scheduled.recheck.nextRecheckAt.toISOString();
       extra.scaffoldingFadeLevel = scheduled.recheck.scaffoldingFadeLevel;
     }
   }
 
-  if (tuneupOn && flow === "micro_repair") {
+  if (tuneupOn && flow === "micro_repair" && verifiedMicroRepairToken) {
     // Max 1 hop: the micro-repair solo never produces another tune-up offer.
-    const token = verifyTuneupToken(body.tuneupToken ?? body.interventionToken, { userId: user.id, prereqTemplateId: template.id });
-    if (!token) throw badRequest("This tune-up link is invalid or has expired.");
     if (submissionId) {
-      await recordMicroRepairResult({ userId: user.id, token, submissionId, passed: grade.isCorrect });
+      await recordMicroRepairResult({ userId: user.id, token: verifiedMicroRepairToken, submissionId, passed: grade.isCorrect });
     }
     extra.tuneupPassed = grade.isCorrect;
-    extra.returnToTargetTemplateId = token.targetTemplateId;
+    extra.returnToTargetTemplateId = verifiedMicroRepairToken.targetTemplateId;
     extra.tuneupToken = body.tuneupToken ?? body.interventionToken;
   } else if (tuneupOn && submissionId) {
     if (hasToken) {

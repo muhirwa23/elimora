@@ -27,7 +27,7 @@ const EXPECTED_KEYS = [
   // v5 general finance & accounting math skills
   "fin_pv_fv_annuity", "fin_irr_two_period", "fin_bond_price", "fin_current_yield", "fin_macaulay_duration",
   "fin_holding_period_return", "acc_current_quick_ratios", "acc_inventory_turnover_days", "fin_wacc",
-  "fin_capm_expected_return",
+  "fin_capm_expected_return", "fin_ddm_cost_of_equity",
 ];
 
 function migrate() {
@@ -58,9 +58,9 @@ afterAll(async () => {
 });
 
 describe("parametric templates", () => {
-  it("has all 35 syllabus templates across the six subjects", async () => {
+  it("has all 36 syllabus templates across the six subjects", async () => {
     const list = await listEngineTemplates();
-    expect(list).toHaveLength(35);
+    expect(list).toHaveLength(36);
     expect(list.map((t) => t.templateKey).sort()).toEqual([...EXPECTED_KEYS].sort());
     const subjects = new Set(list.map((t) => t.subject));
     expect([...subjects].sort()).toEqual(["accounting", "cs", "economics", "math", "physics", "statistics"]);
@@ -230,9 +230,9 @@ describe("migration 0015", () => {
 
 describe("template seeding", () => {
   it("upserts the 35 Tier-A templates idempotently", async () => {
-    expect(await ensureAlgojuaIpTemplatesSeeded(true)).toBe(35);
-    expect(await ensureAlgojuaIpTemplatesSeeded(true)).toBe(35);
+    expect(await ensureAlgojuaIpTemplatesSeeded(true)).toBe(36);
+    expect(await ensureAlgojuaIpTemplatesSeeded(true)).toBe(36);
     const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from problem_templates where tier = 'algojua_ip'`;
-    expect(n).toBe(35);
+    expect(n).toBe(36);
   });
 });

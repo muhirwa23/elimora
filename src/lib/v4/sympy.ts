@@ -47,65 +47,173 @@ function engineScript(): string {
 
 type EngineResponse = { ok: boolean; error?: string; code?: string } & Record<string, unknown>;
 
-function runOnce(python: string, payload: string, timeoutMs: number): Promise<EngineResponse> {
-  return new Promise((resolve, reject) => {
-    let child;
-    try {
-      child = spawn(python, [engineScript()], {
-        stdio: ["pipe", "pipe", "pipe"],
-        env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONDONTWRITEBYTECODE: "1" },
-      });
-    } catch (err) {
-      reject(new SympyEngineError(`could not start ${python}: ${(err as Error).message}`, "engine_unavailable"));
+type WorkerChild = ReturnType<typeof spawn>;
+
+interface SympyWorker {
+  python: string;
+  child: WorkerChild;
+  busy: boolean;
+  dead: boolean;
+  idleTimer: ReturnType<typeof setTimeout> | null;
+  buffer: string;
+  stderr: string;
+  pending: {
+    resolve: (r: EngineResponse) => void;
+    reject: (e: SympyEngineError) => void;
+    timer: ReturnType<typeof setTimeout>;
+  } | null;
+}
+
+const WORKER_IDLE_MS = 15_000;
+const workers: SympyWorker[] = [];
+let exitHookRegistered = false;
+
+function destroyWorker(w: SympyWorker, err?: SympyEngineError): void {
+  if (w.dead) return;
+  w.dead = true;
+  if (w.idleTimer) {
+    clearTimeout(w.idleTimer);
+    w.idleTimer = null;
+  }
+  const idx = workers.indexOf(w);
+  if (idx !== -1) workers.splice(idx, 1);
+  if (w.pending) {
+    const p = w.pending;
+    w.pending = null;
+    clearTimeout(p.timer);
+    const missing = /No module named '?(sympy|templates|sympy_engine)/.exec(w.stderr);
+    p.reject(
+      err ??
+        new SympyEngineError(
+          missing ? `SymPy engine dependency missing: ${missing[1]}` : "SymPy engine returned an invalid response",
+          missing ? "engine_unavailable" : "engine_error",
+        ),
+    );
+  }
+  try {
+    w.child.kill("SIGKILL");
+  } catch {
+    /* already exited */
+  }
+}
+
+function unrefWorker(w: SympyWorker): void {
+  w.child.unref();
+  (w.child.stdin as unknown as { unref?: () => void })?.unref?.();
+  (w.child.stdout as unknown as { unref?: () => void })?.unref?.();
+  (w.child.stderr as unknown as { unref?: () => void })?.unref?.();
+}
+
+function refWorker(w: SympyWorker): void {
+  w.child.ref();
+  (w.child.stdin as unknown as { ref?: () => void })?.ref?.();
+  (w.child.stdout as unknown as { ref?: () => void })?.ref?.();
+  (w.child.stderr as unknown as { ref?: () => void })?.ref?.();
+}
+
+function spawnWorker(python: string): SympyWorker {
+  if (!exitHookRegistered) {
+    exitHookRegistered = true;
+    process.once("exit", () => {
+      closeSympyWorkers();
+    });
+  }
+  let child: WorkerChild;
+  try {
+    child = spawn(python, [engineScript(), "--worker"], {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONDONTWRITEBYTECODE: "1" },
+    });
+  } catch (err) {
+    throw new SympyEngineError(`could not start ${python}: ${(err as Error).message}`, "engine_unavailable");
+  }
+  const w: SympyWorker = {
+    python,
+    child,
+    busy: false,
+    dead: false,
+    idleTimer: null,
+    buffer: "",
+    stderr: "",
+    pending: null,
+  };
+  child.stdout?.on("data", (d: Buffer) => {
+    w.buffer += d.toString("utf8");
+    if (w.buffer.length > MAX_OUTPUT_BYTES) {
+      destroyWorker(w, new SympyEngineError("SymPy engine output exceeded limit", "engine_error"));
       return;
     }
-    let stdout = "";
-    let stderr = "";
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      child.kill("SIGKILL");
-      reject(new SympyEngineError(`SymPy engine timed out after ${timeoutMs} ms`, "engine_timeout"));
-    }, timeoutMs);
-    child.stdout.on("data", (d: Buffer) => {
-      stdout += d.toString("utf8");
-      if (stdout.length > MAX_OUTPUT_BYTES) child.kill("SIGKILL");
-    });
-    child.stderr.on("data", (d: Buffer) => {
-      if (stderr.length < 4000) stderr += d.toString("utf8");
-    });
-    child.on("error", (err: NodeJS.ErrnoException) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      reject(new SympyEngineError(`could not start ${python}: ${err.code ?? err.message}`, "engine_unavailable"));
-    });
-    child.on("close", () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
+    const nl = w.buffer.indexOf("\n");
+    if (nl !== -1 && w.pending) {
+      const line = w.buffer.slice(0, nl);
+      w.buffer = w.buffer.slice(nl + 1);
+      const p = w.pending;
+      w.pending = null;
+      clearTimeout(p.timer);
+      w.busy = false;
+      unrefWorker(w);
+      w.idleTimer = setTimeout(() => destroyWorker(w), WORKER_IDLE_MS);
+      w.idleTimer.unref();
       try {
-        resolve(JSON.parse(stdout) as EngineResponse);
+        p.resolve(JSON.parse(line) as EngineResponse);
       } catch {
-        const missing = /No module named '?(sympy|templates|sympy_engine)/.exec(stderr);
-        reject(
-          new SympyEngineError(
-            missing ? `SymPy engine dependency missing: ${missing[1]}` : "SymPy engine returned an invalid response",
-            missing ? "engine_unavailable" : "engine_error",
-          ),
-        );
+        destroyWorker(w);
+        p.reject(new SympyEngineError("SymPy engine returned an invalid response", "engine_error"));
       }
-    });
-    child.stdin.on("error", () => {});
-    child.stdin.end(payload);
+    }
+  });
+  child.stderr?.on("data", (d: Buffer) => {
+    if (w.stderr.length < 4000) w.stderr += d.toString("utf8");
+  });
+  child.on("error", (err: NodeJS.ErrnoException) => {
+    destroyWorker(w, new SympyEngineError(`could not start ${python}: ${err.code ?? err.message}`, "engine_unavailable"));
+  });
+  child.on("close", () => {
+    destroyWorker(w);
+  });
+  child.stdin?.on("error", () => {
+    destroyWorker(w);
+  });
+  workers.push(w);
+  return w;
+}
+
+/** Synchronously terminate all idle/active SymPy worker subprocesses (used in teardown/exit). */
+export function closeSympyWorkers(): void {
+  for (const w of [...workers]) {
+    destroyWorker(w, new SympyEngineError("SymPy worker shut down", "engine_error"));
+  }
+}
+
+function runOnce(python: string, payload: string, timeoutMs: number): Promise<EngineResponse> {
+  return new Promise((resolve, reject) => {
+    let w = workers.find((cand) => !cand.dead && !cand.busy && cand.python === python);
+    if (!w) {
+      try {
+        w = spawnWorker(python);
+      } catch (err) {
+        reject(err);
+        return;
+      }
+    }
+    if (w.idleTimer) {
+      clearTimeout(w.idleTimer);
+      w.idleTimer = null;
+    }
+    w.busy = true;
+    refWorker(w);
+    const timer = setTimeout(() => {
+      destroyWorker(w!, new SympyEngineError(`SymPy engine timed out after ${timeoutMs} ms`, "engine_timeout"));
+    }, timeoutMs);
+    w.pending = { resolve, reject, timer };
+    try {
+      w.child.stdin?.write(payload + "\n");
+    } catch {
+      destroyWorker(w, new SympyEngineError(`could not write to ${python}`, "engine_unavailable"));
+    }
   });
 }
 
-/**
- * In-process concurrency limit for Python engine processes. Burst traffic queues here instead of
- * spawning an unbounded number of Python interpreters.
- */
 export const SYMPY_MAX_CONCURRENT = (() => {
   const n = Number(process.env.SYMPY_MAX_CONCURRENT);
   return Number.isInteger(n) && n > 0 ? n : 6;
@@ -305,6 +413,7 @@ export function validateTemplateMetadata(templates: EngineTemplateMeta[]): Templ
       methodFamilies: [...new Set(ts.map((t) => t.methodFamily).filter((f): f is string => !!f))].sort(),
     };
     if (ts.length < 2) errors.push(`cluster ${c}: fewer than 2 templates`);
+    if (clusters[c].methodFamilies.length < 3) errors.push(`cluster ${c}: fewer than 3 distinct method families`);
   }
   return {
     ok: errors.length === 0,
@@ -318,8 +427,21 @@ export function validateTemplateMetadata(templates: EngineTemplateMeta[]): Templ
 
 export type StepLocalizationStatus = "all_equivalent" | "error_localized" | "parse_error" | "invalid_input";
 
+export type StepErrorCategory =
+  | "none"
+  | "extraneous_roots_introduced"
+  | "sign_error"
+  | "lost_root"
+  | "arithmetic_error"
+  | "operation_not_equivalent"
+  | "parse_error"
+  | "invalid_input";
+
 export interface StepLocalization {
   status: StepLocalizationStatus;
+  error_category: StepErrorCategory;
+  extraneous_roots_introduced?: boolean;
+  branch_selected?: boolean;
   first_error_index: number | null;
   previous_step: string | null;
   broken_step: string | null;
@@ -329,19 +451,21 @@ export interface StepLocalization {
 }
 
 export const MAX_LOCALIZATION_STEPS = 6;
-export const MAX_LOCALIZATION_STEP_CHARS = 200;
+export const MAX_LOCALIZATION_STEP_CHARS = 300;
 
 /** Deterministic SymPy check of where a learner's written steps first stop being equivalent. */
 export async function localizeStepError(params: {
   originalEq: string;
   studentSteps: string[];
   variable?: string;
+  tolerance?: number;
 }): Promise<StepLocalization> {
   const res = await callEngine<{ localization: StepLocalization }>({
     action: "localize_error",
     originalEq: params.originalEq,
     studentSteps: params.studentSteps,
     variable: params.variable ?? "x",
+    ...(params.tolerance !== undefined ? { tolerance: params.tolerance } : {}),
   });
   return res.localization;
 }

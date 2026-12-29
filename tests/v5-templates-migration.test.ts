@@ -32,7 +32,7 @@ const ORIGINAL_25 = [
 const NEW_10 = [
   "fin_pv_fv_annuity", "fin_irr_two_period", "fin_bond_price", "fin_current_yield", "fin_macaulay_duration",
   "fin_holding_period_return", "acc_current_quick_ratios", "acc_inventory_turnover_days", "fin_wacc",
-  "fin_capm_expected_return",
+  "fin_capm_expected_return", "fin_ddm_cost_of_equity",
 ];
 const ALLOWED_TRACKS = new Set(["nesa-s6", "igcse-0580", "ib-aa-sl", "university-stem", "quant-finance", "accounting-ratios"]);
 const REGIONAL = new Set(["kcse-math", "uneb-math", "waec-math"]);
@@ -151,9 +151,9 @@ describe("migration 0016", () => {
 });
 
 describe("multi-track tagging", () => {
-  it("keeps the 25 original templates and tags all 35 without exam-body brands", async () => {
+  it("keeps the 25 original templates and tags all 36 without exam-body brands", async () => {
     const list = await listEngineTemplates();
-    expect(list).toHaveLength(35);
+    expect(list).toHaveLength(36);
     const keys = list.map((t) => t.templateKey);
     for (const k of [...ORIGINAL_25, ...NEW_10]) expect(keys).toContain(k);
     for (const t of list) {
@@ -174,11 +174,11 @@ describe("multi-track tagging", () => {
   });
 
   it("seeds track tags into problem_templates idempotently", async () => {
-    expect(await ensureAlgojuaIpTemplatesSeeded(true)).toBe(35);
-    expect(await ensureAlgojuaIpTemplatesSeeded(true)).toBe(35);
+    expect(await ensureAlgojuaIpTemplatesSeeded(true)).toBe(36);
+    expect(await ensureAlgojuaIpTemplatesSeeded(true)).toBe(36);
     const rows = await sql<{ id: string; track_tags: string[]; unverified_track_tags: string[] }[]>`
       select id, track_tags, unverified_track_tags from problem_templates where tier = 'algojua_ip' and id <> 'v5-t'`;
-    expect(rows).toHaveLength(35);
+    expect(rows).toHaveLength(36);
     expect(rows.find((r) => r.id === "fin_wacc")?.track_tags).toContain("quant-finance");
     expect(rows.find((r) => r.id === "IGCSE-0580-E2.5")?.unverified_track_tags).toContain("kcse-math");
   });

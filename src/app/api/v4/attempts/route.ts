@@ -5,10 +5,10 @@ import { badRequest, forbidden, notFound, readJson, route, HttpError } from "@/l
 import { rateLimit } from "@/lib/ratelimit";
 import { ensureAlgojuaIpTemplatesSeeded, generateVariant, gradeWithSympy, listEngineTemplates } from "@/lib/v4/sympy";
 import { hasOpenProctoredQuiz, loadVisibleTemplate } from "@/lib/v4/access";
-import { verifyInterventionToken } from "@/lib/v4/tokens";
 import { nextMasteryTransition, shouldTriggerSpotCheck, type MasteryState } from "@/lib/v4/coaching";
 import { MAX_SEED, type Intervention } from "@/lib/v4/types";
-import { verifyTuneupToken } from "@/lib/v4/tokens";
+import { verifyDailyColdToken, verifyTuneupToken } from "@/lib/v4/tokens";
+import { deriveServerHelp } from "@/lib/v4/help-events";
 import { isPrereqTuneupEnabled } from "@/lib/v4/flags";
 import {
   TUNEUP_FLOWS,
@@ -43,6 +43,8 @@ const Body = z.object({
   flow: z.enum(TUNEUP_FLOWS).optional(),
   /** v5.1: signed tune-up token linking a return attempt on B to a passed tune-up on prerequisite A. */
   tuneupToken: z.string().max(2000).optional(),
+  /** v5.1: signed token authorising flow = 'daily_cold'. */
+  dailyColdToken: z.string().max(2000).optional(),
   misconceptionTag: z.string().trim().max(80).optional(),
 });
 
@@ -122,25 +124,38 @@ export const POST = route(async (req) => {
       and quiz_id is not distinct from ${body.quizId ?? null}`;
   const attemptNumber = priorSameSeed + 1;
 
-  // Help is established by the server only: a verified interventionToken issued when the server delivered
-  // help on this template, or help the server itself recorded on an earlier attempt on this same problem.
-  const token = !proctored && body.interventionToken
-    ? verifyInterventionToken(body.interventionToken, { userId: user.id, templateId: template.id })
-    : null;
-  let recorded: Intervention = "none";
-  if (!proctored) {
-    const priorSame = await sql<{ intervention: Intervention; hintShown: boolean; isomorphicShown: boolean; walkthroughViewed: boolean }[]>`
-      select intervention, hint_shown, isomorphic_shown, walkthrough_viewed from attempt_submissions
-      where user_id = ${user.id} and template_id = ${template.id} and seed = ${body.seed} and quiz_id is null`;
-    if (priorSame.some((p) => p.isomorphicShown || p.intervention === "worked_example")) recorded = "worked_example";
-    else if (priorSame.some((p) => p.walkthroughViewed || p.intervention === "walkthrough")) recorded = "walkthrough";
-    else if (priorSame.some((p) => p.hintShown || p.intervention === "hint")) recorded = "hint";
+  // Fix 6: validate any non-practice flow BEFORE writing anything to attempt_submissions.
+  const flow: TuneupFlow = proctored ? "practice" : (body.flow ?? "practice");
+  let verifiedMicroRepairToken: ReturnType<typeof verifyTuneupToken> = null;
+  if (flow === "mixed_gate") {
+    throw forbidden("Mixed-set items must be graded via /api/v4/grade with a server-issued itemToken.");
   }
-  const rank: Record<Intervention, number> = { none: 0, hint: 1, walkthrough: 2, worked_example: 3 };
-  let intervention: Intervention = recorded;
-  if (token && rank[token.intervention] > rank[intervention]) intervention = token.intervention;
-  const walkthroughViewed = intervention === "walkthrough";
-  const helped = intervention !== "none";
+  if (flow === "micro_repair") {
+    if (!isPrereqTuneupEnabled()) throw forbidden("Prerequisite tune-ups aren't available right now.");
+    verifiedMicroRepairToken = verifyTuneupToken(body.tuneupToken ?? body.interventionToken, {
+      userId: user.id,
+      prereqTemplateId: template.id,
+    });
+    if (!verifiedMicroRepairToken) throw forbidden("A valid tune-up token is required for micro_repair submissions.");
+  }
+  if (flow === "daily_cold") {
+    const dcTok = verifyDailyColdToken(body.dailyColdToken, { userId: user.id, templateId: template.id, seed: body.seed });
+    if (!dcTok) throw forbidden("A valid daily cold session token is required for daily_cold submissions.");
+  }
+
+  // Fix 2: Help is established strictly by the server from recorded help events on (user, template, seed)
+  // plus recent walkthroughs/worked examples across seeds of this template, and any verified interventionToken.
+  const help = await deriveServerHelp({
+    userId: user.id,
+    templateId: template.id,
+    seed: body.seed,
+    proctored,
+    interventionToken: body.interventionToken,
+  });
+  const token = help.token;
+  const intervention: Intervention = help.intervention;
+  const walkthroughViewed = help.walkthroughViewed;
+  const helped = help.helped;
   const solvedSolo = grade.isCorrect && !helped;
 
   if (proctored && quiz) {
@@ -157,8 +172,8 @@ export const POST = route(async (req) => {
        track_tag, walkthrough_viewed, intervention)
     values (${user.id}, ${template.id}, ${body.seed}, ${attemptNumber}, ${body.submittedLatex},
             ${grade.normalizedExpr ?? null}, ${grade.isCorrect}, ${body.methodTag || null},
-            ${body.whyExplanation || null}, ${Math.round(body.thinkSeconds ?? 0)}, ${intervention === "hint"},
-            ${intervention === "worked_example"}, ${solvedSolo}, ${body.quizId ?? null}, ${body.durationMs ?? null},
+            ${body.whyExplanation || null}, ${Math.round(body.thinkSeconds ?? 0)}, ${help.hintShown},
+            ${help.isomorphicShown}, ${solvedSolo}, ${body.quizId ?? null}, ${body.durationMs ?? null},
             ${body.trackTag || null}, ${walkthroughViewed}, ${intervention})
     returning id`;
   let row: { id: string };
@@ -179,7 +194,6 @@ export const POST = route(async (req) => {
     [row] = await insertSubmission(sql);
   }
   const submissionId = row.id;
-  const flow: TuneupFlow = proctored ? "practice" : (body.flow ?? "practice");
   if (flow !== "practice") {
     await sql`update attempt_submissions set flow = ${flow} where id = ${submissionId}`;
   }
@@ -187,14 +201,10 @@ export const POST = route(async (req) => {
   // ---- v5.1 prerequisite tune-up (feature-flagged, never in proctored mode)
   const tuneupExtra: Record<string, unknown> = {};
   if (!proctored && isPrereqTuneupEnabled()) {
-    const tuneupTok = body.tuneupToken ?? body.interventionToken;
-    if (flow === "micro_repair") {
-      const tok = verifyTuneupToken(tuneupTok, { userId: user.id, prereqTemplateId: template.id });
-      if (tok) {
-        await recordMicroRepairResult({ userId: user.id, token: tok, submissionId, passed: grade.isCorrect });
-        tuneupExtra.tuneupPassed = grade.isCorrect;
-        tuneupExtra.returnToTargetTemplateId = tok.targetTemplateId;
-      }
+    if (flow === "micro_repair" && verifiedMicroRepairToken) {
+      await recordMicroRepairResult({ userId: user.id, token: verifiedMicroRepairToken, submissionId, passed: grade.isCorrect });
+      tuneupExtra.tuneupPassed = grade.isCorrect;
+      tuneupExtra.returnToTargetTemplateId = verifiedMicroRepairToken.targetTemplateId;
     } else {
       if (body.tuneupToken) {
         const linked = await linkReturnAttempt({
@@ -232,7 +242,7 @@ export const POST = route(async (req) => {
       where not exists (select 1 from solo_outcomes where fresh_solo_submission_id = ${submissionId})
       returning id`;
     if (o) soloOutcome = { id: o.id, solvedFreshSolo: grade.isCorrect };
-  } else if (!proctored && token && token.intervention !== "walkthrough" && body.seed !== token.seed && recorded === "none") {
+  } else if (!proctored && token && token.intervention !== "walkthrough" && body.seed !== token.seed && !help.helpedOnThisSeed) {
     // Help (worked example via "I'm stuck") delivered before any attempt was recorded: the token is the
     // only server-side evidence, so link this fresh-seed attempt to itself.
     const [o] = await sql<{ id: string }[]>`
@@ -241,7 +251,7 @@ export const POST = route(async (req) => {
       where not exists (select 1 from solo_outcomes where fresh_solo_submission_id = ${submissionId})
       returning id`;
     if (o) soloOutcome = { id: o.id, solvedFreshSolo: grade.isCorrect };
-  } else if (!proctored && !helped) {
+  } else if (!proctored && !help.helpedOnThisSeed) {
     const prior = await sql<AttemptRow[]>`
       select id, seed, attempt_number, is_correct, intervention, walkthrough_viewed, hint_shown, isomorphic_shown, created_at
       from attempt_submissions

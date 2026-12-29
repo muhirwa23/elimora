@@ -11,6 +11,7 @@ import {
 } from "@/lib/v4/sympy";
 import { hasOpenProctoredQuiz, loadVisibleTemplate } from "@/lib/v4/access";
 import { issueInterventionToken, issueVariantToken } from "@/lib/v4/tokens";
+import { recordHelpEvent } from "@/lib/v4/help-events";
 import { MAX_SEED, type PublicGrade, type PublicVariant, type TemplateSummary } from "@/lib/v4/types";
 
 function parseSeed(raw: string | null): number {
@@ -70,6 +71,7 @@ export const GET = route(async (req, ctx: RouteContext<"/api/v4/templates/[id]/v
   if (await hasOpenProctoredQuiz(user.id)) {
     throw forbidden("Walkthroughs are disabled while a proctored quiz is open.");
   }
+  await recordHelpEvent({ userId: user.id, templateId: template.id, seed: v.seed, intervention: "walkthrough" });
   return Response.json(
     {
       variant: { ...variant, variantToken },
@@ -107,6 +109,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/v4/templates/[id]/
   if (await hasOpenProctoredQuiz(user.id)) {
     throw forbidden("Walkthroughs are disabled while a proctored quiz is open.");
   }
+  await recordHelpEvent({ userId: user.id, templateId: template.id, seed: body.seed, intervention: "walkthrough" });
   const grade = await gradeWalkthroughCompletion(template.templateKey, body.seed, body.submittedLatex);
   const result: PublicGrade & { completion: true } = {
     isCorrect: grade.isCorrect,

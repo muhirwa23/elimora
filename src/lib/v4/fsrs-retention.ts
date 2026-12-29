@@ -14,7 +14,7 @@
  */
 
 import { db } from "@/lib/db";
-import { Rating, scheduleFsrsReview, type FsrsState } from "@/lib/adaptive/fsrs";
+import { Rating, scheduleFsrsReview, type FsrsRating, type FsrsState } from "@/lib/adaptive/fsrs";
 import { SPACED_RECHECK_DEFAULT_DAYS, SPACED_RECHECK_MAX_DAYS, SPACED_RECHECK_MIN_DAYS } from "@/lib/v4/coaching";
 import { isDailyColdEnabled } from "@/lib/v4/flags";
 
@@ -37,6 +37,15 @@ export type ScaffoldingFadeLevel = "full" | "faded" | "cold_only";
 export interface ColdReview {
   at: Date;
   correct: boolean;
+  /** True when the learner received a hint, walkthrough, or worked example. Never maps to Good or Easy. */
+  helped?: boolean;
+}
+
+/** Map an attempt outcome to an FSRS rating: failed -> Again; hinted/helped correct -> Hard; cold correct -> Good. */
+export function fsrsRatingForAttempt(input: { correct: boolean; helped?: boolean }): FsrsRating {
+  if (!input.correct) return Rating.Again;
+  if (input.helped) return Rating.Hard;
+  return Rating.Good;
 }
 
 export interface FsrsMemory {
@@ -95,7 +104,7 @@ export function replayColdHistory(history: ColdReview[]): FsrsMemory {
   let state: FsrsState | null = null;
   for (const h of ordered) {
     const at = state?.lastReviewAt && h.at.getTime() < state.lastReviewAt.getTime() ? state.lastReviewAt : h.at;
-    state = scheduleFsrsReview(state, h.correct ? Rating.Good : Rating.Again, at);
+    state = scheduleFsrsReview(state, fsrsRatingForAttempt({ correct: h.correct, helped: h.helped }), at);
   }
   if (!state) {
     return { stability: SPACED_RECHECK_DEFAULT_DAYS, difficulty: 5, reps: 0, lapses: 0, lastReviewAt: null };
@@ -214,16 +223,30 @@ export async function rescheduleRecheckAfterColdAttempt(
   userId: string,
   templateId: string,
   now: Date = new Date(),
+  opts: { isCorrect?: boolean; helped?: boolean } = {},
 ): Promise<{ syllabusCode: string; recheck: FsrsNextRecheck } | null> {
   if (!isDailyColdEnabled()) return null;
   const sql = db();
   const [t] = await sql<{ syllabusCode: string }[]>`select syllabus_code from problem_templates where id = ${templateId}`;
   if (!t) return null;
+  let isCorrect = opts.isCorrect;
+  if (isCorrect === undefined) {
+    const [latest] = await sql<{ isCorrect: boolean }[]>`
+      select is_correct from attempt_submissions
+      where user_id = ${userId} and template_id = ${templateId} and quiz_id is null
+      order by created_at desc limit 1`;
+    isCorrect = latest?.isCorrect ?? false;
+  }
   const recheck = await computeFsrsNextRecheckForLearner(userId, t.syllabusCode, { now });
+  const insertState = isCorrect ? "practiced_with_help" : "not_started";
   await sql`
     insert into mastery_records (user_id, syllabus_code, state, recheck_due_at, last_active_at, updated_at)
-    values (${userId}, ${t.syllabusCode}, 'practiced_with_help', ${recheck.nextRecheckAt}, ${now}, ${now})
+    values (${userId}, ${t.syllabusCode}, ${insertState}, ${recheck.nextRecheckAt}, ${now}, ${now})
     on conflict (user_id, syllabus_code) do update set
+      state = case
+        when mastery_records.state = 'not_started' and ${isCorrect} then 'practiced_with_help'
+        else mastery_records.state
+      end,
       recheck_due_at = excluded.recheck_due_at,
       last_active_at = ${now}, updated_at = ${now}`;
   return { syllabusCode: t.syllabusCode, recheck };

@@ -308,3 +308,46 @@ export function verifyMixedItemToken(
     issuedAt: p.issuedAt as number,
   };
 }
+
+/** v5.1: server-signed token authorising flow = 'daily_cold' for a specific (user, template, seed). */
+export const DAILY_COLD_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+
+export interface DailyColdTokenPayload {
+  v: 1;
+  t: "daily_cold";
+  userId: string;
+  templateId: string;
+  seed: number;
+  issuedAtMs: number;
+  nonce: string;
+}
+
+export function issueDailyColdToken(input: {
+  userId: string;
+  templateId: string;
+  seed: number;
+  issuedAtMs?: number;
+}): string {
+  const payload: DailyColdTokenPayload = {
+    v: 1,
+    t: "daily_cold",
+    userId: input.userId,
+    templateId: input.templateId,
+    seed: input.seed,
+    issuedAtMs: input.issuedAtMs ?? Date.now(),
+    nonce: crypto.randomBytes(9).toString("base64url"),
+  };
+  return seal(payload);
+}
+
+export function verifyDailyColdToken(
+  token: unknown,
+  expect: { userId: string; templateId: string; seed: number },
+  now: number = Date.now(),
+): DailyColdTokenPayload | null {
+  const p = unseal(token);
+  if (!p || p.v !== 1 || p.t !== "daily_cold") return null;
+  if (p.userId !== expect.userId || p.templateId !== expect.templateId || p.seed !== expect.seed) return null;
+  if (!isSeed(p.seed) || !fresh(p.issuedAtMs, DAILY_COLD_TOKEN_TTL_MS, now)) return null;
+  return p as unknown as DailyColdTokenPayload;
+}

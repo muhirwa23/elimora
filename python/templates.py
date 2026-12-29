@@ -109,8 +109,10 @@ def t_linear(r: random.Random) -> dict:
         f"Move ${b}$ to the other side: ${a}x = {rhs2} {signed(-b)} = {rhs2 - b}$.",
         f"Divide by ${a}$: $x = \\dfrac{{{rhs2 - b}}}{{{a}}} = {lx(R(rhs2 - b, a))}$.",
     ]
-    return dict(params=(a, b, c, d, e), prompt=plain(p), promptLatex=p, unit=None,
-                canonical=R(rhs2 - b, a), steps=steps)
+    eq_str = re.sub(r"\s+", " ", f"{frac} {opt_signed(d)} = {e}".strip())
+    mp = f"Find the value of $x$ that satisfies ${eq_str}$."
+    return dict(params=(a, b, c, d, e), prompt=plain(p), promptLatex=p, mixedPrompt=plain(mp), mixedPromptLatex=mp,
+                unit=None, canonical=R(rhs2 - b, a), steps=steps)
 
 
 def t_simultaneous(r: random.Random) -> dict:
@@ -130,8 +132,9 @@ def t_simultaneous(r: random.Random) -> dict:
         f"Substitute $x = {x0}$ into equation (1): ${a1} \\times ({x0}) {coef(b1, 'y')} = {c1}$, which gives $y = {y0}$.",
         f"Check in equation (2): ${a2} \\times ({x0}) + ({b2}) \\times ({y0}) = {c2}$. So $(x,\\ y) = ({x0},\\ {y0})$.",
     ]
-    return dict(params=(a1, b1, c1, a2, b2, c2), prompt=plain(p), promptLatex=p, unit=None,
-                canonical=(I(x0), I(y0)), steps=steps)
+    mp = f"Find the pair $(x,\\ y)$ that satisfies both ${e1}$ and ${e2}$."
+    return dict(params=(a1, b1, c1, a2, b2, c2), prompt=plain(p), promptLatex=p, mixedPrompt=plain(mp), mixedPromptLatex=mp,
+                unit=None, canonical=(I(x0), I(y0)), steps=steps)
 
 
 def t_line(r: random.Random) -> dict:
@@ -234,8 +237,10 @@ def t_quadratic(r: random.Random) -> dict:
         f"Vertex y-coordinate: $f\\left({lx(h)}\\right) = {lx(k)}$.",
         f"Answer: $(D,\\ h,\\ k) = \\left({lx(D)},\\ {lx(h)},\\ {k}\\right)$.",
     ]
-    return dict(params=(a, str(b), str(c)), prompt=plain(p), promptLatex=p, unit=None,
-                canonical=(D, sp.nsimplify(h), I(k)), steps=steps)
+    q_expr = re.sub(r"\s+", " ", f"{coef(a, 'x^2', True)} {opt_coef(b, 'x')} {opt_signed(c)}".strip())
+    mp = f"For $f(x) = {q_expr}$, find the curve's root-count indicator $D$ and the coordinates $(h,\\ k)$ where $f(x)$ reaches its lowest or highest value. Give your answer as $(D,\\ h,\\ k)$."
+    return dict(params=(a, str(b), str(c)), prompt=plain(p), promptLatex=p, mixedPrompt=plain(mp), mixedPromptLatex=mp,
+                unit=None, canonical=(D, sp.nsimplify(h), I(k)), steps=steps)
 
 
 def t_log(r: random.Random) -> dict:
@@ -265,7 +270,9 @@ def t_log(r: random.Random) -> dict:
             f"${a}x = {base**k} - {bb} = {base**k - bb}$.",
             f"$x = {lx(x0)}$.",
         ]
-    return dict(params=(kind, base, a, bb, k), prompt=plain(p), promptLatex=p, unit=None, canonical=x0, steps=steps)
+    mp = p.replace("Solve for $x$:", "Find the value of $x$ that satisfies")
+    return dict(params=(kind, base, a, bb, k), prompt=plain(p), promptLatex=p, mixedPrompt=plain(mp), mixedPromptLatex=mp,
+                unit=None, canonical=x0, steps=steps)
 
 
 def t_derivative(r: random.Random) -> dict:
@@ -511,8 +518,10 @@ def t_compound(r: random.Random) -> dict:
         f"$FV = {P}(1 + {lx(R(rate, 100))})^{{{n}}} = {P} \\times {lx((1 + R(rate, 100))**n)}$.",
         f"$FV = {lx(fv)} \\approx {money(fv)}$.",
     ]
-    return dict(params=(P, rate, n), prompt=plain(p), promptLatex=p, unit=None, canonical=fv, steps=steps,
-                tolerance=ROUNDED_2DP_TOLERANCE)
+    mp = (f"You deposit {P:,} in an account that grows by {rate}% each year, with each year's growth reinvested. "
+          f"How much is in the account after {n} years? (Give an exact value, or round to 2 decimal places.)")
+    return dict(params=(P, rate, n), prompt=plain(p), promptLatex=p, mixedPrompt=plain(mp), mixedPromptLatex=mp,
+                unit=None, canonical=fv, steps=steps, tolerance=ROUNDED_2DP_TOLERANCE)
 
 
 def t_npv(r: random.Random) -> dict:
@@ -529,8 +538,11 @@ def t_npv(r: random.Random) -> dict:
         f"$NPV = -{I0} + \\dfrac{{{c1}}}{{{lx(d)}}} + \\dfrac{{{c2}}}{{{lx(d**2)}}} = -{I0} + {lx(sp.N(R(c1) / d, 8))} + {lx(sp.N(R(c2) / d**2, 8))}$ (rounded).",
         f"$NPV = {lx(npv)} \\approx {money(npv)}$.",
     ]
-    return dict(params=(I0, c1, c2, rate), prompt=plain(p), promptLatex=p, unit=None, canonical=npv, steps=steps,
-                tolerance=ROUNDED_2DP_TOLERANCE)
+    mp = (f"A project requires {I0:,} today and pays back {c1:,} after one year and {c2:,} after two years. "
+          f"At a required rate of {rate}% per year, what is the project's value today after subtracting its upfront cost? "
+          f"(Give an exact value, or round to 2 decimal places.)")
+    return dict(params=(I0, c1, c2, rate), prompt=plain(p), promptLatex=p, mixedPrompt=plain(mp), mixedPromptLatex=mp,
+                unit=None, canonical=npv, steps=steps, tolerance=ROUNDED_2DP_TOLERANCE)
 
 
 # --------------------------------------------------------------------------- Statistics & Computer Science
@@ -647,8 +659,11 @@ def t_annuity(r: random.Random) -> dict:
         f"$FV = {C}\\,\\dfrac{{{lx(1 + i)}^{{{n}}} - 1}}{{{lx(i)}}} = {lx(fv)} \\approx {money(fv)}$.",
         f"Answer: $(PV,\\ FV) = ({money(pv)},\\ {money(fv)})$.",
     ]
-    return dict(params=(C, rate, n), prompt=plain(p), promptLatex=p, unit=None, canonical=(pv, fv), steps=steps,
-                tolerance=ROUNDED_2DP_TOLERANCE)
+    mp = (f"A contract pays {C:,} at the end of each year for {n} years, with an annual rate of {rate}%. "
+          f"Find the single lump sum today equivalent to all payments, and the accumulated total at the time of the final payment. "
+          f"Give your answer as $(V_0,\\ V_T)$, exact or rounded to 2 decimal places.")
+    return dict(params=(C, rate, n), prompt=plain(p), promptLatex=p, mixedPrompt=plain(mp), mixedPromptLatex=mp,
+                unit=None, canonical=(pv, fv), steps=steps, tolerance=ROUNDED_2DP_TOLERANCE)
 
 
 def t_irr(r: random.Random) -> dict:
@@ -674,8 +689,11 @@ def t_irr(r: random.Random) -> dict:
         f"Let $x = 1 + r$ and multiply through by $x^2$: ${I0}x^2 - {c1}x - {c2} = 0$.",
         f"The quadratic formula gives the positive root $x = {lx(root)}$, so $r = {lx(ans)} = {_pct(ans)}$.",
     ]
-    return dict(params=(I0, c1, c2), prompt=plain(p), promptLatex=p, unit="%", canonical=ans * 100, steps=steps,
-                tolerance=ROUNDED_2DP_TOLERANCE, answerKind="percent")
+    mp = (f"A project requires {I0:,} today and pays {c1:,} after one year and {c2:,} after two years. "
+          f"Find the annual rate (as a percentage) at which the project breaks even in today's terms. "
+          f"(Give an exact value, or round to 2 decimal places.)")
+    return dict(params=(I0, c1, c2), prompt=plain(p), promptLatex=p, mixedPrompt=plain(mp), mixedPromptLatex=mp,
+                unit="%", canonical=ans * 100, steps=steps, tolerance=ROUNDED_2DP_TOLERANCE, answerKind="percent")
 
 
 def t_bond_price(r: random.Random) -> dict:
@@ -699,8 +717,12 @@ def t_bond_price(r: random.Random) -> dict:
         f"Price = PV of coupons + PV of face value $= {lx(pv_coupons)} + \\dfrac{{{F}}}{{{lx(1 + per)}^{{{N}}}}}$.",
         f"Price $= {lx(price)} \\approx {money(price)}$.",
     ]
-    return dict(params=(F, cpn, y, freq, n_years), prompt=plain(p), promptLatex=p, unit=None, canonical=price,
-                steps=steps, tolerance=_money_tol(price))
+    per_txt = f"${lx(C)}$ at the end of each year" if freq == 1 else f"${lx(C)}$ every 6 months"
+    mp = (f"A fixed-income note promises regular payments of {per_txt} plus a final repayment of {F:,} after {yrs}. "
+          f"If investors require {y}% per year" + ("" if freq == 1 else " (compounded every 6 months)")
+          + ", what is the fair amount to pay for this note today? (Exact or rounded to 2 decimal places.)")
+    return dict(params=(F, cpn, y, freq, n_years), prompt=plain(p), promptLatex=p, mixedPrompt=plain(mp), mixedPromptLatex=mp,
+                unit=None, canonical=price, steps=steps, tolerance=_money_tol(price))
 
 
 def t_current_yield(r: random.Random) -> dict:
@@ -716,8 +738,10 @@ def t_current_yield(r: random.Random) -> dict:
         "Current yield $= \\dfrac{\\text{annual coupon}}{\\text{current price}}$.",
         f"Current yield $= \\dfrac{{{coupon}}}{{{price}}} = {lx(cy)} \\approx {float(cy) * 100:.2f}\\%$.",
     ]
-    return dict(params=(cpn, price), prompt=plain(p), promptLatex=p, unit="%", canonical=cy * 100, steps=steps,
-                tolerance=ROUNDED_2DP_TOLERANCE, answerKind="percent")
+    mp = (f"A fixed-income security with a par repayment of {F:,} pays {coupon:,} in annual cash income and trades today at {price:,}. "
+          f"What is its annual cash income as a percentage of today's trading price? (Exact fraction, or rounded to 2 decimal places.)")
+    return dict(params=(cpn, price), prompt=plain(p), promptLatex=p, mixedPrompt=plain(mp), mixedPromptLatex=mp,
+                unit="%", canonical=cy * 100, steps=steps, tolerance=ROUNDED_2DP_TOLERANCE, answerKind="percent")
 
 
 def t_duration(r: random.Random) -> dict:
@@ -757,8 +781,10 @@ def t_hpr(r: random.Random) -> dict:
         f"HPR $= \\dfrac{{{p1} - {p0} + {inc}}}{{{p0}}} = \\dfrac{{{p1 - p0 + inc}}}{{{p0}}} = {lx(hpr)}$.",
         f"As a percentage: ${float(hpr) * 100:g}\\%$.",
     ]
-    return dict(params=(p0, p1, inc), prompt=plain(p), promptLatex=p, unit="%", canonical=hpr * 100, steps=steps,
-                tolerance=ROUNDED_2DP_TOLERANCE, answerKind="percent")
+    mp = (f"An investor buys a share for {p0}{income_txt}, and sells it a year later for {p1}. "
+          f"What is the investor's total percentage gain over the year?")
+    return dict(params=(p0, p1, inc), prompt=plain(p), promptLatex=p, mixedPrompt=plain(mp), mixedPromptLatex=mp,
+                unit="%", canonical=hpr * 100, steps=steps, tolerance=ROUNDED_2DP_TOLERANCE, answerKind="percent")
 
 
 def t_ratios(r: random.Random) -> dict:
@@ -776,7 +802,11 @@ def t_ratios(r: random.Random) -> dict:
         f"Quick ratio $= \\dfrac{{{ca - inv}}}{{{cl}}} = {lx(qr)}$.",
         f"Answer: $(CR,\\ QR) = \\left({lx(cr)},\\ {lx(qr)}\\right)$.",
     ]
-    return dict(params=(ca, inv, cl), prompt=plain(p), promptLatex=p, unit=None, canonical=(cr, qr), steps=steps)
+    mp = (f"A business holds {ca:,} in short-term resources (including {inv:,} of unsold stock) and owes {cl:,} due within a year. "
+          f"Find (1) total short-term resources divided by short-term obligations, and "
+          f"(2) short-term resources excluding unsold stock divided by short-term obligations. Give your answer as $(a,\\ b)$.")
+    return dict(params=(ca, inv, cl), prompt=plain(p), promptLatex=p, mixedPrompt=plain(mp), mixedPromptLatex=mp,
+                unit=None, canonical=(cr, qr), steps=steps)
 
 
 def t_inventory(r: random.Random) -> dict:
@@ -792,7 +822,11 @@ def t_inventory(r: random.Random) -> dict:
         f"Days in inventory $= \\dfrac{{365}}{{\\text{{turnover}}}} = \\dfrac{{365}}{{{turn}}} = {lx(days)}$.",
         f"Answer: $(\\text{{turnover}},\\ \\text{{days}}) = \\left({turn},\\ {lx(days)}\\right)$.",
     ]
-    return dict(params=(cogs, avg), prompt=plain(p), promptLatex=p, unit=None, canonical=(I(turn), days), steps=steps)
+    mp = (f"A retailer records {cogs:,} in annual cost of goods sold and holds {avg:,} of stock on average. "
+          f"Find (1) how many times stock is sold and replaced per year, and "
+          f"(2) the average number of days stock sits before sale (use 365 days). Give your answer as $(a,\\ b)$.")
+    return dict(params=(cogs, avg), prompt=plain(p), promptLatex=p, mixedPrompt=plain(mp), mixedPromptLatex=mp,
+                unit=None, canonical=(I(turn), days), steps=steps)
 
 
 def t_wacc(r: random.Random) -> dict:
@@ -810,8 +844,11 @@ def t_wacc(r: random.Random) -> dict:
         f"WACC $= {lx(wef)} \\times {lx(ref)} + {lx(wdf)} \\times {lx(rdf)} \\times (1 - {lx(tf)})$.",
         f"WACC $= {lx(wef * ref)} + {lx(wdf * rdf * (1 - tf))} = {lx(wacc)} = {_pct(wacc)}$.",
     ]
-    return dict(params=(we, re_, rd, tax), prompt=plain(p), promptLatex=p, unit="%", canonical=wacc * 100, steps=steps,
-                tolerance=ROUNDED_2DP_TOLERANCE, answerKind="percent")
+    mp = (f"A company is funded {we}% by shareholders (who require {re_}% per year) and {wd}% by lenders "
+          f"(charging {rd}% per year before tax). With a corporate tax rate of {tax}%, "
+          f"what is the company's blended annual after-tax funding cost as a percentage?")
+    return dict(params=(we, re_, rd, tax), prompt=plain(p), promptLatex=p, mixedPrompt=plain(mp), mixedPromptLatex=mp,
+                unit="%", canonical=wacc * 100, steps=steps, tolerance=ROUNDED_2DP_TOLERANCE, answerKind="percent")
 
 
 def t_capm(r: random.Random) -> dict:
@@ -826,8 +863,31 @@ def t_capm(r: random.Random) -> dict:
         f"$E(r) = {lx(R(rf, 100))} + {lx(beta)} \\times {lx(R(prem, 100))} = {lx(R(rf, 100))} + {lx(beta * R(prem, 100))}$.",
         f"$E(r) = {lx(er)} = {_pct(er)}$.",
     ]
-    return dict(params=(rf, prem, str(beta)), prompt=plain(p), promptLatex=p, unit="%", canonical=er * 100, steps=steps,
-                tolerance=ROUNDED_2DP_TOLERANCE, answerKind="percent")
+    mp = (f"Government bills pay {rf}% per year and the broad equity market pays {prem}% above that. "
+          f"A share has sensitivity $\\beta = {lx(beta)}$ to market moves. "
+          f"What annual return should investors expect from this share, as a percentage?")
+    return dict(params=(rf, prem, str(beta)), prompt=plain(p), promptLatex=p, mixedPrompt=plain(mp), mixedPromptLatex=mp,
+                unit="%", canonical=er * 100, steps=steps, tolerance=ROUNDED_2DP_TOLERANCE, answerKind="percent")
+
+
+def t_ddm_cost_of_equity(r: random.Random) -> dict:
+    p0 = r.choice([20, 25, 40, 50, 80, 100])
+    d1 = r.choice([1, 2, 3, 4, 5, 6])
+    g = r.choice([2, 3, 4, 5, 6, 7])
+    re_ = R(d1, p0) + R(g, 100)
+    p = (f"A share currently trades at {p0} and is expected to pay a dividend of {d1} next year. "
+         f"Dividends are expected to grow at a constant rate of {g}% per year. "
+         f"Using the dividend growth (Gordon) model, find the cost of equity as a percentage.")
+    mp = (f"A share trades at {p0} today. Next year it is expected to pay {d1} in cash to shareholders, "
+          f"with that annual payout rising by {g}% each year forever. "
+          f"What annual return (as a percentage) is implied by today's share price?")
+    steps = [
+        "Dividend growth model: $r_E = \\dfrac{D_1}{P_0} + g$.",
+        f"$r_E = \\dfrac{{{d1}}}{{{p0}}} + {lx(R(g, 100))} = {lx(R(d1, p0))} + {lx(R(g, 100))}$.",
+        f"$r_E = {lx(re_)} = {_pct(re_)}$.",
+    ]
+    return dict(params=(p0, d1, g), prompt=plain(p), promptLatex=p, mixedPrompt=plain(mp), mixedPromptLatex=mp,
+                unit="%", canonical=re_ * 100, steps=steps, tolerance=ROUNDED_2DP_TOLERANCE, answerKind="percent")
 
 
 # --------------------------------------------------------------------------- registry
@@ -997,6 +1057,11 @@ _reg("fin_capm_expected_return", "accounting", "Cost of capital", "CAPM expected
      track_tags=["quant-finance", "university-stem"],
      concept_lines=["The CAPM says an asset's expected return rises with its sensitivity to market risk (beta).",
                     "Expected return = risk-free rate + beta x market risk premium."])
+_reg("fin_ddm_cost_of_equity", "accounting", "Cost of capital", "Cost of equity via dividend growth model",
+     ["dividend_growth_model", "cost_of_equity"], t_ddm_cost_of_equity,
+     track_tags=["quant-finance", "university-stem"],
+     concept_lines=["Under constant dividend growth, share price equals next year's dividend divided by (r_E - g).",
+                    "Rearranging gives cost of equity: r_E = D_1 / P_0 + g."])
 
 
 
@@ -1036,8 +1101,10 @@ _METADATA: dict[str, dict[str, Any]] = {
     "fin_holding_period_return": dict(method_family="holding_period_return", confusable_cluster="ratios_returns"),
     # Cost of capital
     "fin_wacc": dict(method_family="wacc", confusable_cluster="cost_of_capital",
-                    prerequisite_ids=["fin_capm_expected_return"]),
+                    prerequisite_ids=["fin_capm_expected_return", "fin_ddm_cost_of_equity"]),
     "fin_capm_expected_return": dict(method_family="capm", confusable_cluster="cost_of_capital"),
+    "fin_ddm_cost_of_equity": dict(method_family="dividend_growth", confusable_cluster="cost_of_capital",
+                                  prerequisite_ids=["fin_holding_period_return"]),
     # Other upstream dependencies
     "IGCSE-0580-E3.2": dict(method_family="straight_line_gradient", prerequisite_ids=["IGCSE-0580-E2.5"]),
     "IGCSE-0580-E5.3": dict(method_family="mensuration_volume"),
@@ -1052,7 +1119,7 @@ _METADATA: dict[str, dict[str, Any]] = {
     "NESA-S6-PHY-M2": dict(method_family="projectile_motion", prerequisite_ids=["NESA-S6-PHY-K1"]),
     "NESA-S6-PHY-E1": dict(method_family="series_parallel_circuits"),
     "ECON-MIC-1.2": dict(method_family="market_equilibrium", prerequisite_ids=["IGCSE-0580-E2.5"]),
-    "ECON-MIC-1.5": dict(method_family="price_elasticity", prerequisite_ids=["IB-AA-SL-5.3"]),
+    "ECON-MIC-1.5": dict(method_family="price_elasticity", prerequisite_ids=["IGCSE-0580-E3.2", "ECON-MIC-1.2"]),
     "ECON-MAC-2.1": dict(method_family="spending_multiplier"),
     "ACC-FIN-1.1": dict(method_family="break_even_analysis"),
     "STAT-INF-1.1": dict(method_family="z_score"),
@@ -1157,6 +1224,8 @@ def validate_template_metadata() -> dict[str, Any]:
         }
         if len(ts) < 2:
             errors.append(f"cluster {c}: fewer than 2 templates")
+        if len(clusters[c]["methodFamilies"]) < 3:
+            errors.append(f"cluster {c}: fewer than 3 distinct method families")
     return {
         "ok": not errors,
         "errors": errors,
@@ -1222,6 +1291,8 @@ def generate_variant(template_key: str, seed: int) -> dict[str, Any]:
         "seed": seed,
         "prompt": v["prompt"],
         "promptLatex": v["promptLatex"],
+        "mixedPrompt": v.get("mixedPrompt", v["prompt"]),
+        "mixedPromptLatex": v.get("mixedPromptLatex", v["promptLatex"]),
         "unit": v["unit"],
         "methodTags": list(t["methodTags"]),
         "canonicalExpr": canon(canonical),

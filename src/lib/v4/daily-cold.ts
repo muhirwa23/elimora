@@ -12,6 +12,7 @@
  */
 
 import { db } from "@/lib/db";
+import { issueDailyColdToken } from "@/lib/v4/tokens";
 import { ensureAlgojuaIpTemplatesSeeded, generateVariant, listEngineTemplates } from "@/lib/v4/sympy";
 import {
   COLD_RECHECK_SECONDS,
@@ -290,6 +291,7 @@ export interface DailyColdItem {
   unit: string | null;
   source: "due_recheck" | "calibrated_practice";
   difficultyBand: DifficultyBand;
+  dailyColdToken: string;
 }
 
 export interface DailyColdSession {
@@ -418,6 +420,7 @@ export async function buildDailyColdSession(userId: string, now: Date = new Date
       unit: variant.unit ?? null,
       source,
       difficultyBand: difficultyBandOf(pick.difficulty),
+      dailyColdToken: issueDailyColdToken({ userId, templateId: pick.id, seed }),
     });
   }
 

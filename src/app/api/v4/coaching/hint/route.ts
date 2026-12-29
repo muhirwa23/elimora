@@ -16,6 +16,7 @@ import {
 import { isStepLocalizationEnabled } from "@/lib/v4/flags";
 import { hasOpenProctoredQuiz, loadVisibleTemplate } from "@/lib/v4/access";
 import { issueInterventionToken, serverThinkSeconds } from "@/lib/v4/tokens";
+import { recordHelpEvent } from "@/lib/v4/help-events";
 import { TERM_CAP_TUTOR_TURNS } from "@/lib/v4/coaching";
 import {
   checkTermCap,
@@ -45,7 +46,7 @@ const Body = z.object({
   /** v5.1 Sprint 1: optional intermediate lines the learner wrote (step localization). */
   intermediateSteps: z.array(z.string().max(MAX_LOCALIZATION_STEP_CHARS)).max(MAX_LOCALIZATION_STEPS).optional(),
   /** v5.1: optional starting equation; defaults to the equation extracted from the problem prompt. */
-  originalEq: z.string().trim().max(600).optional(),
+  originalEq: z.string().trim().max(MAX_LOCALIZATION_STEP_CHARS).optional(),
   /** v5.1 polish: 1-click Socratic nudge after a miss (deterministic method-level nudge, no why-gate). */
   quickNudge: z.boolean().optional(),
   /** v5.1 polish: learner asks for the short faded worked example of a similar problem right after a miss. */
@@ -90,6 +91,9 @@ async function markIntervention(
   intervention: Intervention,
   extra: { methodTag?: string; whyExplanation?: string; slotVersions?: Record<string, string> },
 ): Promise<string | null> {
+  if (intervention !== "none") {
+    await recordHelpEvent({ userId, templateId, seed, intervention });
+  }
   const sql = db();
   const [latest] = await sql<{ id: string; modelSlotVersions: Record<string, string> | null }[]>`
     select id, model_slot_versions from attempt_submissions
@@ -124,7 +128,9 @@ type HintTemplate = NonNullable<Awaited<ReturnType<typeof loadVisibleTemplate>>>
 /** Deterministic fallback nudge for a localized step check (never contains an answer). */
 export function localizationFallbackNudge(loc: StepLocalization): string {
   if (loc.status === "all_equivalent") {
-    return "Your written steps stay equivalent to the original problem, so check the arithmetic and simplification in your final answer.";
+    return loc.extraneous_roots_introduced
+      ? "Your steps are valid, but squaring or multiplying can add extra candidate solutions — check each candidate back in the original equation."
+      : "Your written steps stay equivalent to the original problem, so check the arithmetic and simplification in your final answer.";
   }
   if (loc.status === "parse_error") {
     const n = (loc.first_error_index ?? 0) + 1;
@@ -159,7 +165,7 @@ async function localizeHint(input: {
   if (input.wrongCount === 0) throw badRequest("Submit an attempt before checking your steps.");
   const variant = await generateVariant(input.template.templateKey, input.seed);
   const originalEq = input.originalEq?.trim() || extractOriginalEquation(variant.promptLatex, variant.prompt);
-  const loc = await localizeStepError({ originalEq, studentSteps: input.steps, variable: input.variable ?? "x" });
+  const loc = await localizeStepError({ originalEq, studentSteps: input.steps, variable: input.variable ?? "x", tolerance: variant.tolerance });
 
   const cap = await bumpTutorTurn(input.userId);
   if (!cap.allowed) {
@@ -171,15 +177,16 @@ async function localizeHint(input: {
     const n = (loc.first_error_index ?? 0) + 1;
     diagnosis = [
       `Deterministic SymPy check: the student's step ${n} is the FIRST line that breaks equivalence.`,
-      `Broken transition: "${loc.previous_step ?? originalEq}" -> "${loc.broken_step ?? ""}"`,
+      `Previous valid line: "${loc.previous_step ?? originalEq}"`,
+      `Broken step: "${loc.broken_step ?? ""}"`,
       `first_error_index: ${loc.first_error_index}`,
-      `Reason: ${loc.reason}`,
-      "Point the student at exactly this transition.",
+      `error_category: ${loc.error_category}`,
+      "Point the student at exactly this transition without revealing or hinting at any solution value.",
     ].join("\n");
   } else if (loc.status === "all_equivalent") {
-    diagnosis =
-      "Deterministic SymPy check: the student's intermediate steps are all algebraically valid and equivalent to the original problem. " +
-      "Only the final arithmetic or simplification needs checking.";
+    diagnosis = loc.extraneous_roots_introduced
+      ? "Deterministic SymPy check: every step is valid, but an operation introduced extra candidate solutions. Ask the student to check their candidates in the original equation."
+      : "Deterministic SymPy check: the student's intermediate steps are all algebraically valid and equivalent to the original problem. Only the final arithmetic or simplification needs checking.";
   } else if (loc.status === "parse_error") {
     diagnosis = [
       `Deterministic SymPy check: step ${(loc.first_error_index ?? 0) + 1} could not be parsed as maths.`,
@@ -188,7 +195,7 @@ async function localizeHint(input: {
       "Ask the student to rewrite that line clearly.",
     ].join("\n");
   } else {
-    diagnosis = `Deterministic SymPy check could not analyse the starting problem (${loc.reason}). Give a general method-level nudge.`;
+    diagnosis = `Deterministic SymPy check could not analyse the starting problem (${loc.error_category}). Give a general method-level nudge.`;
   }
 
   let raw = "";

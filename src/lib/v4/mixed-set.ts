@@ -66,6 +66,7 @@ const METHOD_LABELS: Record<string, string> = {
   holding_period_return: "Holding-period return",
   wacc: "Weighted average cost of capital (WACC)",
   capm: "CAPM expected return",
+  dividend_growth: "Dividend growth (Gordon) model",
 };
 
 /** Human-readable label for a method family slug (never raw snake_case). */
@@ -168,6 +169,8 @@ export async function getMixedClusterStatus(userId: string, cluster?: string): P
         where user_id = ${userId}
           and template_id = any(${ids}::text[])
           and quiz_id is null
+          and is_correct = true
+          and solved_solo = true
           and hint_shown = false
           and isomorphic_shown = false
           and walkthrough_viewed = false
@@ -215,6 +218,7 @@ async function qualifiedFamilies(userId: string, templates: ClusterTemplateRow[]
       and exists (
         select 1 from attempt_submissions a
         where a.user_id = ${userId} and a.template_id = t.id and a.quiz_id is null
+          and a.is_correct = true and a.solved_solo = true
           and a.hint_shown = false and a.isomorphic_shown = false and a.walkthrough_viewed = false
           and a.intervention = 'none')`;
   return new Set(rows.map((r) => r.methodFamily));
@@ -344,7 +348,7 @@ export async function generateMixedSetItem(userId: string, cluster: string): Pro
   return {
     itemToken,
     cluster: MIXED_CLUSTER_LABELS[cluster],
-    prompt: variant.promptLatex || variant.prompt,
+    prompt: variant.mixedPromptLatex || variant.mixedPrompt || variant.promptLatex || variant.prompt,
     answerFormat: answerFormatFor(variant.canonicalExpr, variant.answerKind),
     methodOptions: state.fade ? [] : buildMethodOptions(pick, clusterFamilies),
     fadeMethodPrompt: state.fade,

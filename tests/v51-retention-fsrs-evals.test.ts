@@ -417,7 +417,7 @@ describe("daily cold session", () => {
     const item = s.items[0];
     const [t] = await sql<{ template_key: string; syllabus_code: string }[]>`select template_key, syllabus_code from problem_templates where id = ${item.templateId}`;
     const right = (await generateVariant(t.template_key, item.seed)).answerLatex;
-    const g = await json(await grade.POST(post("/api/v4/grade", { templateId: item.templateId, seed: item.seed, submittedLatex: right, flow: "daily_cold" }), undefined as never));
+    const g = await json(await grade.POST(post("/api/v4/grade", { templateId: item.templateId, seed: item.seed, submittedLatex: right, flow: "daily_cold", dailyColdToken: item.dailyColdToken }), undefined as never));
     expect(g.status).toBe(200);
     expect(g.body.isCorrect).toBe(true);
     expect(g.body.flow).toBe("daily_cold");
@@ -573,7 +573,7 @@ describe("closed-loop transfer evals", () => {
     const ranked = scoreTransferCandidates(candidates, rows);
     expect(ranked[0].candidateId).toBe("cheap-good");
     const cheap = ranked[0];
-    expect(cheap.transferPerDollar).toBeCloseTo((cheap.freshSeedColdTransferRate * 0.6 + cheap.delayedRetentionRate * 0.4) / 0.001, 1);
+    expect(cheap.transferPerDollar).toBeCloseTo((cheap.freshSeedColdTransferRate * 0.6 + (cheap.delayedRetentionRate ?? 0) * 0.4) / 0.001, 1);
   });
 
   it("does not count re-checks earlier than 3 days or non-cold re-checks as delayed retention", () => {

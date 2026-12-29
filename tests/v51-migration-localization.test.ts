@@ -166,9 +166,9 @@ describe("migration 0017_algojua_v51_frontier", () => {
 });
 
 describe("v5.1 template metadata", () => {
-  it("validate_template_metadata passes on all 35 templates with the 4 clusters populated", async () => {
+  it("validate_template_metadata passes on all 36 templates with the 4 clusters populated", async () => {
     const templates = await listEngineTemplates();
-    expect(templates).toHaveLength(35);
+    expect(templates).toHaveLength(36);
     const v = validateTemplateMetadata(templates);
     expect(v.errors).toEqual([]);
     expect(v.ok).toBe(true);
@@ -182,16 +182,16 @@ describe("v5.1 template metadata", () => {
     for (const c of ["tvm_discounting", "ratios_returns", "equation_types", "cost_of_capital"]) {
       expect(v.clusters[c].templates.length, c).toBeGreaterThanOrEqual(2);
     }
-    for (const c of ["tvm_discounting", "ratios_returns", "equation_types"]) {
+    for (const c of ["tvm_discounting", "ratios_returns", "equation_types", "cost_of_capital"]) {
       expect(v.clusters[c].methodFamilies.length, c).toBeGreaterThanOrEqual(3);
     }
     expect(v.clusters.tvm_discounting.templates.sort()).toEqual(
       ["ACC-FIN-2.1", "ACC-FIN-2.3", "fin_bond_price", "fin_irr_two_period", "fin_pv_fv_annuity"].sort(),
     );
-    expect(v.clusters.cost_of_capital.templates.sort()).toEqual(["fin_capm_expected_return", "fin_wacc"]);
+    expect(v.clusters.cost_of_capital.templates.sort()).toEqual(["fin_capm_expected_return", "fin_ddm_cost_of_equity", "fin_wacc"]);
     const wacc = templates.find((t) => t.templateKey === "fin_wacc")!;
-    expect(wacc.prerequisiteIds).toEqual(["fin_capm_expected_return"]);
-    expect(wacc.confusableFamilies).toEqual(["capm"]);
+    expect(wacc.prerequisiteIds).toEqual(["fin_capm_expected_return", "fin_ddm_cost_of_equity"]);
+    expect(wacc.confusableFamilies?.sort()).toEqual(["capm", "dividend_growth"]);
   });
 
   it("python validate_template_metadata agrees", () => {
@@ -203,16 +203,16 @@ describe("v5.1 template metadata", () => {
     const res = JSON.parse(out);
     expect(res.ok).toBe(true);
     expect(res.validation.ok).toBe(true);
-    expect(res.validation.templateCount).toBe(35);
+    expect(res.validation.templateCount).toBe(36);
   });
 
   it("seeds metadata into problem_templates", async () => {
-    expect(await ensureAlgojuaIpTemplatesSeeded(true)).toBe(35);
+    expect(await ensureAlgojuaIpTemplatesSeeded(true)).toBe(36);
     const rows = await sql<{ id: string; methodFamily: string | null; accepted: string[]; cluster: string | null; confusable: string[]; prereqs: string[] }[]>`
       select id, method_family as "methodFamily", accepted_method_families as accepted, confusable_cluster as cluster,
              confusable_families as confusable, prerequisite_ids as prereqs
       from problem_templates where tier = 'algojua_ip'`;
-    expect(rows).toHaveLength(35);
+    expect(rows).toHaveLength(36);
     const npv = rows.find((r) => r.id === "ACC-FIN-2.3")!;
     expect(npv.methodFamily).toBe("npv");
     expect(npv.cluster).toBe("tvm_discounting");
@@ -220,11 +220,11 @@ describe("v5.1 template metadata", () => {
     expect(npv.accepted).toContain("npv");
     expect(npv.confusable).toContain("irr");
     const clustered = rows.filter((r) => r.cluster);
-    expect(clustered).toHaveLength(15);
+    expect(clustered).toHaveLength(16);
     // Re-seeding is idempotent.
     await ensureAlgojuaIpTemplatesSeeded(true);
     const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from problem_templates where tier = 'algojua_ip' and confusable_cluster is not null`;
-    expect(n).toBe(15);
+    expect(n).toBe(16);
   });
 });
 
@@ -236,8 +236,9 @@ describe("localize_first_error", () => {
     expect(r.previous_step).toBe("2x + 5 = 17");
     expect(r.broken_step).toBe("2x = 22");
     expect(r.all_steps_equivalent).toBe(false);
-    expect(r.reason).toContain("{6}");
-    expect(r.reason).toContain("{11}");
+    expect(r.error_category).toBe("operation_not_equivalent");
+    expect(r.reason).not.toContain("6");
+    expect(r.reason).not.toContain("11");
   });
 
   it("localizes a later break after a valid first step", async () => {
@@ -252,7 +253,7 @@ describe("localize_first_error", () => {
     const r = await localizeStepError({ originalEq: "(x + 3)^2", studentSteps: ["x^2 + 9"] });
     expect(r.status).toBe("error_localized");
     expect(r.first_error_index).toBe(0);
-    expect(r.reason).toMatch(/expression/i);
+    expect(r.error_category).toBe("arithmetic_error");
   });
 
   it("accepts fully equivalent steps, including LaTeX and implicit multiplication", async () => {
@@ -274,7 +275,8 @@ describe("localize_first_error", () => {
     expect(r.status).toBe("parse_error");
     expect(r.first_error_index).toBe(1);
     expect(r.previous_step).toBe("2x = 12");
-    expect(r.reason).toBe("Could not parse step mathematically");
+    expect(r.error_category).toBe("parse_error");
+    expect(r.reason).toMatch(/Could not parse step mathematically/i);
     const bad = await localizeStepError({ originalEq: "2x + 5 = 17", studentSteps: ["??? ==="] });
     expect(["parse_error", "error_localized"]).toContain(bad.status);
   });
@@ -369,7 +371,7 @@ describe("hint route step localization", () => {
     expect(derived.body.originalEq).toContain("=");
   });
 
-  it("rejects more than 6 steps or lines over 200 chars, and ignores steps when the flag is off", async () => {
+  it("rejects more than 6 steps or lines over 300 chars, and ignores steps when the flag is off", async () => {
     const u = await makeUser("lim");
     await wrongAttempt(u, 23);
     const tooMany = await json(await hint.POST(post("/api/v4/coaching/hint", {
@@ -377,7 +379,7 @@ describe("hint route step localization", () => {
     }), undefined as never));
     expect(tooMany.status).toBe(400);
     const tooLong = await json(await hint.POST(post("/api/v4/coaching/hint", {
-      templateId: LINEAR, seed: 23, intermediateSteps: ["x".repeat(201)],
+      templateId: LINEAR, seed: 23, intermediateSteps: ["x".repeat(301)],
     }), undefined as never));
     expect(tooLong.status).toBe(400);
 

@@ -1,3 +1,4 @@
+import type { EngineVariant } from "@/lib/v4/types";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -13,7 +14,7 @@ import {
 const ROOT = path.resolve(__dirname, "..");
 
 type EngineReq = Record<string, unknown>;
-type EngineRes = { ok: boolean; error?: string } & Record<string, any>;
+type EngineRes = { ok: boolean; error?: string; variant?: EngineVariant; grade?: { isCorrect: boolean; normalizedExpr: string; reason: string }; normalized?: string } & Record<string, unknown>;
 
 /**
  * Run many engine requests inside ONE Python process (SymPy imported once).
@@ -85,7 +86,8 @@ function gradeBatch(cases: GradeCase[]) {
       })),
     );
     retry.forEach((i, j) => {
-      if (second[j].ok && second[j].grade.isCorrect) grades[i] = { ...second[j].grade, normalizedExpr: grades[i].normalizedExpr };
+      const g2 = second[j].grade;
+      if (second[j].ok && g2?.isCorrect) grades[i] = { ...g2, normalizedExpr: grades[i].normalizedExpr };
     });
   }
   return grades;
@@ -258,7 +260,7 @@ describe("2-decimal rounding tolerance", () => {
     });
   }, 120_000);
 
-  it("answer keys still grade correct for all 35 templates, seeds 0-199", () => {
+  it("answer keys still grade correct for all 36 templates, seeds 0-199", () => {
     const { pairs, variants } = sweep(KEYS, 200);
     const grades = gradeBatch(
       variants.map((v) => ({ submitted: v.answerLatex, canonical: v.canonicalExpr, tolerance: v.tolerance, answerKind: v.answerKind })),
@@ -316,7 +318,7 @@ describe("engine bridge limits", () => {
   it("caches the template list and returns independent copies", async () => {
     const a = await listEngineTemplates();
     const b = await listEngineTemplates();
-    expect(a).toHaveLength(35);
+    expect(a).toHaveLength(36);
     expect(b).toEqual(a);
     expect(b).not.toBe(a);
     a[0].title = "mutated";
