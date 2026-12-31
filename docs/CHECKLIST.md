@@ -93,6 +93,13 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [x] Live-test follow-ups: no "sponsor" wording left for learners or on the request form ("Learning programme"); team can delete a test organisation (typed-name confirmation, audit kept); request emails fall back to TEAM_EMAIL or the sending mailbox when no team account exists. Unit 247, API 118, onboarding 43/43, UAT 11/11, QA clean, production build
 - [ ] Payments for organisation subscriptions (needs Muhirwa to pick a provider)
 
+## Whiteboard layout and teacher voice (Dec 31)
+- [x] Board fills its space like a real teacher: columns top to bottom, then left to right (1 on phones and portrait tablets, 2 on laptops, 3 on very wide screens); a new part continues on the same board when there's room; the board turns only when the next piece really doesn't fit (measured in the browser, `boardLayout.ts`); placed writing never moves; question cards, labs and chips get their own place when they appear; the board keeps one size from the first board on
+- [x] Clearer writing: body text 17-18px in the darkest ink, lists 16-17px, notes and tables a size up, writing starts at the top of the board, underlines and circles never cut off at the edge
+- [x] Warmer voice at no extra requests: new Gemini TTS style direction (conversational teacher at a board), lesson prompt asks for spoken teacher phrasing and formulas said in words, longer pauses after a question (1.1 s) and before a new part (1.2 s). Voice key now ends in `:t2`, so each cached lesson is spoken once more in the new style the next time it plays
+- [x] Tests: unit 491 (layout 8, pacing 2, voice style), API 118 (6 skipped), new tests/e2e/board.mjs 18/18 (13-step lesson on 1440×900, 1280×720, phone), tutor 33/33 dev and 39/39 production build with server voice (3 voice requests for 6 steps), labs 38/38, adaptive 35/35, memory 11/11, video 12/12, UAT 11/11, QA clean, onboarding 43/43
+- [ ] How the new voice sounds: needs a human ear on the live site
+
 ## Blocked / open
 - Real AI model never tested (needs Muhirwa's key) — not blocking.
 - Outgoing email needs an SMTP account at deploy time — development uses the outbox.

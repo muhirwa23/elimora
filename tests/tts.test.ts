@@ -6,6 +6,7 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
+  TEACHER_STYLE,
   GEMINI_TTS_DEFAULT_MODEL,
   GEMINI_TTS_DEFAULT_VOICE,
   TTS_MAX_CHARS,
@@ -35,7 +36,7 @@ describe("choosing the voice", () => {
   it("uses Gemini with the existing key, a clear voice and the light TTS model by default", () => {
     const p = ttsProvider({ GEMINI_API_KEY: KEY })!;
     expect(p.id).toBe("gemini");
-    expect(p.voiceKey).toBe(`gemini:${GEMINI_TTS_DEFAULT_MODEL}:${GEMINI_TTS_DEFAULT_VOICE}:mp3-2`);
+    expect(p.voiceKey).toBe(`gemini:${GEMINI_TTS_DEFAULT_MODEL}:${GEMINI_TTS_DEFAULT_VOICE}:mp3-2:t2`);
   });
 
   it("is off without a key, or when set to the device voice", () => {
@@ -44,7 +45,7 @@ describe("choosing the voice", () => {
   });
 
   it("reads the model and voice settings, and ignores a voice name it doesn't know", () => {
-    expect(ttsProvider({ GEMINI_API_KEY: KEY, GEMINI_TTS_MODEL: "gemini-3.8-flash-tts", GEMINI_TTS_VOICE: "charon" })!.voiceKey).toBe("gemini:gemini-3.8-flash-tts:Charon:mp3-2");
+    expect(ttsProvider({ GEMINI_API_KEY: KEY, GEMINI_TTS_MODEL: "gemini-3.8-flash-tts", GEMINI_TTS_VOICE: "charon" })!.voiceKey).toBe("gemini:gemini-3.8-flash-tts:Charon:mp3-2:t2");
     expect(ttsProvider({ GEMINI_API_KEY: KEY, GEMINI_TTS_VOICE: "Robot<script>" })!.voiceKey).toContain(`:${GEMINI_TTS_DEFAULT_VOICE}:`);
   });
 
@@ -245,6 +246,9 @@ describe("calling the voice providers", () => {
     const input = seen[0].body.input as { content: { text: string; annotations: { type: string; style: string }[] }[] }[];
     expect(input[0].content[0].text).toBe("Cells make ATP.");
     expect(input[0].content[0].annotations[0].type).toBe("speech_metadata");
+    // The tutor is asked to sound like a teacher talking in person, not someone reading.
+    expect(input[0].content[0].annotations[0].style).toBe(TEACHER_STYLE);
+    expect(TEACHER_STYLE).toMatch(/conversational/i);
   });
 
   it("reads raw PCM too", async () => {

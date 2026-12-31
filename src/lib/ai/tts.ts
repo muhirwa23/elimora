@@ -24,8 +24,20 @@ export const GEMINI_TTS_VOICES = [
   "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar",
   "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat",
 ] as const;
-const TEACHER_STYLE =
-  "a patient, warm teacher speaking clearly at a steady pace to secondary school and university students, with a short pause between paragraphs";
+/**
+ * How the tutor should sound, sent with every request (Gemini TTS takes a plain-language style). Written to sound
+ * like a real teacher at a board talking to one student, not someone reading a script. It costs no extra requests.
+ */
+export const TEACHER_STYLE =
+  "a warm, encouraging teacher at a whiteboard, talking to one secondary school or university student in person. " +
+  "Conversational and unhurried, as if explaining face to face: natural rises and falls in pitch, stress on the key words, " +
+  "a little slower for new terms, numbers and formulas, a short pause after a question and before the main point, " +
+  "and a smile in the voice. Clear for students listening in their second language. Never flat, rushed or read out.";
+/**
+ * Version of the voice's style: part of the Gemini voice key, so lessons spoken in an older style are spoken again
+ * once in the new one (one request per group of steps, the same as the first time a lesson is played).
+ */
+const STYLE_VERSION = "t2";
 export const ELEVENLABS_DEFAULT_MODEL = "eleven_flash_v2_5";
 /** The longest text one board step may have for the server voice (longer steps use the device voice). */
 export const TTS_MAX_CHARS = 1500;
@@ -249,7 +261,7 @@ function geminiProvider(env: Env): TtsProvider | null {
   const base = (env.GEMINI_TTS_BASE_URL?.trim() || "https://generativelanguage.googleapis.com/v1beta").replace(/\/$/, "");
   return {
     id: "gemini",
-    voiceKey: `gemini:${model}:${voice}:${FORMAT}`,
+    voiceKey: `gemini:${model}:${voice}:${FORMAT}:${STYLE_VERSION}`,
     async synthesize(text, signal) {
       const res = await fetch(`${base}/interactions`, {
         method: "POST",

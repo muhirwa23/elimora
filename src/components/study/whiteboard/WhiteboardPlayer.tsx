@@ -31,7 +31,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { z } from "zod";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
@@ -42,6 +42,7 @@ import { Button, cn, ErrorNote, Pages } from "@/components/ui";
 import { Avatar } from "../Avatar";
 import type { StudyViewProps } from "../types";
 import { BOARD_CSS, BoardItem, SectionTitle, type MarkSpec, type Timing } from "./Elements";
+import { columnsFor, lastSlot, placeBlocks, type Slot } from "./boardLayout";
 import { classifySpokenFollowUp, decideSilentTurn, MAX_SILENT_RELISTENS, micErrorMessage, resolveRecognitionLang } from "./voiceIntent";
 import { LessonEngine, resolveMarkTarget, visibleCheckKeys, splitWords, startsSection, whyNotText, wordAt, type Beat, type LessonState, type Narrator, type WhiteboardContent } from "./lesson";
 
@@ -85,17 +86,21 @@ function useCanSpeak() {
   return useSyncExternalStore(noopSubscribe, canHear, () => true);
 }
 
-function useWidth<T extends HTMLElement>() {
+function useSize<T extends HTMLElement>() {
   const ref = useRef<T>(null);
-  const [width, setWidth] = useState(0);
+  const [size, setSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const ro = new ResizeObserver((e) => setWidth(Math.round(e[0].contentRect.width)));
+    const ro = new ResizeObserver((e) => {
+      const r = e[0].contentRect;
+      const next = { width: Math.round(r.width), height: Math.round(r.height) };
+      setSize((s) => (s.width === next.width && s.height === next.height ? s : next));
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  return [ref, width] as const;
+  return [ref, size] as const;
 }
 
 interface RecognitionLike {
@@ -484,7 +489,12 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
             </button>
 
             <span className="hidden rounded-full border border-line bg-cream/90 px-2.5 py-1 text-[11.5px] font-medium tabular-nums text-ink-2 md:inline-flex">
-              Part {(beat?.section ?? 0) + 1}/{titles.length}
+              <span aria-hidden="true">
+                Part {(beat?.section ?? 0) + 1}/{titles.length}
+              </span>
+              <span className="sr-only">
+                Part {(beat?.section ?? 0) + 1} of {titles.length}
+              </span>
             </span>
 
             {offline && (
@@ -1000,49 +1010,29 @@ interface SheetItem {
   showThinking: boolean;
 }
 
-interface BoardSheet {
-  id: string;
-  section: number;
-  items: SheetItem[];
-  hasDone: boolean;
+/**
+ * One piece of the board that gets its own place: what a step writes, or the question card, lab or chips that come
+ * up after it. They are placed separately because they appear later; each takes the next free space when it shows,
+ * so nothing that comes later can push a full column over its edge.
+ */
+interface BoardBlock {
+  key: string;
+  item: SheetItem | null;
+  part: "main" | "lab" | "check" | "confirm" | "thinking" | "done";
+  /** Extra room to keep under it for what it will still grow by (a question's answer note). */
+  reserve: number;
 }
 
-function estimateBeatWeight(item: SheetItem): number {
-  let w = item.firstOfSection ? 1.2 : 0;
-  for (const el of item.beat.board) {
-    switch (el.type) {
-      case "heading":
-        w += 1.3;
-        break;
-      case "note":
-        w += 1.5;
-        break;
-      case "math":
-        w += 1.3;
-        break;
-      case "list":
-        w += 1.1 + (el.items?.length ?? 0) * 0.45;
-        break;
-      case "table":
-        w += 1.7 + (el.rows?.length ?? 0) * 0.48;
-        break;
-      case "diagram":
-        w += 3.2;
-        break;
-      case "model3d":
-        w += 4.2;
-        break;
-      default:
-        w += 1.0 + Math.min(1.5, (el.text?.length ?? 0) / 140);
-        break;
-    }
-  }
-  if (item.showCheck) w += 3.4;
-  if (item.showLab) w += 4.6;
-  if (item.showConfirm) w += 1.4;
-  if (item.showThinking) w += 0.9;
-  return Math.max(0.8, w);
+interface BoardSheet {
+  id: string;
+  /** The board's columns, left to right; each holds pieces top to bottom. */
+  cols: BoardBlock[][];
 }
+
+/** Key the end-of-lesson card is placed under. */
+const DONE_KEY = "__done";
+/** Room kept under an unanswered question for the note that explains the answer. */
+const CHECK_NOTE_ROOM = 96;
 
 function Board({
   st,
@@ -1073,7 +1063,8 @@ function Board({
   onFollowing: (v: boolean) => void;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
-  const [stageRef, width] = useWidth<HTMLDivElement>();
+  const [stageRef, stage] = useSize<HTMLDivElement>();
+  const width = stage.width;
   const narrow = width > 0 && width < 560;
   const done = st.status === "done";
   const visible = useMemo(() => st.beats.slice(0, st.idx + 1), [st.beats, st.idx]);
@@ -1091,12 +1082,9 @@ function Board({
     return out;
   }, [visible, st.animIdx, st.plan]);
 
-  const sheets = useMemo<BoardSheet[]>(() => {
-    const capacity = narrow ? 4.8 : 6.4;
-    const out: BoardSheet[] = [];
-    let cur: BoardSheet | null = null;
-    let curWeight = 0;
-
+  // Every step that shows something on the board, in order.
+  const items = useMemo<SheetItem[]>(() => {
+    const out: SheetItem[] = [];
     for (let bi = 0; bi < visible.length; bi++) {
       const b = visible[bi];
       const item: SheetItem = {
@@ -1109,31 +1097,80 @@ function Board({
         showThinking: b.kind === "question" && st.status === "asking" && bi === st.idx,
       };
       const hasVisual = item.firstOfSection || b.board.length > 0 || item.showLab || item.showCheck || item.showConfirm || item.showThinking;
-      if (!hasVisual && cur) continue;
-
-      const weight = estimateBeatWeight(item);
-      if (!cur || (cur.items.length > 0 && (item.firstOfSection || curWeight + weight > capacity))) {
-        cur = { id: `sheet-${out.length}`, section: b.section, items: [item], hasDone: false };
-        out.push(cur);
-        curWeight = weight;
-      } else {
-        cur.items.push(item);
-        curWeight += weight;
-      }
-    }
-
-    if (done) {
-      if (cur && curWeight <= 2.4) {
-        cur.hasDone = true;
-      } else {
-        out.push({ id: `sheet-${out.length}`, section: titles.length - 1, items: [], hasDone: true });
-      }
+      if (!hasVisual && out.length) continue;
+      out.push(item);
     }
     return out;
-  }, [visible, narrow, st.idx, st.waiting?.key, st.labs, st.answers, st.status, shownChecks, done, titles.length]);
+  }, [visible, st.idx, st.waiting?.key, st.labs, st.answers, st.status, shownChecks]);
+
+  // Where each step sits: board and column. Measured after drawing (see the layout effect below); a step keeps its
+  // place once it has one, so earlier writing never moves. A new board width starts the layout again.
+  const cols = columnsFor(Math.max(0, width - 96));
+  const [layout, setLayout] = useState<{ sig: string; map: Map<string, Slot> }>({ sig: "", map: new Map() });
+  // The room for writing: when the board or the dock under it changes size (a voice notice comes or goes, the phone
+  // turns), the board is laid out again so nothing ends up under the dock or cut off.
+  // Room kept for the dock only grows (captions going from one line to two, a voice notice), so the board isn't laid
+  // out again every time the captions change length.
+  const [dockRoom, setDockRoom] = useState(150);
+  if (bottomInset + 20 > dockRoom) setDockRoom(bottomInset + 36);
+  const writeHeight = stage.height - dockRoom;
+  const sig = `${cols}:${Math.round(width / 8)}:${Math.round(writeHeight / 16)}`;
+  const placed = useMemo(() => (layout.sig === sig ? layout.map : new Map<string, Slot>()), [layout, sig]);
+  const blocks = useMemo<BoardBlock[]>(() => {
+    const out: BoardBlock[] = [];
+    for (const it of items) {
+      const k = it.beat.key;
+      if (it.firstOfSection || it.beat.board.length || out.length === 0) out.push({ key: k, item: it, part: "main", reserve: 0 });
+      if (it.showLab) out.push({ key: `${k}/lab`, item: it, part: "lab", reserve: 0 });
+      if (it.showCheck) out.push({ key: `${k}/check`, item: it, part: "check", reserve: st.waiting?.key === k && st.answers[k] === undefined ? CHECK_NOTE_ROOM : 0 });
+      if (it.showConfirm) out.push({ key: `${k}/confirm`, item: it, part: "confirm", reserve: 0 });
+      if (it.showThinking) out.push({ key: `${k}/thinking`, item: it, part: "thinking", reserve: 0 });
+    }
+    if (done) out.push({ key: DONE_KEY, item: null, part: "done", reserve: 0 });
+    return out;
+  }, [items, done, st.answers, st.waiting?.key]);
+  const blockKeys = useMemo(() => blocks.map((bl) => bl.key), [blocks]);
+
+  const sheets = useMemo<BoardSheet[]>(() => {
+    const pending = lastSlot(blockKeys, placed);
+    const out: BoardSheet[] = [];
+    const sheetAt = (i: number) => {
+      while (out.length <= i) out.push({ id: `sheet-${out.length}`, cols: Array.from({ length: cols }, () => []) });
+      return out[i];
+    };
+    sheetAt(0);
+    for (const bl of blocks) {
+      const slot = placed.get(bl.key) ?? pending;
+      sheetAt(slot.sheet).cols[Math.min(slot.col, cols - 1)].push(bl);
+    }
+    return out;
+  }, [blocks, cols, blockKeys, placed]);
+
+  // Measures the steps that have no place yet and gives them one: under the last step if they fit, else the next
+  // column, else a new board. Runs before the browser paints, so a step never shows in the wrong place.
+  useLayoutEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    const missing = blockKeys.filter((k) => !placed.has(k));
+    if (!missing.length) return;
+    const colEl = track.querySelector<HTMLElement>("[data-wb-col]");
+    if (!colEl) return;
+    const colHeight = colEl.clientHeight;
+    if (colHeight < 80) return;
+    const heights = new Map<string, number>();
+    track.querySelectorAll<HTMLElement>("[data-wb-block]").forEach((n) => heights.set(n.dataset.wbBlock ?? "", n.offsetHeight));
+    const measured = blocks.map((bl) => ({
+      key: bl.key,
+      height: (heights.get(bl.key) ?? 0) + (placed.has(bl.key) ? 0 : bl.reserve),
+      startsSection: bl.part === "main" && Boolean(bl.item?.firstOfSection),
+    }));
+    // Measuring needs the drawn page, and the result must be in place before the browser paints.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLayout({ sig, map: placeBlocks(measured, placed, cols, colHeight) });
+  }, [blocks, blockKeys, placed, cols, sig]);
 
   let focusKey = "";
-  if (done) focusKey = "__done";
+  if (done) focusKey = DONE_KEY;
   else {
     const b = st.beats[st.idx];
     if (st.status === "waiting" && b?.check) focusKey = `${b.key}/check`;
@@ -1146,7 +1183,7 @@ function Board({
     if (!sheets.length) return 0;
     if (done) return sheets.length - 1;
     for (let si = sheets.length - 1; si >= 0; si--) {
-      if (sheets[si].items.some((it) => it.bi === st.idx)) return si;
+      if (sheets[si].cols.some((c) => c.some((bl) => bl.item?.bi === st.idx))) return si;
     }
     return sheets.length - 1;
   }, [sheets, done, st.idx]);
@@ -1221,15 +1258,17 @@ function Board({
 
       if (focusKey) {
         const target = [...sheetEl.querySelectorAll<HTMLElement>("[data-wb-key]")].find((n) => n.dataset.wbKey === focusKey);
-        if (target) {
-          const ch = sheetEl.clientHeight;
-          const top = target.getBoundingClientRect().top - sheetEl.getBoundingClientRect().top + sheetEl.scrollTop;
+        // Columns only scroll when one step is taller than the column (a lab, say); keep the newest writing in view.
+        const col = target?.closest<HTMLElement>("[data-wb-col]");
+        if (target && col && col.scrollHeight > col.clientHeight + 2) {
+          const ch = col.clientHeight;
+          const top = target.getBoundingClientRect().top - col.getBoundingClientRect().top + col.scrollTop;
           const bottom = top + target.offsetHeight;
-          const viewTop = sheetEl.scrollTop;
-          if (top < viewTop + ch * 0.06 || bottom > viewTop + ch * 0.72) {
-            let want = bottom - ch * 0.62;
-            if (top - want < ch * 0.1) want = top - ch * 0.1;
-            sheetEl.scrollTo({ top: Math.max(0, want), behavior: reduce ? "auto" : "smooth" });
+          const viewTop = col.scrollTop;
+          if (top < viewTop + ch * 0.04 || bottom > viewTop + ch * 0.96) {
+            let want = bottom - ch * 0.9;
+            if (top - want < ch * 0.04) want = top - ch * 0.04;
+            col.scrollTo({ top: Math.max(0, want), behavior: reduce ? "auto" : "smooth" });
           }
         }
       }
@@ -1269,6 +1308,84 @@ function Board({
     };
   }, []);
 
+  // One piece on the board: a step's part title and writing, or the question, lab or chips that follow it.
+  const renderBlock = (bl: BoardBlock, firstInCol: boolean) => {
+    if (bl.part === "done") return null;
+    const item = bl.item!;
+    const { beat: b, bi, firstOfSection } = item;
+    if (bl.part !== "main")
+      return (
+        <div key={bl.key} data-wb-block={bl.key} className="pb-6">
+          {bl.part === "lab" && <LabSlot beat={b} st={st} engine={engine} />}
+          {bl.part === "check" && (
+            <div data-wb-key={`${b.key}/check`}>
+              <CheckCard beat={b} st={st} engine={engine} />
+            </div>
+          )}
+          {bl.part === "confirm" && (
+            <div data-wb-key={`${b.key}/confirm`}>
+              <ConfirmChips engine={engine} onAskAgain={onAskAgain} voiceMode={voiceMode} />
+            </div>
+          )}
+          {bl.part === "thinking" && (
+            <p className="wb-thinking flex items-center gap-1 pl-1 text-[14px] font-medium text-moss" role="status">
+              Thinking
+              <span>.</span>
+              <span style={{ animationDelay: "0.15s" }}>.</span>
+              <span style={{ animationDelay: "0.3s" }}>.</span>
+            </p>
+          )}
+        </div>
+      );
+    const animating = bi === st.animIdx;
+    const plan = animating ? st.plan : null;
+    const writesOwnHeading = b.board[0]?.type === "heading";
+    return (
+      <div key={b.key} data-wb-block={b.key} data-wb-section={firstOfSection ? "" : undefined} className="pb-6">
+        {firstOfSection && (
+          <SectionTitle
+            key={plan ? `t@${st.animRun}` : "t"}
+            n={b.section}
+            title={titles[b.section] ?? ""}
+            showTitle={!writesOwnHeading}
+            divider={!firstInCol}
+            timing={plan ? { delay: 0, duration: 600 } : null}
+          />
+        )}
+        {!!b.board.length && (
+          <div
+            className={cn(
+              "space-y-4",
+              firstOfSection ? "mt-4" : firstInCol ? "" : b.kind === "lesson" ? "mt-1" : "mt-0",
+              b.kind === "answer" && "rounded-r-2xl border-l-2 border-sky/70 bg-sky/[0.06] py-3 pl-4 pr-3.5",
+            )}
+          >
+            {b.kind === "answer" && visible[bi - 1]?.kind === "question" && (
+              <p className="-mb-1.5 inline-flex items-center gap-1.5 rounded-full bg-sky/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-sky">
+                <Sparkles className="size-3" strokeWidth={1.75} />
+                Tutor&apos;s answer
+              </p>
+            )}
+            {b.board.map((el) => {
+              const t = plan?.elements.find((x) => x.key === el.key);
+              const timing = t ? { delay: t.delay, duration: t.duration } : null;
+              return (
+                <BoardItem
+                  key={plan ? `${el.key}@${st.animRun}` : el.key}
+                  el={el}
+                  timing={timing}
+                  marks={marks.get(el.key)}
+                  narrow={narrow}
+                  question={b.kind === "question"}
+                />
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const multi = sheets.length > 1;
 
   return (
@@ -1283,8 +1400,9 @@ function Board({
           if (e.pointerType !== "mouse" || e.target === e.currentTarget) markManual();
         }}
         className={cn(
-          "flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden scroll-thin",
-          multi ? "gap-4 px-4 py-4 sm:gap-6 sm:px-8 sm:py-5" : "p-0",
+          // The board's frame and margins are the same from the first board on, so its size never changes when the
+          // second board appears (that would reflow writing that was already placed).
+          "flex min-h-0 flex-1 snap-x snap-mandatory gap-4 overflow-x-auto overflow-y-hidden px-3 py-3 scroll-thin sm:gap-6 sm:px-8 sm:py-5",
         )}
       >
         {sheets.map((sheet, si) => {
@@ -1297,9 +1415,8 @@ function Board({
               onClick={multi && !isActive ? () => scrollToSheet(si, false, true) : undefined}
               className={cn(
                 "wb-sheet relative h-full shrink-0 snap-center overflow-y-auto overflow-x-hidden scroll-thin motion-safe:transition-[opacity,transform,border-color] motion-safe:duration-300",
-                multi
-                  ? "w-[calc(100%-24px)] rounded-2xl border sm:w-[calc(100%-96px)]"
-                  : "w-full",
+                "w-[calc(100%-12px)] rounded-2xl border sm:w-[calc(100%-96px)]",
+                !multi && "border-line",
                 multi && (isActive
                   ? "border-line opacity-100 scale-100 shadow-[var(--shadow-soft)]"
                   : "cursor-pointer border-line/60 opacity-55 scale-[0.988] hover:opacity-85"),
@@ -1311,81 +1428,25 @@ function Board({
                 </span>
               )}
               <div
-                className="mx-auto flex min-h-full w-full max-w-[660px] flex-col justify-center px-5 pb-44 pt-10 sm:px-10 sm:pb-40 sm:pt-12"
-                // Keep the content scrollable above the floating dock stack (dock, voice strip, voice notice).
-                style={bottomInset > 0 ? { paddingBottom: Math.max(176, bottomInset + 16 + 12) } : undefined}
+                className={cn("flex h-full w-full pt-7 sm:pt-9", cols > 1 ? "px-5 sm:px-10" : "justify-center px-1 sm:px-6")}
+                // Columns end above the floating dock stack (dock, voice strip, voice notice).
+                style={{ paddingBottom: dockRoom }}
               >
-                {sheet.items.map((item, ii) => {
-                  const { beat: b, bi, firstOfSection } = item;
-                  const animating = bi === st.animIdx;
-                  const plan = animating ? st.plan : null;
-                  const writesOwnHeading = b.board[0]?.type === "heading";
-                  return (
-                    <Fragment key={b.key}>
-                      {firstOfSection && (
-                        <SectionTitle
-                          key={plan ? `t@${st.animRun}` : "t"}
-                          n={b.section}
-                          title={titles[b.section] ?? ""}
-                          showTitle={!writesOwnHeading}
-                          divider={ii > 0}
-                          timing={plan ? { delay: 0, duration: 600 } : null}
-                        />
-                      )}
-                      {!!b.board.length && (
-                        <div
-                          className={cn(
-                            "space-y-4",
-                            b.kind === "lesson" ? "mt-4" : "mt-3",
-                            b.kind === "answer" && "rounded-r-2xl border-l-2 border-sky/70 bg-sky/[0.06] py-3 pl-4 pr-3.5",
-                          )}
-                        >
-                          {b.kind === "answer" && visible[bi - 1]?.kind === "question" && (
-                            <p className="-mb-1.5 inline-flex items-center gap-1.5 rounded-full bg-sky/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-sky">
-                              <Sparkles className="size-3" strokeWidth={1.75} />
-                              Tutor&apos;s answer
-                            </p>
-                          )}
-                          {b.board.map((el) => {
-                            const t = plan?.elements.find((x) => x.key === el.key);
-                            const timing = t ? { delay: t.delay, duration: t.duration } : null;
-                            return (
-                              <BoardItem
-                                key={plan ? `${el.key}@${st.animRun}` : el.key}
-                                el={el}
-                                timing={timing}
-                                marks={marks.get(el.key)}
-                                narrow={narrow}
-                                question={b.kind === "question"}
-                              />
-                            );
-                          })}
-                        </div>
-                      )}
-                      {item.showLab && <LabSlot beat={b} st={st} engine={engine} />}
-                      {item.showCheck && (
-                        <div data-wb-key={`${b.key}/check`}>
-                          <CheckCard beat={b} st={st} engine={engine} />
-                        </div>
-                      )}
-                      {item.showConfirm && (
-                        <div data-wb-key={`${b.key}/confirm`}>
-                          <ConfirmChips engine={engine} onAskAgain={onAskAgain} voiceMode={voiceMode} />
-                        </div>
-                      )}
-                      {item.showThinking && (
-                        <p className="wb-thinking mt-3 flex items-center gap-1 pl-1 text-[14px] font-medium text-moss" role="status">
-                          Thinking
-                          <span>.</span>
-                          <span style={{ animationDelay: "0.15s" }}>.</span>
-                          <span style={{ animationDelay: "0.3s" }}>.</span>
-                        </p>
-                      )}
-                    </Fragment>
-                  );
-                })}
-                {sheet.hasDone && (
-                  <div data-wb-key="__done" className="mt-4 animate-rise overflow-hidden rounded-2xl border border-line bg-paper shadow-[var(--shadow-soft)]">
+                {sheet.cols.map((col, ci) => (
+                  <div
+                    key={ci}
+                    data-wb-col={ci}
+                    className={cn(
+                      "wb-col relative h-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden scroll-thin",
+                      // Underlines and circles reach a little past the writing; the column's padding keeps them in view.
+                      cols > 1 ? "px-5 sm:px-7" : "max-w-[700px] px-4 sm:px-6",
+                      cols > 1 && ci > 0 && "border-l border-dashed border-line",
+                    )}
+                  >
+                    {col.map((bl, ii) => renderBlock(bl, ii === 0))}
+                    {col.some((bl) => bl.part === "done") && (
+                      <div data-wb-block={DONE_KEY} className="pb-6">
+                        <div data-wb-key="__done" className="animate-rise overflow-hidden rounded-2xl border border-line bg-paper shadow-[var(--shadow-soft)]">
                     <div className="border-b border-line/80 bg-cream/80 px-5 py-4 sm:px-6">
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-lime/20 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-lime">
                         <CheckCircle2 className="size-3" strokeWidth={1.75} /> Completed
@@ -1430,7 +1491,10 @@ function Board({
                       </div>
                     </div>
                   </div>
-                )}
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
             </section>
           );

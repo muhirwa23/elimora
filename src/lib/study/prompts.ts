@@ -49,7 +49,7 @@ const SHAPES: Record<StudyKind, string> = {
   lesson_plan: `{"goal": string, "days": [{"day": number, "title": string, "minutes": number, "tasks": [{"kind":"read"|"flashcards"|"quiz"|"whiteboard"|"practice"|"review","text": string,"pages": number[]}]}]} — spaced: later days revisit earlier topics`,
   podcast: `{"title": string, "lines": [{"speaker":"host"|"guest","text": string}]} — a friendly two-person audio conversation that teaches the material; the host asks, the guest explains with examples from the material; 14-24 lines; natural spoken language, no stage directions`,
   whiteboard: `{"title": string, "sections": [{"title": string, "steps": [Step]}]} where Step is
-  {"say": what the teacher says aloud while writing (1-3 sentences, spoken style),
+  {"say": what the teacher says aloud while writing (1-3 short sentences), said the way a good teacher talks at the board, not read from a book: talk to the student ("you"), use contractions, point to what you're writing ("Look at this line", "I'll write that here"), ask a question now and then, and say formulas in words ("I equals P times r times t"), never symbol by symbol or with markdown,
    "board": [Element] (what appears on the board during this step; 1-3 elements),
    "mark": {"target": id of an element already on the board, "style":"underline"|"circle"} or null,
    "pages": number[],

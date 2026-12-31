@@ -367,6 +367,24 @@ export interface EngineDeps {
 
 /** Pause after the teacher stops talking, before the next step. */
 export const STEP_GAP_MS = 650;
+/** After the tutor asks something (even a question they answer themselves), a moment to think. */
+export const QUESTION_GAP_MS = 1100;
+/** Before a new part of the lesson, the pause a teacher takes to step back and start a new topic. */
+export const SECTION_GAP_MS = 1200;
+
+/**
+ * The pause after beat `i` before the next one starts, like a teacher's natural pacing: a short breath between
+ * steps, longer after a question, longest before a new part. Faster playback shortens it.
+ */
+export function gapAfter(beats: Beat[], i: number, rate = 1): number {
+  const beat = beats[i];
+  const r = rate > 0 ? rate : 1;
+  if (!beat) return STEP_GAP_MS / r;
+  let ms = STEP_GAP_MS;
+  if (/\?["')\]]?\s*$/.test(beat.say)) ms = QUESTION_GAP_MS;
+  if (i + 1 < beats.length && startsSection(beats, i + 1)) ms = Math.max(ms, SECTION_GAP_MS);
+  return Math.round(ms / r);
+}
 
 /** What the tutor says when a lab ends: the answer for a task, the tests for code, nothing when the student moves on. */
 export function labFeedback(lab: Lab, o: LabOutcome): string {
@@ -496,7 +514,7 @@ export class LessonEngine {
         this.narrated = true;
         this.resumeChar = beat.say.length;
         this.set({ speaking: false, charIndex: beat.say.length });
-        if (!this.waitIfNeeded()) this.scheduleAdvance(Math.max(STEP_GAP_MS, this.writeRemaining() + 250));
+        if (!this.waitIfNeeded()) this.scheduleAdvance(Math.max(gapAfter(this.state.beats, this.state.idx, this.state.rate), this.writeRemaining() + 250));
       },
     });
   }
@@ -587,7 +605,7 @@ export class LessonEngine {
     this.set({ status: "playing" });
     if (this.narrated) {
       this.writeStartedAt = this.now();
-      this.scheduleAdvance(Math.max(STEP_GAP_MS, this.writeRemaining() + 250));
+      this.scheduleAdvance(Math.max(gapAfter(this.state.beats, this.state.idx, this.state.rate), this.writeRemaining() + 250));
     } else this.narrate();
   }
 

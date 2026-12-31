@@ -256,7 +256,7 @@ export const BoardItem = memo(function BoardItem({
       const a = anim(swash, "wb-draw");
       return (
         <Frame el={el} marks={marks}>
-          <span className="relative isolate inline-block pt-1 font-display text-[1.65rem] font-bold leading-[1.15] tracking-[-0.025em] text-ink sm:text-[2rem]">
+          <span className="relative isolate inline-block pt-1 font-display text-[1.55rem] font-bold leading-[1.18] tracking-[-0.02em] text-ink sm:text-[1.85rem]">
             <svg aria-hidden="true" className="absolute -bottom-1.5 left-[-2px] -z-10 h-[0.38em] w-[calc(100%+4px)] overflow-visible" viewBox="0 0 100 10" preserveAspectRatio="none">
               <path
                 d="M1 6.5 Q30 4 52 6 T99 5"
@@ -278,7 +278,7 @@ export const BoardItem = memo(function BoardItem({
     case "math":
       return (
         <Frame el={el} marks={marks}>
-          <span className="block max-w-full overflow-x-auto overflow-y-hidden px-1 text-[1.15rem] text-ink sm:text-[1.28rem]">
+          <span className="block max-w-full overflow-x-auto overflow-y-hidden px-1 py-0.5 text-[1.25rem] text-ink sm:text-[1.4rem]">
             <MathBlock latex={el.latex || el.text || ""} timing={timing} />
           </span>
         </Frame>
@@ -288,7 +288,7 @@ export const BoardItem = memo(function BoardItem({
       const parts = timing ? spread(timing, items.map((t) => t.length + 10), 0.1) : [];
       return (
         <Frame el={el} marks={marks} block>
-          <ol className="space-y-2 text-[14.5px] leading-relaxed text-ink-2 sm:text-[15.5px]">
+          <ol className="space-y-2.5 text-[16px] leading-relaxed text-ink sm:text-[17px]">
             {items.map((it, i) => {
               const t = parts[i] ?? null;
               const dot = anim(t ? { delay: t.delay, duration: Math.min(260, t.duration * 0.25) } : null, "wb-pop");
@@ -296,7 +296,7 @@ export const BoardItem = memo(function BoardItem({
               const pill = anim(text, "wb-wipe");
               return (
                 <li key={i} className="flex items-baseline gap-2.5">
-                  <span aria-hidden="true" className={cn("w-5 shrink-0 text-right font-mono text-[12px] font-semibold text-muted", dot.className)} style={dot.style}>
+                  <span aria-hidden="true" className={cn("w-5 shrink-0 text-right font-mono text-[13px] font-semibold text-ink-3", dot.className)} style={dot.style}>
                     {i + 1}.
                   </span>
                   <span className={cn("inline rounded-[5px] bg-lime/80 px-2 py-0.5 font-medium text-ink box-decoration-clone", pill.className)} style={pill.style}>
@@ -315,7 +315,7 @@ export const BoardItem = memo(function BoardItem({
       return (
         <Frame el={el} marks={marks} block>
           <div className="max-w-full overflow-x-auto rounded-xl border border-line bg-paper shadow-[var(--shadow-soft)]">
-            <table className="w-full min-w-[260px] border-collapse text-[14px] leading-snug text-ink-2 sm:text-[14.5px]">
+            <table className="w-full min-w-[260px] border-collapse text-[15px] leading-snug text-ink sm:text-[15.5px]">
               <tbody>
                 {rows.map((r, ri) => {
                   const a = anim(parts[ri] ?? null, "wb-wipe");
@@ -385,7 +385,7 @@ export const BoardItem = memo(function BoardItem({
               </span>
               {question ? "You asked" : "Key takeaway"}
             </span>
-            <span className="block text-[15px] leading-relaxed text-ink sm:text-[15.5px]">
+            <span className="block text-[16px] leading-relaxed text-ink sm:text-[17px]">
               <HandText text={el.text ?? ""} timing={text} />
             </span>
           </span>
@@ -395,7 +395,7 @@ export const BoardItem = memo(function BoardItem({
     default:
       return (
         <Frame el={el} marks={marks}>
-          <span className="block text-[15.5px] leading-relaxed text-ink-2 sm:text-[16.5px]">
+          <span className="block text-[17px] leading-[1.6] text-ink sm:text-[18px]">
             <HandText text={el.text ?? ""} timing={timing} />
           </span>
         </Frame>
@@ -408,9 +408,9 @@ export function SectionTitle({ n, title, timing, showTitle, divider = n > 0 }: {
   const line = anim(timing ? { delay: timing.delay, duration: 500 } : null, "wb-draw");
   const tag = anim(timing ? { delay: timing.delay, duration: 300 } : null, "wb-fade");
   return (
-    <div className={cn(divider ? "pt-7" : "pt-1")} aria-hidden={!showTitle}>
+    <div className={cn(divider ? "pt-3" : "pt-0")} aria-hidden={!showTitle}>
       {divider && (
-        <svg aria-hidden="true" className="mb-5 h-3 w-full" viewBox="0 0 400 12" preserveAspectRatio="none">
+        <svg aria-hidden="true" className="mb-4 h-3 w-full" viewBox="0 0 400 12" preserveAspectRatio="none">
           <path
             d="M2 7 Q50 2 100 6 T200 6 T300 6 T398 5"
             pathLength={1}
@@ -434,7 +434,7 @@ export function SectionTitle({ n, title, timing, showTitle, divider = n > 0 }: {
         Part {n + 1}
       </span>
       {showTitle && (
-        <h3 className="mt-2.5 font-display text-[1.65rem] font-bold leading-[1.18] tracking-[-0.025em] text-ink sm:text-[2rem]">
+        <h3 className="mt-2.5 font-display text-[1.55rem] font-bold leading-[1.18] tracking-[-0.02em] text-ink sm:text-[1.85rem]">
           <HandText text={title} timing={timing ? { delay: timing.delay + 100, duration: Math.min(560, 120 + title.length * 28) } : null} />
         </h3>
       )}

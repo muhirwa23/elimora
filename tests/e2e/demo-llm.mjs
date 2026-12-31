@@ -41,6 +41,52 @@ const lesson = {
   ],
 };
 
+// A full-length lesson in the shape the lesson prompt asks for (5 parts, 2-4 steps, 1-3 board items each), made when
+// the material's title says "Long lesson" (the browser test for how the board fills its space: tests/e2e/board.mjs).
+const longLesson = {
+  title: "Simple and compound interest",
+  sections: [
+    {
+      title: "Why interest matters",
+      steps: [
+        { say: "Let's start with a question. If you save money at a bank, why does the bank pay you anything at all?", board: [{ id: "h1", type: "heading", text: "Simple and compound interest" }, { id: "t1", type: "text", text: "Interest is the price of using someone else's money." }], mark: { target: "t1", style: "underline" }, pages: [1] },
+        { say: "Three words come up again and again. I'll write them here so we can keep coming back to them.", board: [{ id: "l1", type: "list", items: ["Principal (P): the money you start with", "Rate (r): the share added each year", "Time (t): how many years"] }], mark: null, pages: [1] },
+        { say: "Keep this in mind: when you borrow, interest is a cost. When you save, it's a reward.", board: [{ id: "n1", type: "note", text: "Borrowing: you pay interest. Saving: you earn it." }], mark: null, pages: [1] },
+      ],
+    },
+    {
+      title: "Simple interest",
+      steps: [
+        { say: "Simple interest is paid only on the money you started with. Here's the formula.", board: [{ id: "m1", type: "math", latex: "I = P \\times r \\times t" }], mark: { target: "m1", style: "circle" }, pages: [2] },
+        { say: "Let's try one together. Say you save 100,000 francs at 5 percent a year for 3 years.", board: [{ id: "t2", type: "text", text: "P = 100,000 RWF, r = 5% = 0.05, t = 3 years" }, { id: "m2", type: "math", latex: "I = 100{,}000 \\times 0.05 \\times 3 = 15{,}000" }], mark: null, pages: [2] },
+        { say: "So after three years you have 115,000 francs. Notice the interest is the same every single year.", board: [{ id: "t3", type: "text", text: "Total after 3 years: 115,000 RWF (5,000 interest each year)" }], mark: { target: "t3", style: "underline" }, pages: [2], check: { prompt: "With simple interest, how much interest do you earn in year 3?", options: ["5,000 RWF", "15,000 RWF", "More than in year 1"], answer: 0, explain: "Simple interest is the same each year: 5% of 100,000 is 5,000.", whyNot: ["", "That is the total over all three years.", "It only grows with compound interest."] } },
+      ],
+    },
+    {
+      title: "Compound interest",
+      steps: [
+        { say: "Now here's where it gets interesting. With compound interest, you also earn interest on the interest.", board: [{ id: "m3", type: "math", latex: "A = P\\,(1 + r)^{t}" }], mark: { target: "m3", style: "circle" }, pages: [3] },
+        { say: "Same savings: 100,000 francs at 5 percent. Watch how the amount grows each year.", board: [{ id: "tb1", type: "table", rows: [["Year", "Start", "Interest", "End"], ["1", "100,000", "5,000", "105,000"], ["2", "105,000", "5,250", "110,250"], ["3", "110,250", "5,513", "115,763"]] }], mark: null, pages: [3] },
+        { say: "Do you see it? Each year the interest is a little bigger, because it's worked out on a bigger amount.", board: [{ id: "n2", type: "note", text: "Compound interest grows faster: interest earns interest." }], mark: { target: "n2", style: "underline" }, pages: [3] },
+      ],
+    },
+    {
+      title: "Comparing the two",
+      steps: [
+        { say: "Let's put them side by side, so the difference is clear.", board: [{ id: "tb2", type: "table", rows: [["", "Simple", "Compound"], ["Interest on", "Principal only", "Principal + past interest"], ["After 3 years", "115,000", "115,763"], ["After 20 years", "200,000", "265,330"]] }], mark: null, pages: [4] },
+        { say: "Over a few years the gap is small. Over twenty years it is huge. Time is what makes compounding powerful.", board: [{ id: "d1", type: "diagram", nodes: [{ id: "p", label: "Principal" }, { id: "i", label: "Interest" }, { id: "b", label: "Bigger balance" }], edges: [{ from: "p", to: "i", label: "earns" }, { from: "i", to: "b", label: "added to" }, { from: "b", to: "i", label: "earns more" }] }], mark: null, pages: [4] },
+      ],
+    },
+    {
+      title: "Recap",
+      steps: [
+        { say: "Let's wrap up with the three things to remember.", board: [{ id: "l2", type: "list", items: ["Simple interest: I = P × r × t, the same every year", "Compound interest: A = P(1 + r)^t, interest on interest", "The longer the time, the bigger the difference"] }], mark: null, pages: [1, 2, 3, 4] },
+        { say: "Before an exam, practise one simple and one compound question. You've got this.", board: [{ id: "n3", type: "note", text: "Practise: one simple and one compound interest question." }], mark: null, pages: [4] },
+      ],
+    },
+  ],
+};
+
 // Lessons with labs, made when the material's title says "Lab practice" (the browser test for labs). Both carry
 // the mistakes a real model made in the Dec 26 live test, which Algojua must fix itself:
 // - the graph task's "answer" is wrong on purpose: Algojua computes the right one (7);
@@ -166,7 +212,8 @@ function kindFor(text) {
 
 function answer(kind, prompt) {
   if (/single word: ready/.test(prompt)) return "ready";
-  if (kind === "whiteboard") return JSON.stringify(/Material title: Lab practice: code/.test(prompt) ? codeLesson : /Material title: Lab practice/.test(prompt) ? labLesson : lesson);
+  if (kind === "whiteboard")
+    return JSON.stringify(/Material title: Long lesson/.test(prompt) ? longLesson : /Material title: Lab practice: code/.test(prompt) ? codeLesson : /Material title: Lab practice/.test(prompt) ? labLesson : lesson);
   if (kind === "quiz") return JSON.stringify(quiz);
   if (kind === "grade") return JSON.stringify({ score: 2, pointsMet: [0, 1], feedback: "Good: you linked energy use to respiration in the mitochondria." });
   if (kind === "ask") {
@@ -271,7 +318,7 @@ http
           return res.end(JSON.stringify({ steps: [{ type: "model_output", content: [{ type: "text", text: "```json\n" + JSON.stringify(out) + "\n```" }] }] }));
         }
         const text = d?.input?.[0]?.content?.[0]?.text ?? "";
-        ttsLog.push({ text, voice: d?.generation_config?.speech_config?.[0]?.voice, model: d.model });
+        ttsLog.push({ text, voice: d?.generation_config?.speech_config?.[0]?.voice, model: d.model, style: d?.input?.[0]?.content?.[0]?.annotations?.[0]?.style });
         if (process.env.DEMO_TTS_LOG) fs.writeFileSync(process.env.DEMO_TTS_LOG, JSON.stringify(ttsLog));
         // DEMO_TTS_LIMIT=n: like a free tier, refuse after n requests with Google's "too many requests" reply.
         const limit = Number(process.env.DEMO_TTS_LIMIT || 0);

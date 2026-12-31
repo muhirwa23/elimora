@@ -136,7 +136,8 @@ check("a lesson linked at part 2 offers to start there", await startAt.waitFor({
 await page.screenshot({ path: path.join(OUT, "04-lesson-at-part.png") });
 await startAt.click();
 await sleep(1200);
-const progress = await page.getByText(/Part 2 of 3/).first().isVisible().catch(() => false);
+// The header shows "Part 2/3" (screen readers hear "Part 2 of 3").
+const progress = await page.getByText(/^Part 2\/3$/).first().isVisible().catch(() => false);
 check("starting there begins at part 2", progress);
 
 // 5. The lecturer
