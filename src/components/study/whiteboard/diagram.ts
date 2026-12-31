@@ -141,7 +141,15 @@ function arrowHead(tip: { x: number; y: number }, from: { x: number; y: number }
   return `M${hx1.toFixed(1)} ${hy1.toFixed(1)} L${tip.x.toFixed(1)} ${tip.y.toFixed(1)} L${hx2.toFixed(1)} ${hy2.toFixed(1)}`;
 }
 
-export function layoutDiagram(input: DiagramInput, opts: { narrow: boolean }): DiagramLayout {
+/** Smallest drawn size of the label text, as a share of DIAGRAM_FONT, that still reads well on the board. */
+export const MIN_DIAGRAM_SCALE = 0.85;
+
+/**
+ * Lays out a small diagram. With `maxWidth` (the column's width in CSS pixels) it picks the direction and box width
+ * so the drawing fits the column at a readable size (labels at least MIN_DIAGRAM_SCALE of full size), and widens
+ * boxes so labels are not cut.
+ */
+export function layoutDiagram(input: DiagramInput, opts: { narrow: boolean; maxWidth?: number }): DiagramLayout {
   const nodes = input.nodes.slice(0, 10);
   if (!nodes.length) return { width: 10, height: 10, nodes: [], edges: [], direction: "LR" };
   const lv = layers({ nodes, edges: input.edges });
@@ -159,13 +167,40 @@ export function layoutDiagram(input: DiagramInput, opts: { narrow: boolean }): D
     nodes.forEach((nd, i) => (groups[Math.floor(i / per)] ??= []).push(nd.id));
   }
   const maxPerLayer = Math.max(...groups.map((g) => g.length));
-  const direction: "LR" | "TB" = !hasEdges ? "TB" : opts.narrow ? (groups.length <= 2 && maxPerLayer <= 2 ? "LR" : "TB") : groups.length <= 4 ? "LR" : "TB";
+  const preferred: "LR" | "TB" = !hasEdges ? "TB" : opts.narrow ? (groups.length <= 2 && maxPerLayer <= 2 ? "LR" : "TB") : groups.length <= 4 ? "LR" : "TB";
+  const fitWidth = opts.maxWidth && opts.maxWidth > 0 ? opts.maxWidth / MIN_DIAGRAM_SCALE : Infinity;
+  const longest = Math.max(...nodes.map((n) => n.label.trim().length));
+  const baseW = (dir: "LR" | "TB") => (dir === "LR" ? (opts.narrow ? 150 : 168) : opts.narrow ? 160 : 180);
+  // A long label gets a wider box (up to 240) so it fits in four lines without being cut.
+  const wantW = (dir: "LR" | "TB") => Math.min(240, Math.max(baseW(dir), Math.ceil((longest / 4 + 2) * DIAGRAM_FONT * 0.46 + PAD_X * 2)));
+  const build = (dir: "LR" | "TB", w: number) => place(nodes, groups, input, lv, hasEdges, dir, w);
+  let out = build(preferred, wantW(preferred));
+  if (out.width > fitWidth && preferred === "LR") out = build("TB", wantW("TB"));
+  if (out.width > fitWidth && out.direction === "TB") {
+    // Still too wide stacked: narrow the boxes (labels wrap into more lines) down to a floor.
+    const cols = Math.max(...groups.map((g) => g.length));
+    const w0 = out.nodes[0].w;
+    const extra = out.width - (cols * w0 + (cols - 1) * 28 + 16); // room for loop arrows routed outside
+    const w = Math.max(118, Math.floor((fitWidth - 16 - extra - (cols - 1) * 28) / cols));
+    if (w < w0) out = build("TB", w);
+  }
+  return out;
+}
 
-  const boxW = direction === "LR" ? (opts.narrow ? 150 : 168) : opts.narrow ? 160 : 180;
+function place(
+  nodes: DiagramInput["nodes"],
+  groups: string[][],
+  input: DiagramInput,
+  lv: Map<string, number>,
+  hasEdges: boolean,
+  direction: "LR" | "TB",
+  boxW: number,
+): DiagramLayout {
+
   const perLine = Math.max(8, Math.floor((boxW - PAD_X * 2) / (DIAGRAM_FONT * 0.43)));
   const laid = new Map<string, LaidNode>();
   for (const nd of nodes) {
-    const lines = wrapLabel(nd.label, perLine);
+    const lines = wrapLabel(nd.label, perLine, 5);
     laid.set(nd.id, { id: nd.id, label: nd.label, lines, x: 0, y: 0, w: boxW, h: Math.round(PAD_Y * 2 + lines.length * LINE_H) });
   }
   const gapMain = direction === "LR" ? 78 : 64;
@@ -243,6 +278,12 @@ export function layoutDiagram(input: DiagramInput, opts: { narrow: boolean }): D
     const lx = 0.25 * p1.x + 0.5 * mx + 0.25 * p2.x;
     const ly = 0.25 * p1.y + 0.5 * my + 0.25 * p2.y;
     edges.push({ from: e.from, to: e.to, label: e.label, d, head, labelX: lx, labelY: ly - 6 });
+  }
+  // Make room for arrow labels, so a label on a loop drawn outside the boxes isn't cut at the edge.
+  for (const e of edges) {
+    if (!e.label) continue;
+    const half = e.label.length * DIAGRAM_FONT * 0.82 * 0.29 + 6;
+    width = Math.max(width, Math.ceil(e.labelX + half));
   }
   return { width, height, nodes: [...laid.values()], edges, direction };
 }

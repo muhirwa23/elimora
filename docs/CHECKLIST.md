@@ -163,3 +163,10 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [x] docs/DATA-MAP.md, docs/BREACH-RESPONSE.md, docs/PHASE0-LEGAL-STEPS.md, docs/EVALS.md, draft /privacy page.
 - [ ] Muhirwa's legal steps: NCSA registration, data-location decision, lawyer review (docs/PHASE0-LEGAL-STEPS.md).
 - Known: /platform page shells return 200 to outsiders (their APIs return 404; existing design).
+
+## Whiteboard cut-offs (Dec 31, after the live test of 63e223a)
+- [x] Equations wrap after "=", "+" or an arrow in a narrow column, and a piece that still doesn't fit shrinks (down to 62%) instead of scrolling sideways.
+- [x] Diagrams pick side by side or stacked to fit the column with labels at least 85% of full size, widen boxes so labels stay whole (up to 5 lines, no "…"), and leave room for loop-arrow labels.
+- [x] The board gives diagrams and equations the column width on their first drawing, so a step is placed at its final height.
+- [x] Lesson writer told a quick question must make the student think, not repeat the card just written (prompt rule; not checkable by a test).
+- Board browser test now also runs a 500px phone and checks equations, diagram labels and diagram text size.

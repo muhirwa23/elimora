@@ -56,7 +56,7 @@ const SHAPES: Record<StudyKind, string> = {
    "check": null, or a quick question the teacher asks and waits for: {"prompt": string, "options": [2-4 short strings], "answer": index of the correct option, "explain": one sentence on why it is right, "whyNot": [for each option, one short sentence on why it is wrong, "" for the right one]},
    ${labGuide()}}
   ${boardElementGuide()}
-  Teach like a good teacher at a board: start with why the topic matters, build up step by step, write key words and formulas, use one diagram or table where it helps, check understanding with 1-3 "check" questions spread through the lesson (put a check on the last step of a section, not on every step), give one or two steps a "lab" when the topic is practical (a formula to plot, numbers to work out in a table, code to write) so the student tries it themselves, and end with a 3-point recap. 4-6 sections, 2-4 steps each.`,
+  Teach like a good teacher at a board: start with why the topic matters, build up step by step, write key words and formulas, use one diagram or table where it helps, check understanding with 1-3 "check" questions spread through the lesson (put a check on the last step of a section, not on every step; a check makes the student think or apply the idea, so it never asks for something the same step's board or a note, key takeaway or recap just wrote out word for word), give one or two steps a "lab" when the topic is practical (a formula to plot, numbers to work out in a table, code to write) so the student tries it themselves, and end with a 3-point recap. 4-6 sections, 2-4 steps each.`,
 };
 
 export function studyUserPrompt(kind: StudyKind, material: string, opts: StudyOptions, title: string): string {

@@ -41,7 +41,7 @@ import { whiteboardStepSchema, type CheckQuestion, type whiteboardSchema } from 
 import { Button, cn, ErrorNote, Pages } from "@/components/ui";
 import { Avatar } from "../Avatar";
 import type { StudyViewProps } from "../types";
-import { BOARD_CSS, BoardItem, SectionTitle, type MarkSpec, type Timing } from "./Elements";
+import { BOARD_CSS, BoardColumnWidth, BoardItem, SectionTitle, type MarkSpec, type Timing } from "./Elements";
 import { columnsFor, lastSlot, placeBlocks, type Slot } from "./boardLayout";
 import { classifySpokenFollowUp, decideSilentTurn, MAX_SILENT_RELISTENS, micErrorMessage, resolveRecognitionLang } from "./voiceIntent";
 import { LessonEngine, resolveMarkTarget, visibleCheckKeys, splitWords, startsSection, whyNotText, wordAt, type Beat, type LessonState, type Narrator, type WhiteboardContent } from "./lesson";
@@ -1107,6 +1107,9 @@ function Board({
   // place once it has one, so earlier writing never moves. A new board width starts the layout again.
   const cols = columnsFor(Math.max(0, width - 96));
   const [layout, setLayout] = useState<{ sig: string; map: Map<string, Slot> }>({ sig: "", map: new Map() });
+  // Width a step's writing gets in a column. Diagrams and equations size themselves from it on their first drawing,
+  // so a step is measured at its final height before it is given a place.
+  const [colW, setColW] = useState(0);
   // The room for writing: when the board or the dock under it changes size (a voice notice comes or goes, the phone
   // turns), the board is laid out again so nothing ends up under the dock or cut off.
   // Room kept for the dock only grows (captions going from one line to two, a voice notice), so the board isn't laid
@@ -1157,6 +1160,13 @@ function Board({
     if (!colEl) return;
     const colHeight = colEl.clientHeight;
     if (colHeight < 80) return;
+    const cs = getComputedStyle(colEl);
+    const innerW = Math.round(colEl.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+    if (innerW > 0 && Math.abs(innerW - colW) > 4) {
+      // Draw again at the known width first; this effect runs again and places the steps then.
+      setColW(innerW); // eslint-disable-line react-hooks/set-state-in-effect -- measured from layout
+      return;
+    }
     const heights = new Map<string, number>();
     track.querySelectorAll<HTMLElement>("[data-wb-block]").forEach((n) => heights.set(n.dataset.wbBlock ?? "", n.offsetHeight));
     const measured = blocks.map((bl) => ({
@@ -1167,7 +1177,7 @@ function Board({
     // Measuring needs the drawn page, and the result must be in place before the browser paints.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLayout({ sig, map: placeBlocks(measured, placed, cols, colHeight) });
-  }, [blocks, blockKeys, placed, cols, sig]);
+  }, [blocks, blockKeys, placed, cols, sig, colW]);
 
   let focusKey = "";
   if (done) focusKey = DONE_KEY;
@@ -1389,6 +1399,7 @@ function Board({
   const multi = sheets.length > 1;
 
   return (
+    <BoardColumnWidth.Provider value={colW}>
     <div ref={stageRef} className="absolute inset-0 flex flex-col">
       <div
         ref={trackRef}
@@ -1501,6 +1512,7 @@ function Board({
         })}
       </div>
     </div>
+    </BoardColumnWidth.Provider>
   );
 }
 

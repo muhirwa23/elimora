@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { estimateSpeechMs, planTimedWords, scoreVoice, speak, splitForSpeech } from "../src/lib/client/speech";
 import { buildBeats, LessonEngine, visibleCheckKeys, planBeat, restOfSpeech, recentBoardText, resolveMarkTarget, sectionStarts, splitWords, wordAt, type Narrator, type WhiteboardContent } from "../src/components/study/whiteboard/lesson";
-import { layers, layoutDiagram, wrapLabel } from "../src/components/study/whiteboard/diagram";
+import { layers, layoutDiagram, MIN_DIAGRAM_SCALE, wrapLabel } from "../src/components/study/whiteboard/diagram";
+import { mathFit, MIN_MATH_SCALE } from "../src/components/study/whiteboard/fit";
 
 describe("splitForSpeech", () => {
   it("keeps offsets into the original text", () => {
@@ -592,5 +593,62 @@ describe("fixes from the live canvas test", () => {
     };
     const board = buildBeats(content)[0].board;
     expect(board.map((b) => [b.id, b.type])).toEqual([["e2", "text"], ["e4", "text"]]);
+  });
+});
+
+describe("whiteboard cut-offs (Dec 31 live test)", () => {
+  const long = {
+    nodes: [
+      { id: "a", label: "Light-dependent reactions (thylakoid membranes)" },
+      { id: "b", label: "Light-independent reactions (Calvin cycle in the stroma)" },
+      { id: "c", label: "Glucose" },
+      { id: "d", label: "Oxygen released through the stomata" },
+    ],
+    edges: [
+      { from: "a", to: "b", label: "ATP and NADPH" },
+      { from: "b", to: "c" },
+      { from: "a", to: "d" },
+      { from: "c", to: "a", label: "used again later" },
+    ],
+  };
+
+  it("keeps long labels whole instead of cutting them with an ellipsis", () => {
+    for (const narrow of [false, true])
+      for (const maxWidth of [undefined, 320, 440, 560, 900]) {
+        const lay = layoutDiagram(long, { narrow, maxWidth });
+        for (const n of lay.nodes) expect(n.lines.join(" ")).toBe(n.label);
+      }
+  });
+
+  it("fits the column at a readable size when there is room for it", () => {
+    for (const maxWidth of [440, 520, 560, 640]) {
+      const lay = layoutDiagram(long, { narrow: maxWidth < 560, maxWidth });
+      expect(lay.width * MIN_DIAGRAM_SCALE).toBeLessThanOrEqual(maxWidth + 1);
+    }
+  });
+
+  it("draws side by side on a wide column and stacks on a narrow one", () => {
+    const flow = { nodes: [{ id: "a", label: "Sunlight" }, { id: "b", label: "Chlorophyll" }, { id: "c", label: "Glucose" }], edges: [{ from: "a", to: "b" }, { from: "b", to: "c" }] };
+    expect(layoutDiagram(flow, { narrow: false, maxWidth: 900 }).direction).toBe("LR");
+    expect(layoutDiagram(flow, { narrow: false, maxWidth: 400 }).direction).toBe("TB");
+  });
+
+  it("leaves room for a loop arrow's label", () => {
+    const loop = {
+      nodes: [{ id: "p", label: "Principal" }, { id: "i", label: "Interest" }, { id: "b", label: "Bigger balance" }],
+      edges: [{ from: "p", to: "i" }, { from: "i", to: "b" }, { from: "b", to: "i", label: "earns more" }],
+    };
+    for (const maxWidth of [undefined, 400]) {
+      const lay = layoutDiagram(loop, { narrow: false, maxWidth });
+      const e = lay.edges.find((x) => x.label)!;
+      expect(e.labelX + (e.label!.length * 19 * 0.82) / 2 / 1.75).toBeLessThanOrEqual(lay.width);
+    }
+  });
+
+  it("shrinks an equation only as far as needed, with a floor", () => {
+    expect(mathFit(300, 400)).toBe(1);
+    expect(mathFit(500, 400)).toBe(0.8);
+    expect(mathFit(2000, 400)).toBe(MIN_MATH_SCALE);
+    expect(mathFit(0, 400)).toBe(1);
   });
 });

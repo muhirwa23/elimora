@@ -2,9 +2,10 @@
 import { Model3D } from "./Model3D";
 import katex from "katex";
 import { HelpCircle, Lightbulb } from "lucide-react";
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "@/components/ui";
 import { DIAGRAM_FONT, layoutDiagram, roughRect, wobble } from "./diagram";
+import { mathFit } from "./fit";
 import type { BoardEl } from "./lesson";
 
 export interface Timing {
@@ -139,22 +140,74 @@ function Frame({ el, marks, children, block }: { el: BoardEl; marks?: MarkSpec[]
   );
 }
 
+/** Width of the board column the writing sits in (0 when not known); set by the whiteboard player. */
+export const BoardColumnWidth = createContext(0);
+
+/** Width of an element in CSS pixels, kept up to date as the board resizes (0 until measured). */
+function useBoxWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
+  const ref = useRef<T>(null);
+  const [w, setW] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () => setW(Math.round(el.clientWidth));
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w];
+}
+
+/**
+ * An equation in display style. It is laid out inline so KaTeX can break the line after "=", "+" or an arrow when the
+ * column is narrow, and any single piece that is still too wide is shrunk to fit (down to MIN_MATH_SCALE).
+ */
 function MathBlock({ latex, timing }: { latex: string; timing: Timing | null }) {
   const html = useMemo(() => {
     try {
-      return katex.renderToString(latex, { throwOnError: false, displayMode: true, output: "html", strict: "ignore" });
+      return katex.renderToString(`\\displaystyle ${latex}`, { throwOnError: false, displayMode: false, output: "html", strict: "ignore" });
     } catch {
       return null;
     }
   }, [latex]);
+  const [box, boxW] = useBoxWidth<HTMLSpanElement>();
+  const inner = useRef<HTMLSpanElement>(null);
+  const [scale, setScale] = useState(1);
+  useLayoutEffect(() => {
+    const el = inner.current;
+    if (!el || !boxW) return;
+    // Measured back at full size: the widest piece that can't break decides the shrink.
+    const wide = Math.max(0, ...Array.from(el.querySelectorAll<HTMLElement>(".katex-base")).map((b) => b.getBoundingClientRect().width / scale));
+    const next = mathFit(wide, boxW);
+    if (Math.abs(next - scale) > 0.01) setScale(next); // eslint-disable-line react-hooks/set-state-in-effect -- sized from layout
+  }, [boxW, html, scale]);
   const a = anim(timing, "wb-wipe");
   if (!html) return <span className={cn("font-hand", a.className)} style={a.style}>{latex}</span>;
-  return <span className={cn("wb-math block", a.className)} style={a.style} dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    <span ref={box} className="block max-w-full">
+      <span
+        ref={inner}
+        className={cn("wb-math block", a.className)}
+        style={{ ...a.style, fontSize: scale < 1 ? `${scale}em` : undefined }}
+        data-wb-math-scale={scale}
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+    </span>
+  );
 }
 
 function Diagram({ el, timing, narrow }: { el: BoardEl; timing: Timing | null; narrow: boolean }) {
-  const layout = useMemo(() => layoutDiagram({ nodes: el.nodes ?? [], edges: el.edges ?? [] }, { narrow }), [el.nodes, el.edges, narrow]);
-  if (!layout.nodes.length) return null;
+  const [box, ownW] = useBoxWidth<HTMLDivElement>();
+  const colW = useContext(BoardColumnWidth);
+  const boxW = colW || ownW;
+  // Width in 40 px steps, so small resizes don't redraw the diagram.
+  const fitW = boxW ? Math.floor(boxW / 40) * 40 : 0;
+  const layout = useMemo(
+    () => layoutDiagram({ nodes: el.nodes ?? [], edges: el.edges ?? [] }, { narrow, maxWidth: fitW || undefined }),
+    [el.nodes, el.edges, narrow, fitW],
+  );
+  if (!layout.nodes.length) return <div ref={box} />;
   const nodeT = timing ? spread({ delay: timing.delay, duration: timing.duration * (layout.edges.length ? 0.6 : 1) }, layout.nodes.map(() => 1), 0.15) : [];
   const edgeT = timing && layout.edges.length ? spread({ delay: timing.delay + timing.duration * 0.62, duration: timing.duration * 0.38 }, layout.edges.map(() => 1), 0.1) : [];
   const label = [
@@ -166,72 +219,74 @@ function Diagram({ el, timing, narrow }: { el: BoardEl; timing: Timing | null; n
     }),
   ].join(". ");
   return (
-    <svg
-      viewBox={`0 0 ${layout.width} ${layout.height}`}
-      role="img"
-      aria-label={`Diagram: ${label}`}
-      className="block h-auto w-full"
-      style={{ maxWidth: Math.round(layout.width * 1.12) }}
-    >
-      {layout.edges.map((e, i) => {
-        const t = edgeT[i] ?? null;
-        const shaft = t ? { delay: t.delay, duration: t.duration * 0.75 } : null;
-        const head = t ? { delay: t.delay + t.duration * 0.72, duration: t.duration * 0.28 } : null;
-        const a1 = anim(shaft, "wb-draw");
-        const a2 = anim(head, "wb-draw");
-        const a3 = anim(head, "wb-fade");
-        return (
-          <g key={`e${i}`} stroke="#254341" fill="none" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
-            <path d={e.d} pathLength={1} className={a1.className} style={{ strokeDasharray: 1, ...a1.style }} />
-            <path d={e.head} pathLength={1} className={a2.className} style={{ strokeDasharray: 1, ...a2.style }} />
-            {e.label && (
+    <div ref={box} className="w-full" data-wb-diagram>
+      <svg
+        viewBox={`0 0 ${layout.width} ${layout.height}`}
+        role="img"
+        aria-label={`Diagram: ${label}`}
+        className="block h-auto w-full"
+        style={{ maxWidth: Math.round(layout.width * 1.12) }}
+      >
+        {layout.edges.map((e, i) => {
+          const t = edgeT[i] ?? null;
+          const shaft = t ? { delay: t.delay, duration: t.duration * 0.75 } : null;
+          const head = t ? { delay: t.delay + t.duration * 0.72, duration: t.duration * 0.28 } : null;
+          const a1 = anim(shaft, "wb-draw");
+          const a2 = anim(head, "wb-draw");
+          const a3 = anim(head, "wb-fade");
+          return (
+            <g key={`e${i}`} stroke="#254341" fill="none" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+              <path d={e.d} pathLength={1} className={a1.className} style={{ strokeDasharray: 1, ...a1.style }} />
+              <path d={e.head} pathLength={1} className={a2.className} style={{ strokeDasharray: 1, ...a2.style }} />
+              {e.label && (
+                <text
+                  x={e.labelX}
+                  y={e.labelY}
+                  textAnchor="middle"
+                  stroke="#fffefa"
+                  strokeWidth={5}
+                  paintOrder="stroke"
+                  fill="#4f784f"
+                  className={a3.className}
+                  style={{ fontFamily: "var(--font-hand)", fontSize: DIAGRAM_FONT * 0.82, fontWeight: 700, ...a3.style }}
+                >
+                  {e.label}
+                </text>
+              )}
+            </g>
+          );
+        })}
+        {layout.nodes.map((n, i) => {
+          const t = nodeT[i] ?? null;
+          const box = t ? { delay: t.delay, duration: t.duration * 0.7 } : null;
+          const txt = t ? { delay: t.delay + t.duration * 0.55, duration: t.duration * 0.45 } : null;
+          const ab = anim(box, "wb-draw");
+          const af = anim(box, "wb-fade");
+          const at = anim(txt, "wb-fade");
+          const d = roughRect(n.x, n.y, n.w, n.h, n.id);
+          const lh = DIAGRAM_FONT * 1.08;
+          const top = n.y + n.h / 2 - ((n.lines.length - 1) * lh) / 2;
+          return (
+            <g key={n.id}>
+              <rect x={n.x + 3} y={n.y + 4} width={n.w} height={n.h} rx={10} fill={i % 2 ? "#e5eddf" : "#eef7d0"} className={af.className} style={af.style} />
+              <path d={d} pathLength={1} fill="none" stroke="#102b2b" strokeWidth={2.2} strokeLinecap="round" className={ab.className} style={{ strokeDasharray: 1, ...ab.style }} />
               <text
-                x={e.labelX}
-                y={e.labelY}
                 textAnchor="middle"
-                stroke="#fffefa"
-                strokeWidth={5}
-                paintOrder="stroke"
-                fill="#4f784f"
-                className={a3.className}
-                style={{ fontFamily: "var(--font-hand)", fontSize: DIAGRAM_FONT * 0.82, fontWeight: 700, ...a3.style }}
+                fill="#102b2b"
+                className={at.className}
+                style={{ fontFamily: "var(--font-hand)", fontSize: DIAGRAM_FONT, fontWeight: 700, ...at.style }}
               >
-                {e.label}
+                {n.lines.map((l, k) => (
+                  <tspan key={k} x={n.x + n.w / 2} y={top + k * lh} dominantBaseline="central">
+                    {l}
+                  </tspan>
+                ))}
               </text>
-            )}
-          </g>
-        );
-      })}
-      {layout.nodes.map((n, i) => {
-        const t = nodeT[i] ?? null;
-        const box = t ? { delay: t.delay, duration: t.duration * 0.7 } : null;
-        const txt = t ? { delay: t.delay + t.duration * 0.55, duration: t.duration * 0.45 } : null;
-        const ab = anim(box, "wb-draw");
-        const af = anim(box, "wb-fade");
-        const at = anim(txt, "wb-fade");
-        const d = roughRect(n.x, n.y, n.w, n.h, n.id);
-        const lh = DIAGRAM_FONT * 1.08;
-        const top = n.y + n.h / 2 - ((n.lines.length - 1) * lh) / 2;
-        return (
-          <g key={n.id}>
-            <rect x={n.x + 3} y={n.y + 4} width={n.w} height={n.h} rx={10} fill={i % 2 ? "#e5eddf" : "#eef7d0"} className={af.className} style={af.style} />
-            <path d={d} pathLength={1} fill="none" stroke="#102b2b" strokeWidth={2.2} strokeLinecap="round" className={ab.className} style={{ strokeDasharray: 1, ...ab.style }} />
-            <text
-              textAnchor="middle"
-              fill="#102b2b"
-              className={at.className}
-              style={{ fontFamily: "var(--font-hand)", fontSize: DIAGRAM_FONT, fontWeight: 700, ...at.style }}
-            >
-              {n.lines.map((l, k) => (
-                <tspan key={k} x={n.x + n.w / 2} y={top + k * lh} dominantBaseline="central">
-                  {l}
-                </tspan>
-              ))}
-            </text>
-          </g>
-        );
-      })}
-    </svg>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
   );
 }
 
@@ -278,7 +333,7 @@ export const BoardItem = memo(function BoardItem({
     case "math":
       return (
         <Frame el={el} marks={marks}>
-          <span className="block max-w-full overflow-x-auto overflow-y-hidden px-1 py-0.5 text-[1.25rem] text-ink sm:text-[1.4rem]">
+          <span className="block max-w-full overflow-x-auto overflow-y-hidden px-1 py-0.5 text-[1.25rem] text-ink sm:text-[1.4rem]" data-wb-math>
             <MathBlock latex={el.latex || el.text || ""} timing={timing} />
           </span>
         </Frame>
@@ -480,9 +535,9 @@ export const BOARD_CSS = `
 @keyframes wb-voice { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
 .wb-thinking span { display: inline-block; animation: wb-dot 1.1s ease-in-out infinite; }
 .wb-paused .wb-anim, .wb-paused .wb-anim * { animation-play-state: paused !important; }
-.wb-math .katex-display { margin: 0.2em 0; text-align: left; }
-.wb-math .katex-display > .katex { text-align: left; }
-.wb-math .katex { color: var(--color-ink); }
+.wb-math { margin: 0.2em 0; line-height: 1.5; }
+.wb-math .katex { color: var(--color-ink); white-space: normal; }
+.wb-math .katex-base { margin-bottom: 0.2em; }
 @media (prefers-reduced-motion: reduce) {
   .wb-anim, .wb-thinking span, .wb-voice-bar { animation: none !important; }
 }

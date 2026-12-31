@@ -65,7 +65,7 @@ const longLesson = {
     {
       title: "Compound interest",
       steps: [
-        { say: "Now here's where it gets interesting. With compound interest, you also earn interest on the interest.", board: [{ id: "m3", type: "math", latex: "A = P\\,(1 + r)^{t}" }], mark: { target: "m3", style: "circle" }, pages: [3] },
+        { say: "Now here's where it gets interesting. With compound interest, you also earn interest on the interest.", board: [{ id: "m3", type: "math", latex: "A = P\\,(1 + r)^{t}" }, { id: "m4", type: "math", latex: "A = 100{,}000 \\times (1 + 0.05)^{3} = 100{,}000 \\times 1.157625 = 115{,}762.50 \\text{ RWF}" }], mark: { target: "m3", style: "circle" }, pages: [3] },
         { say: "Same savings: 100,000 francs at 5 percent. Watch how the amount grows each year.", board: [{ id: "tb1", type: "table", rows: [["Year", "Start", "Interest", "End"], ["1", "100,000", "5,000", "105,000"], ["2", "105,000", "5,250", "110,250"], ["3", "110,250", "5,513", "115,763"]] }], mark: null, pages: [3] },
         { say: "Do you see it? Each year the interest is a little bigger, because it's worked out on a bigger amount.", board: [{ id: "n2", type: "note", text: "Compound interest grows faster: interest earns interest." }], mark: { target: "n2", style: "underline" }, pages: [3] },
       ],
@@ -74,7 +74,7 @@ const longLesson = {
       title: "Comparing the two",
       steps: [
         { say: "Let's put them side by side, so the difference is clear.", board: [{ id: "tb2", type: "table", rows: [["", "Simple", "Compound"], ["Interest on", "Principal only", "Principal + past interest"], ["After 3 years", "115,000", "115,763"], ["After 20 years", "200,000", "265,330"]] }], mark: null, pages: [4] },
-        { say: "Over a few years the gap is small. Over twenty years it is huge. Time is what makes compounding powerful.", board: [{ id: "d1", type: "diagram", nodes: [{ id: "p", label: "Principal" }, { id: "i", label: "Interest" }, { id: "b", label: "Bigger balance" }], edges: [{ from: "p", to: "i", label: "earns" }, { from: "i", to: "b", label: "added to" }, { from: "b", to: "i", label: "earns more" }] }], mark: null, pages: [4] },
+        { say: "Over a few years the gap is small. Over twenty years it is huge. Time is what makes compounding powerful.", board: [{ id: "d1", type: "diagram", nodes: [{ id: "p", label: "Principal (the money you start with)" }, { id: "i", label: "Interest earned during the year" }, { id: "b", label: "Bigger balance for the next year (thylakoid-length label)" }], edges: [{ from: "p", to: "i", label: "earns" }, { from: "i", to: "b", label: "added to" }, { from: "b", to: "i", label: "earns more" }] }], mark: null, pages: [4] },
       ],
     },
     {

@@ -83,12 +83,30 @@ const measure = (page) =>
       return { cols };
     });
     const body = document.querySelector(".wb-el span.block");
-    return { sheets, bodyFont: body ? parseFloat(getComputedStyle(body).fontSize) : null };
+    // Equations must fit their column (they wrap or shrink), with no sideways scroll.
+    const mathCut = [...document.querySelectorAll("[data-wb-math]")]
+      .filter((n) => n.getBoundingClientRect().width > 0 && n.scrollWidth > n.clientWidth + 2)
+      .map((n) => `${n.textContent.slice(0, 30)} (${n.scrollWidth}px in ${n.clientWidth}px)`);
+    // Diagrams: labels whole (no "…") and drawn at a readable size.
+    const diagrams = [...document.querySelectorAll("[data-wb-diagram] svg")]
+      .filter((svg) => svg.getBoundingClientRect().width > 0 && svg.closest("[data-wb-sheet]")?.getBoundingClientRect().width)
+      .map((svg) => ({
+        textPx: (19 * svg.getBoundingClientRect().width) / (svg.viewBox.baseVal.width || 1) / (svg.closest("[data-wb-sheet]").getBoundingClientRect().width / svg.closest("[data-wb-sheet]").offsetWidth || 1),
+        cut: [...svg.querySelectorAll("tspan")].some((t) => t.textContent.includes("…")),
+        overflow: svg.getBoundingClientRect().width > svg.parentElement.getBoundingClientRect().width + 2,
+      }));
+    return { sheets, bodyFont: body ? parseFloat(getComputedStyle(body).fontSize) : null, mathCut, diagrams };
   });
 
 /** Checks after a step: no overlap, nothing cut off sideways, and no board turned early. */
 function layoutProblems(m) {
   const out = [];
+  for (const c of m.mathCut ?? []) out.push(`an equation is cut off: ${c}`);
+  for (const d of m.diagrams ?? []) {
+    if (d.cut) out.push("a diagram label is cut short");
+    if (d.overflow) out.push("a diagram is wider than its column");
+    if (d.textPx < 15) out.push(`diagram labels are drawn too small (${d.textPx.toFixed(1)}px)`);
+  }
   m.sheets.forEach((s, si) => {
     s.cols.forEach((c, ci) => {
       if (c.scrollW > c.clientW + 2) out.push(`board ${si + 1} column ${ci + 1} is wider than the column (${c.wide.join(", ")})`);
@@ -175,8 +193,10 @@ async function play(label, ctxOpts, expect) {
 }
 
 await play("computer", { viewport: { width: 1440, height: 900 } }, { maxBoards: 4, cols: 2, font: 17 });
-await play("laptop", { viewport: { width: 1280, height: 720 } }, { maxBoards: 5, cols: 2, font: 17 });
+// The lesson has a long worked equation and a tall diagram with long labels (Dec 31), so a 720px-high laptop needs one more board.
+await play("laptop", { viewport: { width: 1280, height: 720 } }, { maxBoards: 6, cols: 2, font: 17 });
 await play("phone", { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, { maxBoards: 9, cols: 1, font: 17 });
+await play("wide phone", { viewport: { width: 500, height: 900 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, { maxBoards: 9, cols: 1, font: 17 });
 
 await browser.close();
 console.log(results.join("\n"));
