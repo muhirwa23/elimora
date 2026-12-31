@@ -8,6 +8,7 @@ import { providerFor } from "@/lib/ai/provider";
 import { ensureMemorySchema } from "@/lib/memory/schema";
 import { conceptKey } from "@/lib/memory/core";
 import { generateMistakeExercise, sanitizeMistakeExercise } from "@/lib/adaptive/mistake-fix";
+import { assertStudyToolsAllowed } from "@/lib/integrity";
 
 export const maxDuration = 60;
 
@@ -22,6 +23,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/mistak
   const { id } = await ctx.params;
   const { space, access } = await spaceAccess(user, id);
   if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent first.");
+  await assertStudyToolsAllowed(user, id);
   await rateLimit(`mistake-fix:${user.id}`, 20, 10 * 60_000);
   await ensureMemorySchema();
 

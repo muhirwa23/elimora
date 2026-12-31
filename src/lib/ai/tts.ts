@@ -15,6 +15,7 @@
 import { createHash } from "node:crypto";
 import { Mp3Encoder } from "@breezystack/lamejs";
 import { checkSignature, signValue } from "../crypto";
+import { redactPersonal } from "./redact";
 
 export const GEMINI_TTS_DEFAULT_MODEL = "gemini-3.8-flash-lite-tts";
 /** One of Gemini's prebuilt voices; "Iapetus" is described as clear, which suits students listening in a second language. */
@@ -333,9 +334,14 @@ export function ttsProvider(env: Env = process.env): TtsProvider | null {
   return geminiProvider(env) ?? elevenLabsProvider(env);
 }
 
-/** Speech text as it will be spoken: spaces tidied. Empty when too long for the server voice. */
+/**
+ * Speech text as it will be spoken: spaces tidied and personal details (emails, phones, ID and card numbers) cut,
+ * since the text goes to an outside voice provider. Empty when too long for the server voice. Every text a provider
+ * is asked to speak, every stored audio key and every signed address comes from this, so the cache works on the
+ * cut text and a detail never reaches the provider or an address.
+ */
 export function cleanSpeechText(text: string): string {
-  const t = String(text ?? "").replace(/\s+/g, " ").trim();
+  const t = redactPersonal(String(text ?? "").replace(/\s+/g, " ").trim());
   return t.length > TTS_MAX_CHARS ? "" : t;
 }
 

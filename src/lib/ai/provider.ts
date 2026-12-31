@@ -3,6 +3,8 @@ import type { z } from "zod";
 import { db } from "../db";
 import { decryptSecret } from "../crypto";
 import { guardProvider, guardedFetch } from "./provider-fetch";
+import { costMicros, ensureAiUsageMetricsSchemaWithin, priceSettings } from "./metrics";
+import { redactMessages, redactPersonal } from "./redact";
 
 export interface ModelOption {
   id: string;
@@ -214,12 +216,52 @@ export function pickModel(p: ProviderConfig, requested?: string | null): string 
   return p.defaultModel;
 }
 
-async function logUsage(meta: CallMeta, model: string, usage?: { prompt_tokens?: number; completion_tokens?: number } | null) {
+/** One AI call as it is written to ai_usage: who it was for, which model, how long it took and what it cost. */
+export interface UsageRecord {
+  provider: string;
+  model: string;
+  usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
+  /** When the caller asked (Date.now()), so a fallback's time includes the time lost on the first provider. */
+  startedAt: number;
+  /** When the first words of a streamed answer arrived. */
+  firstTokenAt?: number | null;
+  ok: boolean;
+  /** Served by the backup provider or a backup model. */
+  fallback: boolean;
+}
+
+let metricsUnavailable = false;
+
+/** Writes one row to ai_usage. Never the prompt, the answer or the key. Failed calls count with zero tokens. */
+export async function logUsage(meta: CallMeta, rec: UsageRecord): Promise<void> {
+  const sql = db();
+  const promptTokens = rec.ok ? Math.max(0, Math.round(rec.usage?.prompt_tokens ?? 0)) : 0;
+  const completionTokens = rec.ok ? Math.max(0, Math.round(rec.usage?.completion_tokens ?? 0)) : 0;
+  const msTotal = Math.max(0, Date.now() - rec.startedAt);
+  const msFirstToken = rec.firstTokenAt ? Math.max(0, rec.firstTokenAt - rec.startedAt) : null;
+  const cost = costMicros(priceSettings().prices, rec.model, promptTokens, completionTokens);
   try {
-    await db()`insert into ai_usage (institution_id, user_id, purpose, model, prompt_tokens, completion_tokens)
-      values (${meta.institutionId}, ${meta.userId ?? null}, ${meta.purpose}, ${model}, ${usage?.prompt_tokens ?? 0}, ${usage?.completion_tokens ?? 0})`;
+    // Waits at most 3 s for the schema check (and not at all for 5 minutes after it failed), then logs the old columns.
+    await ensureAiUsageMetricsSchemaWithin();
+    await sql`insert into ai_usage (institution_id, user_id, purpose, model, prompt_tokens, completion_tokens,
+        provider, ms_total, ms_first_token, ok, fallback, cost_usd_micros)
+      values (${meta.institutionId}, ${meta.userId ?? null}, ${meta.purpose}, ${rec.model}, ${promptTokens}, ${completionTokens},
+        ${rec.provider}, ${msTotal}, ${msFirstToken}, ${rec.ok}, ${rec.fallback}, ${cost})`;
+    metricsUnavailable = false;
+    return;
   } catch (err) {
-    console.error("usage log failed", err);
+    // One log line per spell of failure, not one per AI call.
+    if (!metricsUnavailable) {
+      metricsUnavailable = true;
+      console.error(JSON.stringify({ ai: "usage-metrics-failed", code: (err as { code?: string })?.code ?? (err as { constructor?: { name?: string } })?.constructor?.name ?? "error" }));
+    }
+  }
+  // Without the new columns, still count the tokens.
+  try {
+    await sql`insert into ai_usage (institution_id, user_id, purpose, model, prompt_tokens, completion_tokens)
+      values (${meta.institutionId}, ${meta.userId ?? null}, ${meta.purpose}, ${rec.model}, ${promptTokens}, ${completionTokens})`;
+  } catch (err) {
+    console.error(JSON.stringify({ ai: "usage-log-failed", code: (err as { code?: string })?.code ?? "error" }));
   }
 }
 
@@ -255,7 +297,7 @@ export async function withFallback<R>(
   requested: string | null | undefined,
   deadlineMs: number,
   run: (model: string, req: { timeout: number; maxRetries: number }) => Promise<R>,
-): Promise<{ result: R; model: string }> {
+): Promise<{ result: R; model: string; backupModel: boolean }> {
   const first = pickModel(p, requested);
   const others = (p.fallbackModels ?? []).filter((m) => m !== first);
   // With no other model, one short pause and a second try on the same model.
@@ -273,7 +315,7 @@ export async function withFallback<R>(
       const result = await run(plan[i], { timeout, maxRetries: 0 });
       // One line per call for the logs: model, time and tries. Never the prompt, the answer or the key.
       console.info(JSON.stringify({ ai: "ok", model: plan[i], ms: Date.now() - started, tries: i + 1 }));
-      return { result, model: plan[i] };
+      return { result, model: plan[i], backupModel: plan[i] !== first };
     } catch (err) {
       last = err;
       console.warn(JSON.stringify({ ai: "retry", model: plan[i], status: statusOf(err) ?? (err as { constructor?: { name?: string } })?.constructor?.name ?? "error", ms: Date.now() - started }));
@@ -347,18 +389,20 @@ export async function* streamChat(
   messages: ChatMessage[],
   opts: CallOptions = {},
 ): AsyncGenerator<string> {
+  const startedAt = Date.now();
+  const outbound = redactMessages(messages);
   if (!p.fallback) {
-    yield* streamChatOnce(p, meta, messages, opts);
+    yield* streamChatOnce(p, meta, outbound, opts, { startedAt, fallback: false });
     return;
   }
   const deadline = opts.deadlineMs ?? 45_000;
-  const first = streamChatOnce(p, meta, messages, { ...opts, deadlineMs: Math.round(deadline * PRIMARY_SHARE) });
+  const first = streamChatOnce(p, meta, outbound, { ...opts, deadlineMs: Math.round(deadline * PRIMARY_SHARE) }, { startedAt, fallback: false });
   let head: IteratorResult<string>;
   try {
     head = await first.next();
   } catch (err) {
     logProviderFallback(p, err);
-    yield* streamChatOnce(p.fallback, meta, messages, { ...opts, model: null, deadlineMs: deadline });
+    yield* streamChatOnce(p.fallback, meta, outbound, { ...opts, model: null, deadlineMs: deadline }, { startedAt, fallback: true });
     return;
   }
   if (head.done) return;
@@ -366,41 +410,66 @@ export async function* streamChat(
   yield* first;
 }
 
+/** How a call started: when the caller asked, and whether this provider is the backup. */
+interface RunInfo {
+  startedAt: number;
+  fallback: boolean;
+}
+
 async function* streamChatOnce(
   p: ProviderConfig,
   meta: CallMeta,
   messages: ChatMessage[],
-  opts: CallOptions = {},
+  opts: CallOptions,
+  run: RunInfo,
 ): AsyncGenerator<string> {
+  const failed = (firstTokenAt: number | null = null) =>
+    logUsage(meta, { provider: p.name, model: pickModel(p, opts.model), startedAt: run.startedAt, firstTokenAt, ok: false, fallback: run.fallback });
   // The deadline covers getting the answer started; once words flow, the answer streams to the end.
-  const { result: stream, model } = await withFallback(p, opts.model, opts.deadlineMs ?? 45_000, async (m, req) => {
-    const body = (withEffort: boolean) =>
-      clientFor(p).chat.completions.create(
-        {
-          model: m,
-          messages,
-          stream: true,
-          stream_options: { include_usage: true },
-          temperature: opts.temperature ?? 0.3,
-          max_tokens: opts.maxTokens ?? 1600,
-          ...(withEffort ? extras(p, opts.speed) : {}),
-        },
-        req,
-      );
-    try {
-      return await body(true);
-    } catch (err) {
-      if (!effortRefused(err)) throw err;
-      return body(false);
-    }
-  });
-  let usage: { prompt_tokens?: number; completion_tokens?: number } | null = null;
-  for await (const part of stream) {
-    if (part.usage) usage = part.usage;
-    const delta = part.choices?.[0]?.delta?.content;
-    if (delta) yield delta;
+  let started;
+  try {
+    started = await withFallback(p, opts.model, opts.deadlineMs ?? 45_000, async (m, req) => {
+      const body = (withEffort: boolean) =>
+        clientFor(p).chat.completions.create(
+          {
+            model: m,
+            messages,
+            stream: true,
+            stream_options: { include_usage: true },
+            temperature: opts.temperature ?? 0.3,
+            max_tokens: opts.maxTokens ?? 1600,
+            ...(withEffort ? extras(p, opts.speed) : {}),
+          },
+          req,
+        );
+      try {
+        return await body(true);
+      } catch (err) {
+        if (!effortRefused(err)) throw err;
+        return body(false);
+      }
+    });
+  } catch (err) {
+    await failed();
+    throw err;
   }
-  await logUsage(meta, model, usage);
+  const { result: stream, model, backupModel } = started;
+  let usage: { prompt_tokens?: number; completion_tokens?: number } | null = null;
+  let firstTokenAt: number | null = null;
+  try {
+    for await (const part of stream) {
+      if (part.usage) usage = part.usage;
+      const delta = part.choices?.[0]?.delta?.content;
+      if (delta) {
+        firstTokenAt ??= Date.now();
+        yield delta;
+      }
+    }
+  } catch (err) {
+    await logUsage(meta, { provider: p.name, model, startedAt: run.startedAt, firstTokenAt, ok: false, fallback: run.fallback || backupModel });
+    throw err;
+  }
+  await logUsage(meta, { provider: p.name, model, usage, startedAt: run.startedAt, firstTokenAt, ok: true, fallback: run.fallback || backupModel });
 }
 
 export async function complete(
@@ -409,13 +478,15 @@ export async function complete(
   messages: ChatMessage[],
   opts: CallOptions & { json?: boolean } = {},
 ): Promise<string> {
-  if (!p.fallback) return completeOnce(p, meta, messages, opts);
+  const startedAt = Date.now();
+  const outbound = redactMessages(messages);
+  if (!p.fallback) return completeOnce(p, meta, outbound, opts, { startedAt, fallback: false });
   const deadline = opts.deadlineMs ?? 90_000;
   try {
-    return await completeOnce(p, meta, messages, { ...opts, deadlineMs: Math.round(deadline * PRIMARY_SHARE) });
+    return await completeOnce(p, meta, outbound, { ...opts, deadlineMs: Math.round(deadline * PRIMARY_SHARE) }, { startedAt, fallback: false });
   } catch (err) {
     logProviderFallback(p, err);
-    return completeOnce(p.fallback, meta, messages, { ...opts, model: null, deadlineMs: deadline });
+    return completeOnce(p.fallback, meta, outbound, { ...opts, model: null, deadlineMs: deadline }, { startedAt, fallback: true });
   }
 }
 
@@ -423,35 +494,43 @@ async function completeOnce(
   p: ProviderConfig,
   meta: CallMeta,
   messages: ChatMessage[],
-  opts: CallOptions & { json?: boolean } = {},
+  opts: CallOptions & { json?: boolean },
+  run: RunInfo,
 ): Promise<string> {
-  const { result: res, model } = await withFallback(p, opts.model, opts.deadlineMs ?? 90_000, async (m, req) => {
-    const request = (json: boolean, withEffort: boolean) =>
-      clientFor(p).chat.completions.create(
-        {
-          model: m,
-          messages,
-          temperature: opts.temperature ?? 0.3,
-          max_tokens: opts.maxTokens ?? 4000,
-          ...(json ? { response_format: { type: "json_object" as const } } : {}),
-          ...(withEffort ? extras(p, opts.speed) : {}),
-        },
-        req,
-      );
-    let json = !!opts.json;
-    let withEffort = true;
-    for (let i = 0; ; i++) {
-      try {
-        return await request(json, withEffort);
-      } catch (err) {
-        // The prompt already asks for JSON and extractJson copes with fences, so JSON mode is a nice-to-have.
-        if (i < 2 && json && jsonModeRefused(err)) json = false;
-        else if (i < 2 && withEffort && effortRefused(err)) withEffort = false;
-        else throw err;
+  let done;
+  try {
+    done = await withFallback(p, opts.model, opts.deadlineMs ?? 90_000, async (m, req) => {
+      const request = (json: boolean, withEffort: boolean) =>
+        clientFor(p).chat.completions.create(
+          {
+            model: m,
+            messages,
+            temperature: opts.temperature ?? 0.3,
+            max_tokens: opts.maxTokens ?? 4000,
+            ...(json ? { response_format: { type: "json_object" as const } } : {}),
+            ...(withEffort ? extras(p, opts.speed) : {}),
+          },
+          req,
+        );
+      let json = !!opts.json;
+      let withEffort = true;
+      for (let i = 0; ; i++) {
+        try {
+          return await request(json, withEffort);
+        } catch (err) {
+          // The prompt already asks for JSON and extractJson copes with fences, so JSON mode is a nice-to-have.
+          if (i < 2 && json && jsonModeRefused(err)) json = false;
+          else if (i < 2 && withEffort && effortRefused(err)) withEffort = false;
+          else throw err;
+        }
       }
-    }
-  });
-  await logUsage(meta, model, res.usage);
+    });
+  } catch (err) {
+    await logUsage(meta, { provider: p.name, model: pickModel(p, opts.model), startedAt: run.startedAt, ok: false, fallback: run.fallback });
+    throw err;
+  }
+  const { result: res, model, backupModel } = done;
+  await logUsage(meta, { provider: p.name, model, usage: res.usage, startedAt: run.startedAt, ok: true, fallback: run.fallback || backupModel });
   return res.choices[0]?.message?.content ?? "";
 }
 
@@ -496,8 +575,17 @@ export async function completeJson<T>(
 export async function embed(provider: ProviderConfig, meta: CallMeta, texts: string[]): Promise<number[][] | null> {
   const p = provider.embedWith ?? provider;
   if (!p.embeddingModel || !texts.length) return null;
-  const res = await clientFor(p).embeddings.create({ model: p.embeddingModel, input: texts }, { timeout: 20_000, maxRetries: 1 });
-  await logUsage(meta, p.embeddingModel, { prompt_tokens: res.usage?.prompt_tokens, completion_tokens: 0 });
+  const startedAt = Date.now();
+  const record = { provider: p.name, model: p.embeddingModel, startedAt, fallback: false };
+  let res;
+  try {
+    // Questions and uploaded passages, with personal details cut before they leave.
+    res = await clientFor(p).embeddings.create({ model: p.embeddingModel, input: texts.map(redactPersonal) }, { timeout: 20_000, maxRetries: 1 });
+  } catch (err) {
+    await logUsage(meta, { ...record, ok: false });
+    throw err;
+  }
+  await logUsage(meta, { ...record, ok: true, usage: { prompt_tokens: res.usage?.prompt_tokens, completion_tokens: 0 } });
   return res.data.sort((a, b) => a.index - b.index).map((d) => d.embedding as number[]);
 }
 

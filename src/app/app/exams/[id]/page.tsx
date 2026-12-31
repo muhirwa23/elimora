@@ -7,6 +7,9 @@ import type { Question, QuestionType } from "@/lib/study/schemas";
 import { api, useApi, useMe } from "@/lib/client/api";
 import { Badge, Button, Card, cn, EmptyState, ErrorNote, Modal, Spinner } from "@/components/ui";
 import { pct, QuestionCard, TYPE_LABEL, type ShownQuestion } from "@/components/study/QuestionCard";
+import { ExamHelpControl, HelpLevelBadge } from "@/components/exams/HelpLevel";
+import { ClassAttempts, type ClassAttempt } from "@/components/exams/ClassAttempts";
+import type { HelpLevel } from "@/lib/integrity";
 
 interface ExamData {
   exam: {
@@ -22,9 +25,13 @@ interface ExamData {
     createdAt: string;
     sourceDocumentIds: string[];
     referenceDocumentIds: string[];
+    helpLevel: HelpLevel;
+    courseHelpLevel: HelpLevel;
+    helpLevelSet: boolean;
   };
   access: "manage" | "learn";
-  attempts: { id: string; startedAt: string; submittedAt: string | null; score: number | null; maxScore: number | null }[];
+  attempts: { id: string; startedAt: string; submittedAt: string | null; score: number | null; maxScore: number | null; late?: boolean; pendingCount?: number }[];
+  classAttempts?: ClassAttempt[];
 }
 
 const preparing = (d?: ExamData) => d?.exam.status === "queued" || d?.exam.status === "running";
@@ -145,6 +152,11 @@ export default function ExamPage() {
                 <Badge key={t}>{TYPE_LABEL[t]}</Badge>
               ))}
             </div>
+            {manage ? (
+              <ExamHelpControl examId={exam.id} level={exam.helpLevel} courseLevel={exam.courseHelpLevel} ownLevel={exam.helpLevelSet} onChanged={() => void mutate()} />
+            ) : (
+              <HelpLevelBadge level={exam.helpLevel} className="self-start" />
+            )}
             <p className="text-sm text-muted">
               {minutes
                 ? `The timer starts when you begin and the exam is handed in by itself when time is up. Your answers are saved as you go.`
@@ -180,6 +192,8 @@ export default function ExamPage() {
                     <span className="block text-[14px] font-semibold">{new Date(a.submittedAt!).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</span>
                     <span className="block text-[12px] text-muted">
                       {a.score === null ? "Still marking" : `${round1(Number(a.score))} of ${round1(Number(a.maxScore))} marks`}
+                      {a.late ? " · handed in when time ran out" : ""}
+                      {a.pendingCount ? ` · ${a.pendingCount} waiting for your teacher` : ""}
                     </span>
                   </span>
                   <ChevronRight className="size-4 text-muted" />
@@ -189,6 +203,8 @@ export default function ExamPage() {
           </Card>
         </section>
       )}
+
+      {manage && data.classAttempts && <ClassAttempts attempts={data.classAttempts} onChanged={() => void mutate()} />}
 
       {(manage || canDelete) && (
         <section aria-labelledby="manage-heading" className="flex flex-col gap-3">

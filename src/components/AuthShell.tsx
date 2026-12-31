@@ -50,7 +50,14 @@ export function AuthShell({ title, subtitle, children, footer, copy, wide }: { t
           {subtitle && <p className="mb-7 mt-1.5 text-[15px] text-muted">{subtitle}</p>}
           {children}
         </div>
-        {footer && <div className="mx-auto w-full max-w-lg text-center text-[12px] text-muted">{footer}</div>}
+        <div className="mx-auto w-full max-w-lg text-center text-[12px] text-muted">
+          {footer}
+          <p className={footer ? "mt-2" : undefined}>
+            <Link prefetch={false} href="/privacy" className="inline-flex min-h-11 items-center underline-offset-2 hover:text-ink hover:underline">
+              Privacy
+            </Link>
+          </p>
+        </div>
       </main>
       <BrandPanel copy={copy} />
     </div>

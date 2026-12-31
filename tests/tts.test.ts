@@ -4,7 +4,10 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// prepareSpeech keeps audio in Postgres; these unit tests use a stand-in that stores nothing and finds nothing.
+vi.mock("@/lib/db", () => ({ db: () => () => Promise.resolve([]) }));
 import {
   TEACHER_STYLE,
   GEMINI_TTS_DEFAULT_MODEL,
@@ -24,7 +27,8 @@ import {
   ttsProvider,
 } from "@/lib/ai/tts";
 import { startPoint } from "@/lib/client/voice";
-import { groupSteps } from "@/lib/ai/tts-store";
+import { groupSteps, prepareSpeech } from "@/lib/ai/tts-store";
+import type { TtsProvider } from "@/lib/ai/tts";
 
 const KEY = "AIzaTTStestKey_0123456789abcdefghijklm";
 
@@ -69,6 +73,32 @@ describe("signed audio addresses", () => {
     expect(speechSignatureOk("gemini:m:Kore:1", "Cells make ATP.", s)).toBe(false);
     expect(speechSignatureOk("gemini:m:Iapetus:1", "Cells make ATP.", s.slice(1))).toBe(false);
     expect(path).not.toContain(KEY);
+  });
+
+  it("cuts emails and phone numbers out of lesson text before it is spoken, signed or cached", async () => {
+    const step = "Email uwase@gmail.com or call 0788 123 456 about ATP.";
+    expect(cleanSpeechText(step)).toBe("Email [email] or call [phone] about ATP.");
+    const path = speechPath("gemini:m:Iapetus:1", step);
+    expect(decodeURIComponent(path)).not.toMatch(/uwase|gmail|0788/);
+    // The cut text is what the address signs, so the audio route finds the same stored audio.
+    const u = new URL(path, "http://x");
+    expect(speechSignatureOk("gemini:m:Iapetus:1", u.searchParams.get("t")!, u.searchParams.get("s")!)).toBe(true);
+
+    const sent: string[] = [];
+    const tone = new Int16Array(12000).map((_, i) => Math.round(8000 * Math.sin(i / 8)));
+    const provider: TtsProvider = {
+      id: "gemini",
+      voiceKey: "gemini:test:Iapetus:1",
+      async synthesize(text) {
+        sent.push(text);
+        return { samples: tone, sampleRate: 24000 };
+      },
+    };
+    const result = await prepareSpeech(provider, [step, "Cells make ATP."], { NODE_ENV: "test" });
+    expect(result.ready).toEqual([true, true]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("Email [email] or call [phone] about ATP.");
+    expect(sent[0]).not.toMatch(/uwase|gmail|@|0788/);
   });
 
   it("leaves a step too long for the server voice to the device voice", () => {

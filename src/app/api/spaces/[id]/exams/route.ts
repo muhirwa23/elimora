@@ -6,6 +6,7 @@ import { learnerCanSee, spaceAccess } from "@/lib/access";
 import { badRequest, forbidden, readJson, route } from "@/lib/http";
 import { enqueue } from "@/lib/jobs";
 import { kickJobs } from "@/lib/background";
+import { assertStudyToolsAllowed, HELP_LEVELS, newExamHelpLevel } from "@/lib/integrity";
 
 // Queued AI work runs after the response (kickJobs), so give it room.
 export const maxDuration = 300;
@@ -22,6 +23,8 @@ const body = z.object({
     mode: z.enum(["material", "past_paper"]).default("material"),
     focus: z.string().max(200).optional(),
     language: z.enum(["en", "fr", "rw", "sw"]).optional(),
+    // How much the tutor may help during the test. Left out: the course default, then "hints". Always stored on the exam.
+    helpLevel: z.enum(HELP_LEVELS).optional(),
   }),
 });
 
@@ -30,6 +33,11 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/exams"
   const { id } = await ctx.params;
   const { space, access } = await spaceAccess(user, id);
   if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent first.");
+  // Only a lecturer sets the tutor's help level, and only for a class.
+  const lecturerExam = space.kind === "class" && access === "manage";
+  // Anyone else with a test open (hints or off, in any course) can't make a practice exam, with its answers, on the
+  // side: not in this course, another course or their personal library.
+  if (!lecturerExam) await assertStudyToolsAllowed(user, id);
   await rateLimit(`ai-exam:${user.id}`, 10, 10 * 60_000);
   const input = body.parse(await readJson(req));
   const sql = db();
@@ -39,8 +47,14 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/exams"
   if (docs.some((d) => d.status !== "ready")) throw badRequest("Wait until every chosen document has finished processing.");
   if (input.settings.mode === "past_paper" && !input.referenceDocumentIds.length) throw badRequest("Add the past paper you want to practise.");
   const published = space.kind === "personal" || access === "learn";
+  // A lecturer's level: their pick, else the course default, else hints. A learner's own practice exam (and anything in
+  // a personal space) keeps the tutor open. The level is always stored, because an exam with no level counts as open
+  // (exams made before help levels existed).
+  const { helpLevel, ...rest } = input.settings;
+  const courseLevel = space.settings?.helpLevel;
+  const settings = { ...rest, helpLevel: lecturerExam ? newExamHelpLevel(helpLevel, courseLevel) : ("open" as const) };
   const [exam] = await sql`insert into exams (space_id, title, settings, source_document_ids, reference_document_ids, published, created_by)
-    values (${id}, ${input.title}, ${sql.json(input.settings as never)}, ${sql.json(input.sourceDocumentIds as never)}, ${sql.json(input.referenceDocumentIds as never)}, ${published}, ${user.id})
+    values (${id}, ${input.title}, ${sql.json(settings as never)}, ${sql.json(input.sourceDocumentIds as never)}, ${sql.json(input.referenceDocumentIds as never)}, ${published}, ${user.id})
     returning id`;
   await enqueue("exam", { examId: exam.id });
   kickJobs();

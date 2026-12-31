@@ -6,6 +6,7 @@ import { badRequest, notFound, readJson, route } from "@/lib/http";
 import { gradeAttempt } from "@/lib/study/grading";
 import type { Question } from "@/lib/study/schemas";
 import { recordAttempt, safely } from "@/lib/memory";
+import { withoutHeld } from "@/lib/study/exam";
 
 const body = z.object({ answers: z.record(z.string(), z.unknown()) });
 
@@ -24,7 +25,11 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/at
   const [attempt] = await sql<{ id: string }[]>`insert into attempts (user_id, space_id, set_id, submitted_at, answers, results, score, max_score)
     values (${user.id}, ${set.spaceId}, ${id}, now(), ${sql.json(answers as never)}, ${sql.json(graded.results as never)}, ${graded.score}, ${graded.maxScore})
     returning id`;
-  await safely("quiz", () => recordAttempt(user.id, set.spaceId, "quiz", set.content!.questions!, answers, graded.results, { type: "attempt", id: attempt.id }, { refs: set.content!.questions!.map((_, i) => `${id}:${i}`) }));
+  // Written answers held for the teacher (no AI marking without a guardian's consent) are not mistakes: keep them out of memory.
+  const questions = set.content.questions;
+  const refs = questions.map((_, i) => `${id}:${i}`).filter((_, i) => !graded.results[i]?.pending);
+  const kept = withoutHeld(questions, answers, graded.results);
+  await safely("quiz", () => recordAttempt(user.id, set.spaceId, "quiz", kept.questions, kept.answers, kept.results, { type: "attempt", id: attempt.id }, { refs }));
   await recordActivity(user.id, set.spaceId);
   return Response.json(graded);
 });

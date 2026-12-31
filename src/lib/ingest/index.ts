@@ -40,8 +40,22 @@ interface VideoFile {
   segments: { start: number; text: string }[];
 }
 
-/** Reads a YouTube video's words: from a pasted transcript, a kept one, or by having Gemini watch it. */
-async function parseVideo(documentId: string, sourceUrl: string | null, file: { mime: string; bytes: Uint8Array } | null, title: string): Promise<ParsedDocument> {
+/** Shown when a student under 16 without a guardian's consent links a video that only the AI could read. */
+export const VIDEO_CONSENT_MESSAGE = "Video reading waits for a parent's or guardian's consent.";
+
+/**
+ * Whether what this person uploads may go to an AI provider. The same rule as aiAllowed in ../auth: a student
+ * under 16 needs a parent's or guardian's consent first. Nobody (a deleted uploader) means yes: no person's data.
+ */
+export function uploaderAiAllowed(u: { needsGuardianConsent: boolean; guardianConsentAt: Date | string | null } | null | undefined): boolean {
+  return !u || !u.needsGuardianConsent || !!u.guardianConsentAt;
+}
+
+/**
+ * Reads a YouTube video's words: from a pasted transcript, a kept one, or by having Gemini watch it. Without the
+ * uploader's consent only a pasted or kept transcript is used (read here, sent nowhere); the AI never watches.
+ */
+async function parseVideo(documentId: string, sourceUrl: string | null, file: { mime: string; bytes: Uint8Array } | null, title: string, aiOk: boolean): Promise<ParsedDocument> {
   const yt = await import("./youtube");
   const id = sourceUrl ? yt.youTubeId(sourceUrl) : null;
   if (!id) throw new Error("This isn't a YouTube video link.");
@@ -52,6 +66,7 @@ async function parseVideo(documentId: string, sourceUrl: string | null, file: { 
     const pasted = file ? yt.parsePastedTranscript(Buffer.from(file.bytes).toString("utf8")) : [];
     if (pasted.length) kept = { videoId: id, source: "pasted", chapters: [], segments: pasted };
     else {
+      if (!aiOk) throw new yt.VideoReadError(VIDEO_CONSENT_MESSAGE);
       if (!yt.canWatchVideos()) {
         throw new Error(
           "To learn from a video here, paste its transcript: on YouTube, open the description, choose Show transcript, then copy it. (Reading videos by link needs the Gemini AI model.)",
@@ -74,15 +89,16 @@ export const VIDEO_MIME = "application/vnd.algojua.video+json";
 
 export async function runIngest(documentId: string): Promise<void> {
   const sql = db();
-  const [doc] = await sql<{ id: string; spaceId: string; kind: string; sourceUrl: string | null; title: string }[]>`
+  const [doc] = await sql<{ id: string; spaceId: string; kind: string; sourceUrl: string | null; title: string; uploadedBy: string | null }[]>`
     update documents set status = 'processing', error = null where id = ${documentId}
-    returning id, space_id, kind, source_url, title`;
+    returning id, space_id, kind, source_url, title, uploaded_by`;
   if (!doc) return;
+  const aiOk = await uploaderConsents(doc.uploadedBy);
   const [file] = await sql<{ mime: string; bytes: Uint8Array }[]>`select mime, bytes from document_files where document_id = ${documentId}`;
   const bytes = file ? new Uint8Array(file.bytes.buffer.slice(file.bytes.byteOffset, file.bytes.byteOffset + file.bytes.byteLength)) : null;
   const parsed =
     doc.kind === "video"
-      ? await parseVideo(documentId, doc.sourceUrl, bytes ? { mime: file.mime, bytes } : null, doc.title)
+      ? await parseVideo(documentId, doc.sourceUrl, bytes ? { mime: file.mime, bytes } : null, doc.title, aiOk)
       : await parse(doc.kind, bytes, doc.sourceUrl);
   const chunks = chunkPages(parsed.pages);
   const textChars = chunks.reduce((n, c) => n + c.text.length, 0);
@@ -131,27 +147,99 @@ export async function runIngest(documentId: string): Promise<void> {
     await tx`update documents set status = 'ready', page_count = ${parsed.pages.length}, title = ${betterTitle} where id = ${documentId}`;
   });
 
-  // Embeddings are optional; keyword search works without them.
-  const [space] = await sql<{ institutionId: string | null }[]>`select institution_id from spaces where id = ${doc.spaceId}`;
+  // Embeddings are optional; keyword search works without them. A minor's upload waits for consent: its chunks
+  // stay without embeddings (that is the mark) and embedAfterConsent fills them in once consent is recorded.
+  if (aiOk) await embedDocument(documentId);
+}
+
+async function uploaderConsents(userId: string | null): Promise<boolean> {
+  if (!userId) return true;
+  const [u] = await db()<{ needsGuardianConsent: boolean; guardianConsentAt: Date | null }[]>`
+    select needs_guardian_consent, guardian_consent_at from users where id = ${userId}`;
+  return uploaderAiAllowed(u);
+}
+
+/** Adds embeddings to a document's chunks that have none. Failures are logged; keyword search still works. */
+export async function embedDocument(documentId: string): Promise<number> {
+  const sql = db();
+  const [space] = await sql<{ institutionId: string | null }[]>`
+    select s.institution_id from documents d join spaces s on s.id = d.space_id where d.id = ${documentId}`;
+  if (!space) return 0;
   const provider = await providerFor(space.institutionId);
-  if (provider?.embeddingModel) {
-    try {
-      const ids = await sql<{ id: number; text: string }[]>`select id, text from chunks where document_id = ${documentId} order by id`;
-      for (let i = 0; i < ids.length; i += 64) {
-        const batch = ids.slice(i, i + 64);
-        const vecs = await embed(provider, { institutionId: space.institutionId, purpose: "embed" }, batch.map((b) => b.text.slice(0, 6000)));
-        if (!vecs) break;
-        const chunkIds = vecs.map((_, j) => batch[j].id);
-        const embeddings = vecs.map((v) => JSON.stringify(v));
-        if (chunkIds.length) {
-          await sql`
-            update chunks as c set embedding = data.embedding::vector
-            from unnest(${chunkIds}::bigint[], ${embeddings}::text[]) as data(id, embedding)
-            where c.id = data.id`;
-        }
+  if (!provider?.embeddingModel) return 0;
+  let done = 0;
+  try {
+    const ids = await sql<{ id: number; text: string }[]>`select id, text from chunks where document_id = ${documentId} and embedding is null order by id`;
+    for (let i = 0; i < ids.length; i += 64) {
+      const batch = ids.slice(i, i + 64);
+      const vecs = await embed(provider, { institutionId: space.institutionId, purpose: "embed" }, batch.map((b) => b.text.slice(0, 6000)));
+      if (!vecs) break;
+      const chunkIds = vecs.map((_, j) => batch[j].id);
+      const embeddings = vecs.map((v) => JSON.stringify(v));
+      if (chunkIds.length) {
+        await sql`
+          update chunks as c set embedding = data.embedding::vector
+          from unnest(${chunkIds}::bigint[], ${embeddings}::text[]) as data(id, embedding)
+          where c.id = data.id`;
+        done += chunkIds.length;
       }
-    } catch (err) {
-      console.error("embedding failed; keyword search still works", err);
     }
+  } catch (err) {
+    console.error("embedding failed; keyword search still works", err instanceof Error ? err.message : err);
   }
+  return done;
+}
+
+/** A document whose embedding after consent failed is tried again after this many days... */
+export const EMBED_RETRY_DAYS = 7;
+/** ...and given up on after this many tries (keyword search still works for it). */
+export const EMBED_MAX_TRIES = 3;
+/**
+ * Tries are kept in rate_limits, under this prefix and the document's id: count = tries so far, last_request = the
+ * earliest time of the next try (in the future while it waits, so the 2-day purge of old rate limits never removes
+ * a waiting row early). A document given up on waits ~10 years, which the purge leaves alone.
+ */
+export const EMBED_TRY_KEY_PREFIX = "app:embed-after-consent:";
+const DAY_MS = 24 * 3600_000;
+const GIVE_UP_MS = 3650 * DAY_MS;
+
+/** When a document may next be tried, after its `tries`-th failed try at `nowMs`. */
+export function nextEmbedTryAt(tries: number, nowMs: number): number {
+  return nowMs + (tries >= EMBED_MAX_TRIES ? GIVE_UP_MS : EMBED_RETRY_DAYS * DAY_MS);
+}
+
+/**
+ * Documents read while their uploader waited for a guardian's consent have chunks without embeddings. Once consent
+ * is recorded, this embeds them (up to `limit` documents a run; called by the daily upkeep, and can be called
+ * for one student right after consent is recorded). Returns how many documents were embedded.
+ * A document that embeds nothing (no embedding model, the provider failing) is skipped for EMBED_RETRY_DAYS and given
+ * up on after EMBED_MAX_TRIES, so documents that never embed can't fill every run and keep newer ones waiting.
+ */
+export async function embedAfterConsent(userId?: string, limit = 20): Promise<number> {
+  const sql = db();
+  const now = Date.now();
+  const docs = await sql<{ id: string }[]>`
+    select d.id from documents d join users u on u.id = d.uploaded_by
+    where u.needs_guardian_consent and u.guardian_consent_at is not null
+      and (${userId ?? null}::uuid is null or u.id = ${userId ?? null}::uuid)
+      and d.status = 'ready' and d.created_at <= u.guardian_consent_at
+      and exists (select 1 from chunks c where c.document_id = d.id and c.embedding is null)
+      and not exists (select 1 from rate_limits r where r.key = ${EMBED_TRY_KEY_PREFIX} || d.id::text and r.last_request > ${now}::bigint)
+    order by d.created_at limit ${limit}`;
+  let n = 0;
+  for (const d of docs) {
+    const key = EMBED_TRY_KEY_PREFIX + d.id;
+    if ((await embedDocument(d.id)) > 0) {
+      n++;
+      await sql`delete from rate_limits where key = ${key}`;
+      continue;
+    }
+    await sql`
+      insert into rate_limits (key, count, last_request) values (${key}, 1, ${nextEmbedTryAt(1, now)}::bigint)
+      on conflict (key) do update set
+        count = rate_limits.count + 1,
+        last_request = case when rate_limits.count + 1 >= ${EMBED_MAX_TRIES}::int then ${nextEmbedTryAt(EMBED_MAX_TRIES, now)}::bigint
+          else ${nextEmbedTryAt(1, now)}::bigint end`;
+  }
+  return n;
 }

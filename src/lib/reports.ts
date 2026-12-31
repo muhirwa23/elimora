@@ -97,7 +97,7 @@ export async function institutionDashboard(user: Viewer, m: Membership) {
 
   const recentActivity = can(m, { institution: ["audit"] })
     ? await sql`select l.action, l.detail, l.created_at, u.name as actor from audit_log l left join users u on u.id = l.user_id
-        where l.institution_id = ${inst} order by l.created_at desc limit 8`
+        where l.institution_id = ${inst} and l.action <> 'student.view' order by l.created_at desc limit 8`
     : null;
 
   return {

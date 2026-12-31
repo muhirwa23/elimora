@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { requireUser } from "@/lib/auth";
+import { aiAllowed, requireUser } from "@/lib/auth";
 import { spaceAccess, recordActivity, audit } from "@/lib/access";
 import { badRequest, forbidden, route } from "@/lib/http";
 import { rateLimit } from "@/lib/ratelimit";
@@ -13,6 +13,7 @@ import { assertPublicUrl } from "@/lib/ingest/web";
 import { canWatchVideos, parsePastedTranscript, watchUrl, youTubeId } from "@/lib/ingest/youtube";
 import { ensureVideoKind } from "@/lib/ingest/schema-ensure";
 import { VIDEO_DEFAULT_TITLE } from "@/lib/ingest/youtube";
+import { VIDEO_CONSENT_MESSAGE } from "@/lib/ingest";
 
 const DEFAULT_MAX_UPLOAD_MB = process.env.VERCEL === "1" ? 4 : 50;
 const parsedMaxUploadMb = Number(process.env.MAX_UPLOAD_MB);
@@ -87,6 +88,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/docume
       if (!id) throw badRequest("Paste a YouTube video link, like https://www.youtube.com/watch?v=… or https://youtu.be/…");
       const pasted = input.transcript?.trim() ? parsePastedTranscript(input.transcript) : [];
       if (input.transcript?.trim() && !pasted.length) throw badRequest("That transcript has no words in it.");
+      if (!pasted.length && !aiAllowed(user)) throw badRequest(VIDEO_CONSENT_MESSAGE);
       if (!pasted.length && !canWatchVideos())
         throw badRequest("Paste the video's transcript too: on YouTube, open the description, choose Show transcript, and copy it. Reading videos by link needs the Gemini AI model.");
       await ensureVideoKind();

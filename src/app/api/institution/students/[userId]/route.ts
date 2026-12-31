@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { requireStaffInstitution, requireUser } from "@/lib/auth";
 import { notFound, route } from "@/lib/http";
 import { studentScope } from "@/lib/reports";
+import { logStudentView } from "@/lib/privacy/access-log";
 
 /** One student's record at the active institution: membership, courses, activity and results. Scoped like reports. */
 export const GET = route(async (_req, ctx: RouteContext<"/api/institution/students/[userId]">) => {
@@ -21,6 +22,7 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/institution/studen
     from memberships mb join users u on u.id = mb.user_id left join enrollment_codes c on c.id = mb.code_id
     where mb.institution_id = ${inst} and mb.user_id = ${userId}`;
   if (!profile) throw notFound("Student not found.");
+  await logStudentView(user, { studentId: userId, institutionId: inst, what: "student profile" });
   const courses = await sql`
     select sp.id, sp.name, s.joined_at,
       (select avg(score) from mastery x where x.user_id = ${userId} and x.space_id = sp.id) as mastery,

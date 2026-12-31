@@ -23,6 +23,8 @@ export async function gradeAttempt(
   );
   const byConcept = new Map<string, { score: number; max: number; correct: number; total: number }>();
   for (const r of results) {
+    // An answer held for the teacher to mark says nothing yet about what the student knows.
+    if ((r as { pending?: boolean }).pending) continue;
     const c = byConcept.get(r.concept) ?? { score: 0, max: 0, correct: 0, total: 0 };
     c.score += r.score;
     c.max += r.max;

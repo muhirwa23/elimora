@@ -5,6 +5,8 @@ import { documentText } from "../retrieval";
 import { questionSchema, type Question, type QuestionType } from "./schemas";
 import { studySystemPrompt, studyUserPrompt } from "./prompts";
 import { offlineStudySet, type Para } from "./offline";
+import { badRequest } from "../http";
+import { aiConsentFor, HELD_FOR_TEACHER, type HelpLevel } from "../integrity";
 
 export interface ExamSettings {
   count: number;
@@ -14,6 +16,8 @@ export interface ExamSettings {
   mode: "material" | "past_paper"; // past_paper = reproduce a past paper's own questions as written
   focus?: string;
   language?: string;
+  /** How much the tutor may help during this exam; absent = the course default (see lib/integrity). */
+  helpLevel?: HelpLevel;
 }
 
 const batchSchema = z.object({ questions: z.array(questionSchema).min(1) });
@@ -93,6 +97,8 @@ export interface QuestionResult {
   score: number;
   max: number;
   feedback: string;
+  /** A written answer held for the teacher to mark: it scores 0 until they do (see heldForTeacher). */
+  pending?: boolean;
 }
 
 const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}.]/gu, " ").replace(/\s+/g, " ").trim();
@@ -131,20 +137,74 @@ const freeGradeSchema = z.object({
   feedback: z.coerce.string(),
 });
 
-/** Marks a written answer against the key points; uses the model when available, else keyword overlap. */
+/**
+ * A written answer that no AI may mark (a student under 16 without a guardian's consent). It is kept for the teacher and
+ * scores 0 out of its full marks until they mark it, so the total shows what is still to come instead of shrinking.
+ */
+export function heldForTeacher(q: Extract<Question, { type: "free" }>): QuestionResult {
+  return { correct: false, score: 0, max: q.marks, feedback: HELD_FOR_TEACHER, pending: true };
+}
+
+/**
+ * Drops answers held for the teacher from a marked attempt (renumbering the answers to match), so the student's memory
+ * and mastery only learn from answers that were really marked.
+ */
+export function withoutHeld<R extends { pending?: boolean }>(
+  questions: Question[],
+  answers: Record<string, unknown>,
+  results: R[],
+): { questions: Question[]; answers: Record<string, unknown>; results: R[] } {
+  const keep = results.map((r, i) => (r.pending ? -1 : i)).filter((i) => i >= 0);
+  return {
+    questions: keep.map((i) => questions[i]),
+    answers: Object.fromEntries(keep.map((orig, i) => [String(i), answers[String(orig)]])),
+    results: keep.map((i) => results[i]),
+  };
+}
+
+export type MarkedResult = QuestionResult & { concept?: string; markedBy?: "teacher" };
+
+/**
+ * Puts a lecturer's marks on written answers. Only written ("free") questions take a teacher's mark, a mark is kept
+ * between 0 and the question's marks, and a marked answer is no longer held for the teacher.
+ */
+export function applyTeacherMarks(
+  questions: Question[],
+  results: MarkedResult[],
+  marks: { index: number; score: number; feedback?: string }[],
+): MarkedResult[] {
+  const next = results.map((r) => ({ ...r }));
+  for (const m of marks) {
+    const q = questions[m.index];
+    const r = next[m.index];
+    if (!q || !r || q.type !== "free") throw badRequest(`Question ${m.index + 1} isn't a written answer.`);
+    const score = Math.round(Math.max(0, Math.min(q.marks, m.score)) * 2) / 2;
+    const feedback = m.feedback?.trim() || (r.pending ? "Marked by your teacher." : r.feedback);
+    next[m.index] = { ...r, score, max: q.marks, correct: score >= q.marks * 0.7, feedback, pending: false, markedBy: "teacher" };
+  }
+  return next;
+}
+
+/**
+ * Marks a written answer against the key points; uses the model when available, else keyword overlap.
+ * The answer goes to a model only with consent: pass ctx.aiAllowed, or it is looked up for ctx.userId.
+ * Without consent the answer is held for the teacher (heldForTeacher) and nothing is sent anywhere.
+ */
 export async function gradeFree(
   q: Extract<Question, { type: "free" }>,
   answer: string,
-  ctx: { institutionId: string | null; userId: string },
+  ctx: { institutionId: string | null; userId: string; aiAllowed?: boolean },
 ): Promise<QuestionResult> {
   const text = (answer || "").trim();
   if (!text) return { correct: false, score: 0, max: q.marks, feedback: `No answer given. A full answer: ${q.modelAnswer}` };
+  const allowed = ctx.aiAllowed ?? (await aiConsentFor(ctx.userId));
+  if (!allowed) return heldForTeacher(q);
   const provider = await providerFor(ctx.institutionId);
   if (provider) {
     try {
       const out = await completeJson(
         provider,
-        { ...ctx, purpose: "grade" },
+        { institutionId: ctx.institutionId, userId: ctx.userId, purpose: "grade" },
         [
           {
             role: "system",

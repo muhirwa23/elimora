@@ -5,6 +5,7 @@ import type { QuestionType } from "@/lib/study/schemas";
 import { api } from "@/lib/client/api";
 import { Button, cn, ErrorNote, Input, Label, Modal, Segmented } from "@/components/ui";
 import { TypePicker } from "@/components/study/views/Quiz";
+import { HelpLevelPicker, type HelpLevel } from "@/components/exams/HelpLevel";
 
 export interface ExamBuilderDoc {
   id: string;
@@ -25,12 +26,15 @@ export function ExamBuilder({
   onClose,
   documents,
   onCreated,
+  helpChoice,
 }: {
   spaceId: string;
   open: boolean;
   onClose: () => void;
   documents: ExamBuilderDoc[];
   onCreated: (examId: string) => void;
+  /** Give this to a class lecturer: they choose how much the tutor may help during the test. Students' own practice exams leave it out (tutor open). */
+  helpChoice?: { courseLevel: HelpLevel };
 }) {
   const [title, setTitle] = useState("Practice exam");
   const [mode, setMode] = useState<Mode>("material");
@@ -40,6 +44,9 @@ export function ExamBuilder({
   const [types, setTypes] = useState<QuestionType[]>(["mcq", "tf", "free"]);
   const [difficulty, setDifficulty] = useState<Difficulty>("mixed");
   const [minutes, setMinutes] = useState("");
+  // Untouched, the picker shows the course default. The level is stored on the exam either way, so a later change to
+  // the course default doesn't change a test that is already set (an exam with no level counts as open).
+  const [help, setHelp] = useState<HelpLevel | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -86,7 +93,14 @@ export function ExamBuilder({
           title: title.trim(),
           sourceDocumentIds: sources,
           referenceDocumentIds: refs,
-          settings: { count, types, timeLimitMinutes: minutesNum, difficulty: mode === "past_paper" ? "mixed" : difficulty, mode },
+          settings: {
+            count,
+            types,
+            timeLimitMinutes: minutesNum,
+            difficulty: mode === "past_paper" ? "mixed" : difficulty,
+            mode,
+            ...(helpChoice ? { helpLevel: help ?? helpChoice.courseLevel } : {}),
+          },
         },
       });
       onCreated(out.id);
@@ -177,6 +191,15 @@ export function ExamBuilder({
                 { value: "mixed", label: "Mixed" },
               ]}
             />
+          </div>
+        )}
+
+        {helpChoice && (
+          <div>
+            <HelpLevelPicker value={help ?? helpChoice.courseLevel} onChange={setHelp} />
+            <p className="mt-2 text-[12px] text-muted">
+              {help === null ? "This is the course default. " : ""}Students see this at the top of the test. The tutor never gives the full answer to a marked question.
+            </p>
           </div>
         )}
 

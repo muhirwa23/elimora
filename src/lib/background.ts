@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { runJobs } from "./jobs";
+import { claimDailyRun, purgePersonalData } from "./privacy/retention";
 
 /**
  * Kick the job runner after the response is sent. On the Docker setup a separate worker
@@ -11,7 +12,29 @@ import { runJobs } from "./jobs";
  */
 const flight = globalThis as unknown as { algojuaKickJobs?: { running: boolean; again: boolean } };
 
+/**
+ * Once-a-day upkeep: clears personal data the app no longer keeps (see privacy/retention.ts) and reads documents
+ * that waited for a guardian's consent. Runs at most once a day across all instances (a shared claim), from the
+ * daily cron and from any kick of the job runner. Never throws.
+ */
+export async function runDailyUpkeep(force = false): Promise<boolean> {
+  try {
+    if (!force && !(await claimDailyRun())) return false;
+    const counts = await purgePersonalData();
+    const { embedAfterConsent } = await import("./ingest");
+    const embedded = await embedAfterConsent();
+    const { purgeOld } = await import("./memory");
+    await purgeOld(true);
+    console.info("[upkeep] daily clean-up done", { ...counts, embeddedAfterConsent: embedded });
+    return true;
+  } catch (err) {
+    console.error("[upkeep] daily clean-up failed", err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+
 async function drain(state: { running: boolean; again: boolean }): Promise<void> {
+  await runDailyUpkeep();
   for (;;) {
     state.again = false;
     try {

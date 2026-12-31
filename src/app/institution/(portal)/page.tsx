@@ -29,6 +29,7 @@ const ACTION_TEXT: Record<string, string> = {
   "member.active": "re-activated an account", "member.deactivated": "deactivated an account", "member.role": "changed a role",
   "ai_provider.save": "updated the AI model", "ai_provider.delete": "removed the AI model", "guardian_consent.record": "recorded guardian consent",
   "document.add": "added material", "report.export": "exported the student list", "institution.update": "updated the institution",
+  "student.view": "viewed students' work",
 };
 
 export default function InstitutionDashboard() {

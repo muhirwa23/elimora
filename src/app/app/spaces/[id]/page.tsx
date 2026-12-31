@@ -26,6 +26,7 @@ import { api, useApi, useMe } from "@/lib/client/api";
 import { AddMaterial, type MaterialPurpose } from "@/components/AddMaterial";
 import { ExamBuilder, type ExamBuilderDoc } from "@/components/exams/ExamBuilder";
 import { NextStepCard } from "@/components/adaptive/NextStepCard";
+import { cardHelpLevel, HelpLevelBadge, HelpLevelPicker, type HelpLevel } from "@/components/exams/HelpLevel";
 import { Badge, Button, Card, cn, EmptyState, ErrorNote, Input, Label, Spinner } from "@/components/ui";
 
 type DocStatus = "queued" | "processing" | "ready" | "failed";
@@ -50,6 +51,7 @@ interface SpaceExam {
   createdAt: string;
   questionCount: number;
   best: number | string | null;
+  settings?: { helpLevel?: unknown } | null;
 }
 
 interface SpaceData {
@@ -60,7 +62,7 @@ interface SpaceData {
     subject: string | null;
     level: string | null;
     joinCode: string | null;
-    settings: { allowOutsideKnowledge?: boolean } & Record<string, unknown>;
+    settings: { allowOutsideKnowledge?: boolean; helpLevel?: unknown } & Record<string, unknown>;
   };
   access: "manage" | "learn";
   documents: SpaceDoc[];
@@ -256,6 +258,7 @@ function SettingsForm({ data, onSaved, onDeleted }: { data: SpaceData; onSaved: 
   const [subject, setSubject] = useState(space.subject ?? "");
   const [level, setLevel] = useState(space.level ?? "");
   const [outside, setOutside] = useState(Boolean(space.settings?.allowOutsideKnowledge));
+  const [help, setHelp] = useState<HelpLevel>(cardHelpLevel(null, space.settings));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -268,7 +271,7 @@ function SettingsForm({ data, onSaved, onDeleted }: { data: SpaceData; onSaved: 
     try {
       await api(`/api/spaces/${space.id}`, {
         method: "PATCH",
-        body: { name: name.trim(), subject: subject.trim() || null, level: level.trim() || null, allowOutsideKnowledge: outside },
+        body: { name: name.trim(), subject: subject.trim() || null, level: level.trim() || null, allowOutsideKnowledge: outside, ...(space.kind === "class" ? { helpLevel: help } : {}) },
       });
       void globalMutate("/api/spaces");
       void globalMutate("/api/home");
@@ -315,6 +318,7 @@ function SettingsForm({ data, onSaved, onDeleted }: { data: SpaceData; onSaved: 
           <span className="mt-0.5 block text-muted">It will say clearly when an answer is not from the notes.</span>
         </span>
       </label>
+      {space.kind === "class" && <HelpLevelPicker value={help} onChange={setHelp} legend="Tutor during tests (course default)" />}
       <ErrorNote>{error}</ErrorNote>
       <Button type="submit" loading={busy} className="w-full">
         Save
@@ -592,6 +596,7 @@ export default function SpacePage() {
                         {best !== null ? ` · best ${best}%` : ""}
                       </div>
                     </div>
+                    {space.kind === "class" && <HelpLevelBadge level={cardHelpLevel(e, space.settings, { id: me.user.id, manage })} short className="shrink-0" />}
                     {examStatus(e, manage)}
                   </Link>
                 </li>
@@ -617,6 +622,7 @@ export default function SpacePage() {
         open={examOpen}
         onClose={() => setExamOpen(false)}
         documents={examDocs}
+        helpChoice={manage && space.kind === "class" ? { courseLevel: cardHelpLevel(null, space.settings) } : undefined}
         onCreated={(examId) => {
           setExamOpen(false);
           router.push(`/app/exams/${examId}`);

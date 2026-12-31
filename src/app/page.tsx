@@ -584,6 +584,7 @@ export default function Landing() {
               <Link prefetch={false} href="/signup" className="transition hover:text-ink">Start learning</Link>
               <Link prefetch={false} href="/login" className="transition hover:text-ink">Sign in</Link>
               <Link prefetch={false} href="/organisations" className="transition hover:text-ink">For schools and organisations</Link>
+              <Link prefetch={false} href="/privacy" className="transition hover:text-ink">Privacy</Link>
             </div>
           </nav>
         </div>

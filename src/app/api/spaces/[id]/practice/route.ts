@@ -5,6 +5,7 @@ import { recordActivity, spaceAccess, visibleDocumentIds } from "@/lib/access";
 import { badRequest, readJson, route } from "@/lib/http";
 import { gradeAttempt, redactQuestion } from "@/lib/study/grading";
 import { practiceItems, practiceQuestions, recordAttempt, safely } from "@/lib/memory";
+import { assertStudyToolsAllowed } from "@/lib/integrity";
 
 export const maxDuration = 120;
 
@@ -36,6 +37,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/practi
   const user = await requireUser();
   const { id } = await ctx.params;
   const { space, access } = await spaceAccess(user, id);
+  await assertStudyToolsAllowed(user, id);
   await rateLimit(`ai-practice:${user.id}`, 20, 10 * 60_000);
   const input = body.parse(await readJson(req));
   const questions = await practiceQuestions(id, input.items.map((i) => i.ref), await visibleDocumentIds(user, id, access), user.id);

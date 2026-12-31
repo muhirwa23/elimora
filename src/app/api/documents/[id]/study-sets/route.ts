@@ -10,6 +10,7 @@ import { kickJobs } from "@/lib/background";
 // Queued AI work runs after the response (kickJobs), so give it room.
 export const maxDuration = 300;
 import { KIND_LABEL, STUDY_KINDS } from "@/lib/study/schemas";
+import { assertStudyToolsAllowed } from "@/lib/integrity";
 
 const body = z.object({
   kind: z.enum(STUDY_KINDS),
@@ -37,6 +38,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/documents/[id]/stu
   const { id } = await ctx.params;
   const { space, access } = await documentAccess(user, id);
   if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent before you can use AI study tools.");
+  await assertStudyToolsAllowed(user, space.id);
   const input = body.parse(await readJson(req));
   const sql = db();
   const [doc] = await sql<{ status: string; title: string }[]>`select status, title from documents where id = ${id}`;

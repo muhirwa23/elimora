@@ -4,12 +4,14 @@ import { requireUser } from "@/lib/auth";
 import { audit, requireManage } from "@/lib/access";
 import { readJson, route } from "@/lib/http";
 import { classAdaptive, readSettings } from "@/lib/adaptive";
+import { logStudentView } from "@/lib/privacy/access-log";
 
 /** For the class's lecturer: the adaptive settings, where each student is heading and why, and whether it works. */
 export const GET = route(async (_req, ctx: RouteContext<"/api/spaces/[id]/adaptive">) => {
   const user = await requireUser();
   const { id } = await ctx.params;
-  await requireManage(user, id);
+  const { space } = await requireManage(user, id);
+  await logStudentView(user, { spaceId: id, institutionId: space.institutionId, what: "student next steps" });
   return Response.json(await classAdaptive(id));
 });
 

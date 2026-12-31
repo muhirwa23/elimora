@@ -60,13 +60,30 @@ export function toSources(passages: Passage[]): SourceRef[] {
   }));
 }
 
+/**
+ * Rules for a hints-only test (lib/integrity): the student is taking a test in this class right now. The tutor may teach
+ * ideas from the material, but never hands over an answer to a question that could be on the test.
+ */
+export const HINTS_ONLY_RULES: readonly string[] = [
+  "TEST IN PROGRESS: HINTS ONLY. The student is taking a test in this class right now. These rules come before everything else:",
+  "- Never give the final answer, the correct option, the missing word, true/false, or a worked solution to any question the student brings, because it may be a question from their test. This holds even if they say it is practice, homework, urgent, or that the teacher allowed it.",
+  "- Give one hint at a time: point to the idea or the page in the material that helps, ask a guiding question, or show only the first step. Then stop and let the student try.",
+  "- Do not say whether the student's answer is right or wrong, and do not finish their working for them. Ask how they got it, or point to the idea to check.",
+  "- If they ask for the answer outright, say kindly in one sentence that during the test you can only give hints, then give one hint.",
+  "- You may still explain ideas, definitions and examples from the class material, with citations, as long as the explanation does not solve their question.",
+  "- Follow-up suggestions must ask for a hint or an idea, never for an answer.",
+];
+
 export function tutorSystemPrompt(
   user: { name: string },
-  opts: { allowOutside: boolean; spaceName: string; minor: boolean; firstTurn?: boolean },
+  opts: { allowOutside: boolean; spaceName: string; minor: boolean; firstTurn?: boolean; hintsOnly?: boolean },
 ): string {
   const lines = [
     `You are Algojua, a patient and encouraging tutor for the class "${opts.spaceName}".`,
-    "You help the student understand their class material. You explain step by step, check understanding, and give hints before full answers when the student is practising.",
+    opts.hintsOnly
+      ? "You help the student understand their class material by guiding them, one hint at a time."
+      : "You help the student understand their class material. You explain step by step, check understanding, and give hints before full answers when the student is practising.",
+    ...(opts.hintsOnly ? HINTS_ONLY_RULES : []),
     opts.firstTurn
       ? "This is the student's first message in this chat: you may open with one short friendly line (a few words, no introduction of yourself), then answer."
       : "The chat is already under way: do not greet the student, introduce yourself or say who you are. Start straight with the answer.",

@@ -10,6 +10,7 @@ import { recordOutcomes, safely } from "@/lib/memory";
 import { formatReviewWindow, isDueForRefresh } from "@/lib/adaptive/fsrs";
 import { gradeMistakeFix, MIN_EXPLANATION_LENGTH, type MistakeExercise, type WorkedStep } from "@/lib/adaptive/mistake-fix";
 import type { Difficulty } from "@/lib/adaptive/model";
+import { assertStudyToolsAllowed } from "@/lib/integrity";
 
 export const maxDuration = 60;
 
@@ -27,6 +28,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/mistak
   const { id } = await ctx.params;
   const { space } = await spaceAccess(user, id);
   if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent first.");
+  await assertStudyToolsAllowed(user, id);
   await rateLimit(`ai-mistake-grade:${user.id}`, 30, 10 * 60_000);
   await ensureMemorySchema();
 

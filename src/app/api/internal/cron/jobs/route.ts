@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { runJobs } from "@/lib/jobs";
+import { runDailyUpkeep } from "@/lib/background";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -38,6 +39,7 @@ export async function GET(req: Request) {
   const started = Date.now();
   try {
     const processed = await runJobs(JOB_BUDGET_MS);
+    await runDailyUpkeep();
     return Response.json(
       { ok: true, processed, durationMs: Date.now() - started },
       { headers: { "cache-control": "no-store" } },

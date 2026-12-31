@@ -3,12 +3,15 @@ import { requireUser } from "@/lib/auth";
 import { requireManage } from "@/lib/access";
 import { route } from "@/lib/http";
 import { courseCode } from "@/lib/tenancy";
+import { logStudentView } from "@/lib/privacy/access-log";
 
 /** The lecturer's view of a class: who is active, what they ask, which concepts are weak. */
 export const GET = route(async (_req, ctx: RouteContext<"/api/spaces/[id]/dashboard">) => {
   const user = await requireUser();
   const { id } = await ctx.params;
   const { space } = await requireManage(user, id);
+  // Names, emails, consent and students' own questions are shown, so the look is recorded first.
+  await logStudentView(user, { spaceId: id, institutionId: space.institutionId, what: "course questions" });
   const sql = db();
   const students = await sql`
     select u.id, u.name, u.email, u.needs_guardian_consent, u.guardian_consent_at,

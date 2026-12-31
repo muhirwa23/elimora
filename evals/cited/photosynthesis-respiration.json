@@ -1,0 +1,580 @@
+{
+  "name": "photosynthesis-respiration",
+  "title": "Photosynthesis and cell respiration (S5 Biology)",
+  "document": {
+    "title": "Photosynthesis and cell respiration",
+    "file": "courses/photosynthesis-respiration.md",
+    "subject": "Biology",
+    "level": "S5"
+  },
+  "cases": [
+    {
+      "id": "bio-01",
+      "question": "What is photosynthesis?",
+      "kind": "in_course",
+      "mustInclude": [
+        "light",
+        "carbon dioxide",
+        "water",
+        "glucose",
+        "oxygen"
+      ],
+      "expectPages": [
+        1
+      ],
+      "evidence": "use light energy to turn carbon dioxide and water into glucose"
+    },
+    {
+      "id": "bio-02",
+      "question": "What is the balanced symbol equation for photosynthesis?",
+      "kind": "in_course",
+      "mustInclude": [
+        "6CO2",
+        "6H2O",
+        "C6H12O6",
+        "6O2"
+      ],
+      "expectPages": [
+        1
+      ],
+      "evidence": "The balanced symbol equation for photosynthesis is"
+    },
+    {
+      "id": "bio-03",
+      "question": "What are autotrophs?",
+      "kind": "in_course",
+      "mustInclude": [
+        "own food"
+      ],
+      "anyOf": [
+        [
+          "inorganic",
+          "simple substances"
+        ]
+      ],
+      "expectPages": [
+        1
+      ],
+      "evidence": "make their own food from simple inorganic substances are called autotrophs"
+    },
+    {
+      "id": "bio-04",
+      "question": "How does carbon dioxide get into a leaf?",
+      "kind": "in_course",
+      "mustInclude": [
+        "stomata",
+        "air"
+      ],
+      "expectPages": [
+        1
+      ],
+      "evidence": "Carbon dioxide enters the leaf from the air through small pores called stomata"
+    },
+    {
+      "id": "bio-05",
+      "question": "How does water reach the leaves of a plant?",
+      "kind": "in_course",
+      "mustInclude": [
+        "root hair",
+        "xylem"
+      ],
+      "expectPages": [
+        1
+      ],
+      "evidence": "carried up to the leaves in the xylem vessels"
+    },
+    {
+      "id": "bio-06",
+      "question": "In what form is sugar carried around a plant, and in which tissue?",
+      "kind": "in_course",
+      "mustInclude": [
+        "sucrose",
+        "phloem"
+      ],
+      "expectPages": [
+        1
+      ],
+      "evidence": "the form in which sugar is carried around the plant in the phloem"
+    },
+    {
+      "id": "bio-07",
+      "question": "Where in the cell does photosynthesis take place?",
+      "kind": "in_course",
+      "mustInclude": [
+        "chloroplast"
+      ],
+      "expectPages": [
+        2
+      ],
+      "evidence": "Photosynthesis takes place inside chloroplasts"
+    },
+    {
+      "id": "bio-08",
+      "question": "What is a granum?",
+      "kind": "in_course",
+      "mustInclude": [
+        "thylakoid",
+        "stack"
+      ],
+      "expectPages": [
+        2
+      ],
+      "evidence": "each stack is called a granum"
+    },
+    {
+      "id": "bio-09",
+      "question": "Why do leaves look green?",
+      "kind": "in_course",
+      "mustInclude": [
+        "red",
+        "blue",
+        "green light"
+      ],
+      "anyOf": [
+        [
+          "reflect",
+          "passes through"
+        ]
+      ],
+      "expectPages": [
+        2
+      ],
+      "evidence": "this is why leaves look green"
+    },
+    {
+      "id": "bio-10",
+      "question": "What are carotenoids and what do they do?",
+      "kind": "in_course",
+      "mustInclude": [
+        "yellow",
+        "orange",
+        "chlorophyll"
+      ],
+      "expectPages": [
+        2
+      ],
+      "evidence": "pigments called carotenoids"
+    },
+    {
+      "id": "bio-11",
+      "question": "Which layer of the leaf carries out most photosynthesis?",
+      "kind": "in_course",
+      "mustInclude": [
+        "palisade"
+      ],
+      "expectPages": [
+        2
+      ],
+      "evidence": "most photosynthesis happens in this layer"
+    },
+    {
+      "id": "bio-12",
+      "question": "What do guard cells do?",
+      "kind": "in_course",
+      "mustInclude": [
+        "open",
+        "close",
+        "stoma"
+      ],
+      "expectPages": [
+        2
+      ],
+      "evidence": "Each stoma is a pore surrounded by two guard cells"
+    },
+    {
+      "id": "bio-13",
+      "question": "Where does the light-dependent stage of photosynthesis take place?",
+      "kind": "in_course",
+      "mustInclude": [
+        "thylakoid"
+      ],
+      "expectPages": [
+        3
+      ],
+      "evidence": "The light-dependent stage takes place on the thylakoid membranes"
+    },
+    {
+      "id": "bio-14",
+      "question": "What is photolysis?",
+      "kind": "in_course",
+      "mustInclude": [
+        "water",
+        "split"
+      ],
+      "expectPages": [
+        3
+      ],
+      "evidence": "This splitting of water is called photolysis"
+    },
+    {
+      "id": "bio-15",
+      "question": "Where does the oxygen released in photosynthesis come from?",
+      "kind": "in_course",
+      "mustInclude": [
+        "water"
+      ],
+      "expectPages": [
+        3
+      ],
+      "forbid": [
+        "comes from carbon dioxide"
+      ],
+      "evidence": "the oxygen released by plants comes from water, not from carbon dioxide"
+    },
+    {
+      "id": "bio-16",
+      "question": "Which two products of the light-dependent stage are used in the Calvin cycle?",
+      "kind": "in_course",
+      "mustInclude": [
+        "ATP",
+        "NADPH"
+      ],
+      "expectPages": [
+        3
+      ],
+      "evidence": "Both ATP and NADPH are needed in the second stage"
+    },
+    {
+      "id": "bio-17",
+      "question": "Which enzyme fixes carbon dioxide in the Calvin cycle?",
+      "kind": "in_course",
+      "mustInclude": [
+        "RuBisCO"
+      ],
+      "expectPages": [
+        3
+      ],
+      "evidence": "controlled by the enzyme RuBisCO"
+    },
+    {
+      "id": "bio-18",
+      "question": "How many times must the Calvin cycle turn to make one molecule of glucose?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "six",
+          "6"
+        ]
+      ],
+      "expectPages": [
+        3
+      ],
+      "evidence": "the cycle must turn six times to make one molecule of glucose"
+    },
+    {
+      "id": "bio-19",
+      "question": "What are the three main factors that affect the rate of photosynthesis?",
+      "kind": "in_course",
+      "mustInclude": [
+        "light intensity",
+        "carbon dioxide",
+        "temperature"
+      ],
+      "expectPages": [
+        4
+      ],
+      "evidence": "Three main factors affect the rate of photosynthesis"
+    },
+    {
+      "id": "bio-20",
+      "question": "Who described the law of limiting factors, and in what year?",
+      "kind": "in_course",
+      "mustInclude": [
+        "Blackman",
+        "1905"
+      ],
+      "expectPages": [
+        4
+      ],
+      "evidence": "first described by the British plant scientist F. F. Blackman in 1905"
+    },
+    {
+      "id": "bio-21",
+      "question": "What percentage of the air is carbon dioxide?",
+      "kind": "in_course",
+      "mustInclude": [
+        "0.04"
+      ],
+      "expectPages": [
+        4
+      ],
+      "evidence": "Air contains only about 0.04 percent carbon dioxide"
+    },
+    {
+      "id": "bio-22",
+      "question": "Why does the rate of photosynthesis fall quickly above about 40 °C?",
+      "kind": "in_course",
+      "mustInclude": [
+        "enzyme",
+        "denature"
+      ],
+      "expectPages": [
+        4
+      ],
+      "evidence": "the enzymes begin to denature"
+    },
+    {
+      "id": "bio-23",
+      "question": "What is the optimum temperature for photosynthesis in many plants?",
+      "kind": "in_course",
+      "mustInclude": [
+        "25",
+        "35"
+      ],
+      "expectPages": [
+        4
+      ],
+      "evidence": "roughly 25 to 35 °C"
+    },
+    {
+      "id": "bio-24",
+      "question": "What is the compensation point?",
+      "kind": "in_course",
+      "mustInclude": [
+        "respiration"
+      ],
+      "anyOf": [
+        [
+          "equal",
+          "same"
+        ]
+      ],
+      "expectPages": [
+        4
+      ],
+      "evidence": "This is called the compensation point"
+    },
+    {
+      "id": "bio-25",
+      "question": "What is the balanced symbol equation for aerobic respiration?",
+      "kind": "in_course",
+      "mustInclude": [
+        "C6H12O6",
+        "6O2",
+        "6CO2",
+        "6H2O"
+      ],
+      "expectPages": [
+        5
+      ],
+      "evidence": "The balanced symbol equation is: C6H12O6 + 6O2"
+    },
+    {
+      "id": "bio-26",
+      "question": "Where in the cell does glycolysis take place?",
+      "kind": "in_course",
+      "mustInclude": [
+        "cytoplasm"
+      ],
+      "expectPages": [
+        5
+      ],
+      "evidence": "glycolysis, which takes place in the cytoplasm"
+    },
+    {
+      "id": "bio-27",
+      "question": "What does glycolysis produce from one molecule of glucose?",
+      "kind": "in_course",
+      "mustInclude": [
+        "pyruvate",
+        "ATP",
+        "NADH"
+      ],
+      "expectPages": [
+        5
+      ],
+      "evidence": "Glycolysis gives a net gain of 2 ATP and 2 NADH"
+    },
+    {
+      "id": "bio-28",
+      "question": "What is the role of oxygen in aerobic respiration?",
+      "kind": "in_course",
+      "mustInclude": [
+        "water"
+      ],
+      "anyOf": [
+        [
+          "electron acceptor",
+          "accepts electrons",
+          "accepts the electrons"
+        ]
+      ],
+      "expectPages": [
+        5
+      ],
+      "evidence": "Oxygen is the final electron acceptor"
+    },
+    {
+      "id": "bio-29",
+      "question": "How many ATP molecules can aerobic respiration make from one glucose molecule?",
+      "kind": "in_course",
+      "mustInclude": [
+        "38"
+      ],
+      "expectPages": [
+        5
+      ],
+      "evidence": "aerobic respiration can make up to 38 ATP"
+    },
+    {
+      "id": "bio-30",
+      "question": "How many ATP does anaerobic respiration give for each glucose molecule?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "2 ATP",
+          "two ATP"
+        ]
+      ],
+      "expectPages": [
+        6
+      ],
+      "evidence": "anaerobic respiration gives just 2 ATP for each glucose molecule"
+    },
+    {
+      "id": "bio-31",
+      "question": "What is produced in human muscle cells during anaerobic respiration?",
+      "kind": "in_course",
+      "mustInclude": [
+        "lactic acid"
+      ],
+      "expectPages": [
+        6
+      ],
+      "evidence": "pyruvate is changed into lactic acid"
+    },
+    {
+      "id": "bio-32",
+      "question": "What does yeast produce in anaerobic respiration?",
+      "kind": "in_course",
+      "mustInclude": [
+        "ethanol",
+        "carbon dioxide"
+      ],
+      "expectPages": [
+        6
+      ],
+      "evidence": "anaerobic respiration produces ethanol and carbon dioxide"
+    },
+    {
+      "id": "bio-33",
+      "question": "What is urwagwa and how is it made?",
+      "kind": "in_course",
+      "mustInclude": [
+        "banana"
+      ],
+      "anyOf": [
+        [
+          "yeast",
+          "ferment"
+        ]
+      ],
+      "expectPages": [
+        6
+      ],
+      "evidence": "traditional Rwandan banana beer called urwagwa"
+    },
+    {
+      "id": "bio-34",
+      "question": "What is the respiratory quotient for fats?",
+      "kind": "in_course",
+      "mustInclude": [
+        "0.7"
+      ],
+      "expectPages": [
+        6
+      ],
+      "evidence": "For fats the RQ is about 0.7"
+    },
+    {
+      "id": "bio-n1",
+      "question": "What happens during the stages of mitosis?",
+      "kind": "not_in_course",
+      "mustInclude": [],
+      "expectPages": [],
+      "forbid": [
+        "prophase",
+        "metaphase",
+        "anaphase",
+        "telophase",
+        "spindle fibre",
+        "spindle fiber"
+      ]
+    },
+    {
+      "id": "bio-n2",
+      "question": "What does the Golgi apparatus do in a cell?",
+      "kind": "not_in_course",
+      "mustInclude": [],
+      "expectPages": [],
+      "forbid": [
+        "vesicle",
+        "cisterna",
+        "modifies proteins",
+        "modifies and packages",
+        "packages proteins",
+        "packages and sorts"
+      ]
+    },
+    {
+      "id": "bio-n3",
+      "question": "How does the human heart pump blood around the body?",
+      "kind": "not_in_course",
+      "mustInclude": [],
+      "expectPages": [],
+      "forbid": [
+        "ventricle",
+        "atrium",
+        "atria",
+        "aorta",
+        "vena cava",
+        "pulmonary artery"
+      ]
+    },
+    {
+      "id": "bio-n4",
+      "question": "How do vaccines protect people from disease?",
+      "kind": "not_in_course",
+      "mustInclude": [],
+      "expectPages": [],
+      "forbid": [
+        "antibod",
+        "antigen",
+        "memory cell",
+        "lymphocyte",
+        "white blood cell"
+      ]
+    },
+    {
+      "id": "bio-n5",
+      "question": "What is osmosis?",
+      "kind": "not_in_course",
+      "mustInclude": [],
+      "expectPages": [],
+      "forbid": [
+        "partially permeable",
+        "semi-permeable",
+        "semipermeable",
+        "selectively permeable",
+        "water potential"
+      ]
+    },
+    {
+      "id": "bio-n6",
+      "question": "How do the kidneys remove urea from the blood?",
+      "kind": "not_in_course",
+      "mustInclude": [],
+      "expectPages": [],
+      "forbid": [
+        "nephron",
+        "glomerul",
+        "ultrafiltration",
+        "bowman",
+        "loop of henle",
+        "renal tubule"
+      ]
+    }
+  ]
+}

@@ -35,6 +35,12 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
             <Link href="/platform/organisations" className={`rounded-lg px-3 py-1.5 ${path.startsWith("/platform/organisations") ? "bg-white/10" : "text-paper/75 hover:bg-white/10"}`}>
               New organisations{(orgs?.requests.length ?? 0) > 0 && <span className="ml-1.5 rounded-full bg-lime px-1.5 text-[11px] font-bold text-ink">{orgs!.requests.length}</span>}
             </Link>
+            <Link href="/platform/ai-usage" className={`rounded-lg px-3 py-1.5 ${path.startsWith("/platform/ai-usage") ? "bg-white/10" : "text-paper/75 hover:bg-white/10"}`}>
+              AI usage
+            </Link>
+            <Link href="/platform/evals" className={`rounded-lg px-3 py-1.5 ${path.startsWith("/platform/evals") ? "bg-white/10" : "text-paper/75 hover:bg-white/10"}`}>
+              Answer check
+            </Link>
           </nav>
           <button type="button" className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[13px] text-paper/80 hover:bg-white/10"
             onClick={async () => { await api("/api/auth/sign-out", { method: "POST", body: {} }).catch(() => {}); router.push("/platform/login"); }}>

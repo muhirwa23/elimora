@@ -146,3 +146,20 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 
   Labs browser test 38/38.
 
+
+## Phase 0: safe to pilot (Dec 31)
+- [x] Cited-answer test set: 80 questions on 2 original course texts, scorer (facts, cited page, invented citations, declines), team console /platform/evals (one question per request, never starts by itself), script scripts/eval-cited.ts. Demo model: 95% with 1 planted invented citation, so below target as designed.
+- [ ] Live DeepSeek run of the test set (needs Muhirwa's yes: uses AI credit).
+- [ ] 200-question sets for two real pilot courses, written with the lecturers (guide target: 95%).
+- [x] Help levels per test (open / hints only / off), course default, tutor off across all the student's spaces while a test is open, study tools paused during hints/off tests.
+- [x] Test deadlines enforced on the server (late saves refused, late hand-in uses answers saved in time).
+- [x] Written answers of students without consent are held for the teacher (no AI marking); lecturer marking screen.
+- [x] AI cost and speed recorded per call (migration 0015), /platform/ai-usage with cost per active student vs RWF targets (prices from AI_PRICES_USD_PER_MTOK, rate from USD_RWF).
+- [x] Emails, phone numbers, ID and card numbers removed from text before it goes to the AI, voice included.
+- [x] Download my data and Delete my account in Settings.
+- [x] Staff views of a student's work recorded in the activity log.
+- [x] Daily clean-up of old email bodies, rate-limit rows, expired tokens and sessions.
+- [x] A minor's uploads and videos wait for consent before any AI reading.
+- [x] docs/DATA-MAP.md, docs/BREACH-RESPONSE.md, docs/PHASE0-LEGAL-STEPS.md, docs/EVALS.md, draft /privacy page.
+- [ ] Muhirwa's legal steps: NCSA registration, data-location decision, lawyer review (docs/PHASE0-LEGAL-STEPS.md).
+- Known: /platform page shells return 200 to outsiders (their APIs return 404; existing design).

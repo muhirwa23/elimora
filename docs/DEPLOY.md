@@ -63,7 +63,7 @@ gunzip -c backups/elimora-YYYY-MM-DD-0130.sql.gz | docker compose exec -T db psq
 ## Data protection notes (Rwanda)
 - Personal data stays on this server. Register as a data controller/processor with NCSA before the pilot.
 - Students under 16 need a parent's or guardian's consent: Algojua blocks its AI features for them until a lecturer or admin records the consent (Teach dashboard or Settings > People).
-- What goes to the AI provider: the student's question and the relevant passages of class notes, never names or emails. If notes leave Rwanda this way, check that the provider and transfer are covered under the law (adequacy or authorisation) or use a provider hosted in Rwanda.
+- What goes to the AI providers (DeepSeek, Google Gemini), and what is removed first (emails, phone numbers, ID and card numbers): see docs/DATA-MAP.md. Legal steps: docs/PHASE0-LEGAL-STEPS.md. Breach steps: docs/BREACH-RESPONSE.md. Set PRIVACY_CONTACT_EMAIL to show your data protection contact on /privacy.
 - Breaches must be reported within 48 hours; keep `docker compose logs` and the `audit_log` table for investigations.
 
 ## Sizing and limits

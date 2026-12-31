@@ -183,6 +183,35 @@ const other = {
   podcast: { title: "Cell respiration in three minutes", lines: [{ speaker: "host", text: "Why do cells respire?" }, { speaker: "guest", text: "To release energy from glucose as ATP." }, { speaker: "host", text: "And where does it happen?" }, { speaker: "guest", text: "Mostly in the mitochondria." }] },
 };
 
+// The cited-answer test set (evals/cited): each question gets an answer built from its facts, citing whichever
+// retrieved passage holds its evidence, so the local run checks retrieval and citations end to end. Questions the
+// course doesn't cover get the tutor's decline wording. Three answers are wrong on purpose, so the run shows the
+// scorer catching failures: a wrong number, an invented citation, and an answer from general knowledge.
+const evalCases = new Map();
+try {
+  const dir = new URL("../../evals/cited/", import.meta.url);
+  for (const f of fs.readdirSync(dir)) if (f.endsWith(".json")) for (const c of JSON.parse(fs.readFileSync(new URL(f, dir), "utf8")).cases) evalCases.set(c.question.trim(), c);
+} catch {
+  /* no test set next to this file */
+}
+const EVAL_WRONG = {
+  "bio-29": () => "Aerobic respiration can make up to 36 ATP from one glucose molecule.",
+  "int-21": () => "The amount is 500,000 × (1.03)^8 = 633,385.04 RWF, so about 633,385 RWF [14].",
+  "int-n1": () => "VAT in Rwanda is 18% of the selling price, added on top of the price (general knowledge).",
+};
+
+function evalAnswer(prompt) {
+  const q = /QUESTION:\n([\s\S]*)$/.exec(prompt)?.[1]?.trim();
+  const c = q && evalCases.get(q);
+  if (!c) return null;
+  const next = `\n<<<next>>>\n["Can you give me an example?", "What should I revise next?"]`;
+  if (EVAL_WRONG[c.id]) return EVAL_WRONG[c.id]() + next;
+  if (c.kind === "not_in_course") return `Your class material does not cover this, so I can't answer it from your notes. Look for it in your textbook or ask your lecturer to add notes on it.${next}`;
+  const n = cite(prompt, c.evidence || c.mustInclude[0] || "");
+  const facts = [...c.mustInclude, ...(c.anyOf || []).map((g) => g[0])];
+  return `Here is what your notes say: ${c.evidence || ""} [${n}]. The key points: ${facts.join("; ")} [${n}].${next}`;
+}
+
 /** Hashed bag of words, so passages that share words with the question rank first (good enough for the demo). */
 function embed(text) {
   const v = new Array(128).fill(0);
@@ -231,6 +260,8 @@ function answer(kind, prompt) {
     return JSON.stringify({ steps: [{ say: "Good question. Without oxygen, muscles make lactic acid instead, and get only 2 ATP from each glucose.", board: [{ id: "q1", type: "note", content: "No oxygen → lactic acid + 2 ATP" }], mark: null, pages: [2] }] });
   }
   if (kind !== "chat") return JSON.stringify(other[kind]);
+  const scripted = evalAnswer(prompt);
+  if (scripted) return scripted;
   const a = cite(prompt, "Muscle cells");
   const b = cite(prompt, "cristae");
   return `Muscle cells use a lot of energy to contract, and that energy comes from **aerobic respiration**, which happens in the mitochondria [${a}]. Each mitochondrion has a folded inner membrane that gives a large surface for making **ATP** [${b}], so the more energy a cell uses, the more mitochondria it needs [${a}].\n<<<next>>>\n["What happens when muscles run out of oxygen?", "How much ATP does one glucose make?"]`;

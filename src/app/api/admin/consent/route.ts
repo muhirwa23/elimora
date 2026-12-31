@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { after } from "next/server";
+import { embedAfterConsent } from "@/lib/ingest";
 import { db } from "@/lib/db";
 import { can, requireStaffInstitution, requireUser } from "@/lib/auth";
 import { audit } from "@/lib/access";
@@ -35,5 +37,7 @@ export const POST = route(async (req) => {
     await tx`update users set guardian_consent_at = now() where id = ${input.userId}`;
   });
   await audit(user, "guardian_consent.record", { studentId: input.userId }, m.institutionId);
+  // Uploads this student made while waiting for consent were kept out of the AI; read them now.
+  after(() => embedAfterConsent(input.userId).catch((err) => console.error("embed after consent failed", err instanceof Error ? err.message : err)));
   return Response.json({ ok: true });
 });

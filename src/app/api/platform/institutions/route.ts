@@ -17,6 +17,6 @@ export const GET = route(async () => {
            when exists (select 1 from licences l where l.institution_id = i.id) then 'ended' else 'none' end as licence_state,
       (select count(*)::int from licence_requests r where r.institution_id = i.id and r.status = 'open') as open_requests,
       (select count(distinct a.user_id)::int from institution_activity a where a.institution_id = i.id and a.day > current_date - 7) as active7
-    from institutions i order by open_requests desc, i.created_at desc`;
+    from institutions i where coalesce(i.settings->>'internal', '') <> 'answer-check' order by open_requests desc, i.created_at desc`;
   return Response.json({ institutions: rows });
 });

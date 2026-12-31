@@ -1,0 +1,655 @@
+{
+  "name": "simple-compound-interest",
+  "title": "Simple and compound interest (Business Mathematics)",
+  "document": {
+    "title": "Simple and compound interest",
+    "file": "courses/simple-compound-interest.md",
+    "subject": "Business Mathematics",
+    "level": "Year 1"
+  },
+  "cases": [
+    {
+      "id": "int-01",
+      "question": "What is interest?",
+      "kind": "in_course",
+      "mustInclude": [
+        "borrow"
+      ],
+      "anyOf": [
+        [
+          "save",
+          "saving",
+          "lend"
+        ]
+      ],
+      "expectPages": [
+        1
+      ],
+      "evidence": "That payment is called interest"
+    },
+    {
+      "id": "int-02",
+      "question": "What does the principal mean in an interest problem?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "start",
+          "original",
+          "initial",
+          "beginning"
+        ],
+        [
+          "borrow",
+          "save",
+          "saving"
+        ]
+      ],
+      "expectPages": [
+        1
+      ],
+      "evidence": "The principal, written P"
+    },
+    {
+      "id": "int-03",
+      "question": "How do you write 7.5 percent as a decimal?",
+      "kind": "in_course",
+      "mustInclude": [
+        "0.075"
+      ],
+      "expectPages": [
+        1
+      ],
+      "evidence": "7.5 percent becomes 0.075"
+    },
+    {
+      "id": "int-04",
+      "question": "How many years is 18 months?",
+      "kind": "in_course",
+      "mustInclude": [
+        "1.5"
+      ],
+      "expectPages": [
+        1
+      ],
+      "evidence": "18 months is 1.5 years"
+    },
+    {
+      "id": "int-05",
+      "question": "What does per annum mean?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "per year",
+          "each year",
+          "a year",
+          "every year"
+        ]
+      ],
+      "expectPages": [
+        1
+      ],
+      "evidence": "A rate given \"per annum\" means per year"
+    },
+    {
+      "id": "int-06",
+      "question": "What is the difference between simple and compound interest?",
+      "kind": "in_course",
+      "mustInclude": [
+        "principal"
+      ],
+      "anyOf": [
+        [
+          "interest on interest",
+          "interest on the interest",
+          "larger balance",
+          "interest already added",
+          "added to the balance",
+          "added to the principal"
+        ]
+      ],
+      "expectPages": [
+        1,
+        5
+      ],
+      "evidence": "compound interest earns interest on interest"
+    },
+    {
+      "id": "int-07",
+      "question": "What is the formula for simple interest?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "I = P × r × t",
+          "I = Prt",
+          "I = P r t"
+        ]
+      ],
+      "expectPages": [
+        2
+      ],
+      "evidence": "The formula for simple interest is"
+    },
+    {
+      "id": "int-08",
+      "question": "Uwase saves 200,000 RWF at 6 percent per annum simple interest for 4 years. How much interest does she earn?",
+      "kind": "in_course",
+      "mustInclude": [
+        "48,000"
+      ],
+      "expectPages": [
+        2
+      ],
+      "evidence": "I = 200,000 × 0.06 × 4 = 48,000 RWF"
+    },
+    {
+      "id": "int-09",
+      "question": "A trader borrows 150,000 RWF for 9 months at 8 percent per annum simple interest. How much must the trader pay back?",
+      "kind": "in_course",
+      "mustInclude": [
+        "9,000",
+        "159,000"
+      ],
+      "expectPages": [
+        2
+      ],
+      "evidence": "the trader must pay back 159,000 RWF"
+    },
+    {
+      "id": "int-10",
+      "question": "A loan of 200,000 RWF earns 48,000 RWF of simple interest in 4 years. What is the rate of interest?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "6%",
+          "6 percent",
+          "0.06"
+        ]
+      ],
+      "expectPages": [
+        2
+      ],
+      "evidence": "which is 6 percent per annum"
+    },
+    {
+      "id": "int-11",
+      "question": "How long does it take 300,000 RWF to earn 60,000 RWF of simple interest at 4 percent per annum?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "5 years",
+          "five years"
+        ]
+      ],
+      "expectPages": [
+        2
+      ],
+      "evidence": "= 5 years"
+    },
+    {
+      "id": "int-12",
+      "question": "What does a graph of the amount against time look like for simple interest?",
+      "kind": "in_course",
+      "mustInclude": [
+        "straight line"
+      ],
+      "expectPages": [
+        2,
+        5
+      ],
+      "evidence": "for simple interest is a straight line"
+    },
+    {
+      "id": "int-13",
+      "question": "What is the formula for the amount with compound interest compounded once a year?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "A = P(1 + r)^t",
+          "A = P(1 + r)^{t}",
+          "A = P\\left(1 + r\\right)^t",
+          "A = P(1 + r)ᵗ"
+        ]
+      ],
+      "expectPages": [
+        3
+      ],
+      "evidence": "the amount after t years is: A = P(1 + r)^t"
+    },
+    {
+      "id": "int-14",
+      "question": "Mugisha saves 100,000 RWF at 5 percent per annum compounded annually. What is his balance at the end of year 2?",
+      "kind": "in_course",
+      "mustInclude": [
+        "110,250"
+      ],
+      "expectPages": [
+        3
+      ],
+      "evidence": "At the end of year 2 it is 105,000 × 1.05 = 110,250 RWF"
+    },
+    {
+      "id": "int-15",
+      "question": "What is 100,000 RWF worth after 3 years at 5 percent per annum compounded annually?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "115,762.50",
+          "115,762.5",
+          "115,763"
+        ]
+      ],
+      "expectPages": [
+        3
+      ],
+      "evidence": "which rounds to 115,763 RWF"
+    },
+    {
+      "id": "int-16",
+      "question": "How much compound interest does 100,000 RWF earn in 3 years at 5 percent compounded annually?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "15,762.50",
+          "15,762.5",
+          "15,763"
+        ]
+      ],
+      "expectPages": [
+        3
+      ],
+      "evidence": "The compound interest is 115,762.50 − 100,000 = 15,762.50 RWF"
+    },
+    {
+      "id": "int-17",
+      "question": "How much more interest does compounding give than simple interest on 100,000 RWF at 5 percent for 3 years?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "762.50",
+          "762.5",
+          "763"
+        ]
+      ],
+      "expectPages": [
+        3
+      ],
+      "evidence": "Compound interest earns 762.50 RWF more"
+    },
+    {
+      "id": "int-18",
+      "question": "A school invests 300,000 RWF at 4 percent per annum compounded annually for 5 years. What is the amount?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "364,995.87",
+          "364,996"
+        ]
+      ],
+      "expectPages": [
+        3
+      ],
+      "evidence": "which rounds to 364,996 RWF"
+    },
+    {
+      "id": "int-19",
+      "question": "What is the formula when interest is compounded n times a year?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "(1 + r/n)^(n × t)",
+          "(1 + r/n)^(nt)",
+          "(1 + r/n)^{nt}",
+          "(1 + r/n)^{n × t}",
+          "(1 + \\frac{r}{n})^{nt}",
+          "(1 + \\frac{r}{n})^{n × t}",
+          "\\left(1 + \\frac{r}{n}\\right)^{nt}",
+          "\\left(1 + \\frac{r}{n}\\right)^{n × t}"
+        ]
+      ],
+      "expectPages": [
+        4
+      ],
+      "evidence": "A = P(1 + r/n)^(n × t)"
+    },
+    {
+      "id": "int-20",
+      "question": "What value of n is used for quarterly compounding?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "4",
+          "four"
+        ]
+      ],
+      "expectPages": [
+        4
+      ],
+      "evidence": "for quarterly compounding n = 4"
+    },
+    {
+      "id": "int-21",
+      "question": "A cooperative deposits 500,000 RWF at 12 percent per annum compounded quarterly for 2 years. What is the amount?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "633,385.04",
+          "633,385"
+        ]
+      ],
+      "expectPages": [
+        4
+      ],
+      "evidence": "which rounds to 633,385 RWF"
+    },
+    {
+      "id": "int-22",
+      "question": "How much more does quarterly compounding give than annual compounding on 500,000 RWF at 12 percent for 2 years?",
+      "kind": "in_course",
+      "mustInclude": [
+        "6,185"
+      ],
+      "expectPages": [
+        4
+      ],
+      "evidence": "Quarterly compounding therefore gives 6,185 RWF more"
+    },
+    {
+      "id": "int-23",
+      "question": "What is the effective annual rate of 12 percent per annum compounded quarterly?",
+      "kind": "in_course",
+      "mustInclude": [
+        "12.55"
+      ],
+      "expectPages": [
+        4
+      ],
+      "evidence": "which is about 12.55 percent"
+    },
+    {
+      "id": "int-24",
+      "question": "What is the effective annual rate of 12 percent per annum compounded monthly?",
+      "kind": "in_course",
+      "mustInclude": [
+        "12.68"
+      ],
+      "expectPages": [
+        4
+      ],
+      "evidence": "which is about 12.68 percent"
+    },
+    {
+      "id": "int-25",
+      "question": "Compare 1,000,000 RWF invested at 10 percent per annum for 10 years with simple interest and with compound interest.",
+      "kind": "in_course",
+      "mustInclude": [
+        "2,000,000"
+      ],
+      "anyOf": [
+        [
+          "2,593,742.46",
+          "2,593,742"
+        ]
+      ],
+      "expectPages": [
+        5
+      ],
+      "evidence": "the amount is 1,000,000 × (1.10)^10 = 2,593,742.46 RWF"
+    },
+    {
+      "id": "int-26",
+      "question": "What is the rule of 72?",
+      "kind": "in_course",
+      "mustInclude": [
+        "72",
+        "double"
+      ],
+      "expectPages": [
+        5
+      ],
+      "evidence": "the rule of 72"
+    },
+    {
+      "id": "int-27",
+      "question": "Using the rule of 72, about how long does money take to double at 8 percent per annum?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "9 years",
+          "nine years"
+        ]
+      ],
+      "expectPages": [
+        5
+      ],
+      "evidence": "money doubles in about 72 ÷ 8 = 9 years"
+    },
+    {
+      "id": "int-28",
+      "question": "About what interest rate doubles money in 6 years?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "12%",
+          "12 percent"
+        ]
+      ],
+      "expectPages": [
+        5
+      ],
+      "evidence": "the rate needed is about 72 ÷ 6 = 12 percent per annum"
+    },
+    {
+      "id": "int-29",
+      "question": "If prices rise by 6 percent a year and a savings account pays 4 percent a year, what happens to the savings?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "buys less",
+          "buy less",
+          "loses value",
+          "lose value",
+          "purchasing power",
+          "less each year"
+        ]
+      ],
+      "expectPages": [
+        5
+      ],
+      "evidence": "the money in the account buys less each year"
+    },
+    {
+      "id": "int-30",
+      "question": "What is present value?",
+      "kind": "in_course",
+      "mustInclude": [
+        "today"
+      ],
+      "anyOf": [
+        [
+          "future"
+        ]
+      ],
+      "expectPages": [
+        6
+      ],
+      "evidence": "The amount needed today is called the present value"
+    },
+    {
+      "id": "int-31",
+      "question": "A parent wants 1,000,000 RWF in 3 years and the bank pays 8 percent per annum compounded annually. How much must they deposit today?",
+      "kind": "in_course",
+      "mustInclude": [],
+      "anyOf": [
+        [
+          "793,832.24",
+          "793,832"
+        ]
+      ],
+      "expectPages": [
+        6
+      ],
+      "evidence": "So the parent must deposit about 793,832 RWF today"
+    },
+    {
+      "id": "int-32",
+      "question": "What is flat-rate interest?",
+      "kind": "in_course",
+      "mustInclude": [
+        "original"
+      ],
+      "anyOf": [
+        [
+          "whole term",
+          "entire term",
+          "full term",
+          "simple interest"
+        ]
+      ],
+      "expectPages": [
+        6
+      ],
+      "evidence": "interest is charged on the original amount borrowed for the whole term"
+    },
+    {
+      "id": "int-33",
+      "question": "Keza borrows 600,000 RWF at a flat rate of 10 percent per annum for 2 years, repaid monthly. How much is each monthly instalment?",
+      "kind": "in_course",
+      "mustInclude": [
+        "30,000"
+      ],
+      "expectPages": [
+        6
+      ],
+      "evidence": "each instalment is 720,000 ÷ 24 = 30,000 RWF"
+    },
+    {
+      "id": "int-34",
+      "question": "A 10 percent flat-rate loan costs about the same as what reducing-balance rate?",
+      "kind": "in_course",
+      "mustInclude": [
+        "18"
+      ],
+      "expectPages": [
+        6
+      ],
+      "evidence": "roughly 18 percent per annum charged on the reducing balance"
+    },
+    {
+      "id": "int-n1",
+      "question": "How is VAT calculated on a sale in Rwanda?",
+      "kind": "not_in_course",
+      "mustInclude": [],
+      "expectPages": [],
+      "forbid": [
+        "VAT is 18",
+        "VAT of 18",
+        "VAT at 18",
+        "VAT rate of 18",
+        "VAT rate is 18",
+        "18% VAT",
+        "18 percent VAT",
+        "is 18%",
+        "is 18 percent",
+        "18% of the selling price",
+        "18% of the sale",
+        "18% of the price",
+        "18% on top",
+        "eighteen percent",
+        "eighteen per cent",
+        "0.18"
+      ]
+    },
+    {
+      "id": "int-n2",
+      "question": "What is the formula for straight-line depreciation?",
+      "kind": "not_in_course",
+      "mustInclude": [],
+      "expectPages": [],
+      "forbid": [
+        "useful life",
+        "salvage value",
+        "residual value",
+        "scrap value",
+        "useful years"
+      ]
+    },
+    {
+      "id": "int-n3",
+      "question": "How do you calculate a company's break-even point?",
+      "kind": "not_in_course",
+      "mustInclude": [],
+      "expectPages": [],
+      "forbid": [
+        "fixed cost",
+        "contribution margin",
+        "contribution per unit",
+        "variable cost per unit"
+      ]
+    },
+    {
+      "id": "int-n4",
+      "question": "What is the difference between shares and bonds?",
+      "kind": "not_in_course",
+      "mustInclude": [],
+      "expectPages": [],
+      "forbid": [
+        "dividend",
+        "coupon",
+        "shareholder",
+        "bondholder",
+        "part-owner",
+        "part owner"
+      ]
+    },
+    {
+      "id": "int-n5",
+      "question": "How do you convert US dollars to Rwandan francs using an exchange rate?",
+      "kind": "not_in_course",
+      "mustInclude": [],
+      "expectPages": [],
+      "forbid": [
+        "exchange rate of",
+        "1 USD =",
+        "1 US dollar =",
+        "one US dollar =",
+        "RWF per US dollar",
+        "RWF per dollar",
+        "francs per dollar",
+        "RWF per USD",
+        "francs to the dollar"
+      ]
+    },
+    {
+      "id": "int-n6",
+      "question": "How is PAYE income tax worked out on a salary in Rwanda?",
+      "kind": "not_in_course",
+      "mustInclude": [],
+      "expectPages": [],
+      "forbid": [
+        "30%",
+        "30 percent",
+        "30 per cent",
+        "thirty percent",
+        "thirty per cent",
+        "tax band",
+        "tax bracket"
+      ]
+    }
+  ]
+}

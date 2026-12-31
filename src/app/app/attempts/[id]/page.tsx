@@ -3,7 +3,10 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, Clock, Flag, LayoutGrid, RotateCcw, X } from "lucide-react";
-import { api, useApi } from "@/lib/client/api";
+import useSWR from "swr";
+import { api, ApiError } from "@/lib/client/api";
+import { HelpLevelBadge, HelpLevelBanner, isHelp, type HelpLevel } from "@/components/exams/HelpLevel";
+import { AUTO_HAND_IN_RETRY_MESSAGE, clockOffset, createHandInBackoff, isFreshFetch } from "@/components/exams/attempt-timing";
 import { Badge, Button, Card, cn, EmptyState, ErrorNote, Modal, Segmented, Spinner } from "@/components/ui";
 import {
   conceptBreakdown,
@@ -21,10 +24,15 @@ import {
 } from "@/components/study/QuestionCard";
 
 interface Graded {
-  results: (QuestionResultLite & { concept: string })[];
+  results: (QuestionResultLite & { concept: string; pending?: boolean })[];
   score: number;
   maxScore: number;
   weakConcepts: { concept: string; correct: number; total: number }[];
+  /** Handed in after the time ran out: only answers saved before the end were marked. */
+  late?: boolean;
+  /** Written answers waiting for the teacher to mark (no AI marking without a guardian's consent). */
+  pendingCount?: number;
+  helpLevel?: HelpLevel;
 }
 
 interface Attempt {
@@ -41,11 +49,33 @@ interface Attempt {
   maxScore: number | null;
   questions: ShownQuestion[];
   settings: { timeLimitMinutes: number | null };
+  /** Server's clock when the page loaded, so the timer follows the server and not a wrong phone clock. */
+  serverNow?: string;
+  /** The time (and the 30 seconds after it) is over and the test isn't handed in yet. */
+  timeUp?: boolean;
+  helpLevel?: HelpLevel;
+}
+
+/** The attempt as fetched, with the moment the response arrived (for the clock and to tell a cached copy from a fresh one). */
+interface AttemptResponse {
+  attempt: Attempt;
+  receivedAt: number;
+}
+
+async function fetchAttempt(path: string): Promise<AttemptResponse> {
+  const out = await api<{ attempt: Attempt }>(path);
+  return { ...out, receivedAt: Date.now() };
 }
 
 export default function AttemptPage() {
   const { id } = useParams<{ id: string }>();
-  const { data, error, mutate } = useApi<{ attempt: Attempt }>(`/api/attempts/${id}`, {
+  // When the page opened. A test in progress is drawn only from a response fetched after this: a cached copy would
+  // start the clock late and could autosave old answers over ones saved since.
+  const [mountedAt] = useState(() => Date.now());
+  const { data, error, mutate } = useSWR<AttemptResponse>(`/api/attempts/${id}`, fetchAttempt, {
+    revalidateOnFocus: false,
+    revalidateOnMount: true,
+    dedupingInterval: 0,
     // While a submitted attempt is still being marked, check back.
     refreshInterval: (d) => (d?.attempt.submittedAt && !d.attempt.results ? 3000 : 0),
   });
@@ -67,7 +97,16 @@ export default function AttemptPage() {
     );
   }
   const a = data.attempt;
-  if (!a.submittedAt) return <TakeExam key={a.id} attempt={a} onSubmitted={() => mutate()} />;
+  if (!a.submittedAt) {
+    if (!isFreshFetch(data.receivedAt, mountedAt)) {
+      return (
+        <div className="grid min-h-[60vh] place-items-center">
+          <Spinner />
+        </div>
+      );
+    }
+    return <TakeExam key={a.id} attempt={a} receivedAt={data.receivedAt} onSubmitted={() => mutate()} />;
+  }
   return <Results attempt={a} />;
 }
 
@@ -81,7 +120,7 @@ function flagKey(id: string) {
   return `elimora:attempt-flags:${id}`;
 }
 
-function TakeExam({ attempt, onSubmitted }: { attempt: Attempt; onSubmitted: () => void }) {
+function TakeExam({ attempt, receivedAt, onSubmitted }: { attempt: Attempt; receivedAt: number; onSubmitted: () => void }) {
   const questions = attempt.questions;
   const total = questions.length;
   const [idx, setIdx] = useState(() => {
@@ -103,13 +142,19 @@ function TakeExam({ attempt, onSubmitted }: { attempt: Attempt; onSubmitted: () 
   const [navOpen, setNavOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
-  const deadline = attempt.deadline ? new Date(attempt.deadline).getTime() : null;
+  // Follow the server's clock: a phone whose clock is wrong would otherwise end the test early or late. Measured from
+  // when the response arrived, not when this drew.
+  const [offset] = useState(() => clockOffset(attempt.serverNow, receivedAt));
+  const deadline = attempt.deadline ? new Date(attempt.deadline).getTime() - offset : null;
   const [now, setNow] = useState(() => Date.now());
+  const [timeUp, setTimeUp] = useState(Boolean(attempt.timeUp));
 
   const answersRef = useRef(answers);
   const dirty = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const submittingRef = useRef(false);
+  // Automatic hand-in after the time ends: failed tries wait 5, 10, 20, then 30 seconds before the next one.
+  const [handInBackoff] = useState(() => createHandInBackoff());
 
   async function flush(): Promise<void> {
     if (timer.current) {
@@ -127,7 +172,14 @@ function TakeExam({ attempt, onSubmitted }: { attempt: Attempt; onSubmitted: () 
         return;
       }
       setSave(dirty.current ? "unsaved" : "saved");
-    } catch {
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "time_up") {
+        // The server stopped taking answers: hand in what it has.
+        setTimeUp(true);
+        setSave("saved");
+        void submitRef.current(true);
+        return;
+      }
       dirty.current = true;
       setSave("error");
       timer.current = setTimeout(() => void flush(), 5000);
@@ -153,6 +205,7 @@ function TakeExam({ attempt, onSubmitted }: { attempt: Attempt; onSubmitted: () 
   const submit = useCallback(
     async (auto = false) => {
       if (submittingRef.current) return;
+      if (auto && !handInBackoff.ready()) return;
       submittingRef.current = true;
       if (timer.current) clearTimeout(timer.current);
       setSubmitting(true);
@@ -174,14 +227,15 @@ function TakeExam({ attempt, onSubmitted }: { attempt: Attempt; onSubmitted: () 
         }
         submittingRef.current = false;
         setSubmitting(false);
-        setSubmitError(
-          auto
-            ? "Time is up, but we couldn't hand in your exam. Check your connection and press Hand in again."
-            : msg || "We couldn't hand in your exam. Check your connection and try again.",
-        );
+        if (auto) {
+          handInBackoff.failed();
+          setSubmitError(AUTO_HAND_IN_RETRY_MESSAGE);
+        } else {
+          setSubmitError(msg || "We couldn't hand in your exam. Check your connection and try again.");
+        }
       }
     },
-    [attempt.id, onSubmitted],
+    [attempt.id, onSubmitted, handInBackoff],
   );
 
   // Clock tick; hands the exam in by itself when the time runs out.
@@ -194,12 +248,20 @@ function TakeExam({ attempt, onSubmitted }: { attempt: Attempt; onSubmitted: () 
     const tick = () => {
       const t = Date.now();
       setNow(t);
-      if (t >= deadline && !submittingRef.current) void submitRef.current(true);
+      if (t >= deadline && !submittingRef.current) {
+        setTimeUp(true);
+        void submitRef.current(true);
+      }
     };
     tick();
     const h = setInterval(tick, 1000);
     return () => clearInterval(h);
   }, [deadline]);
+
+  // Opened after the time ran out (closed the app, came back later): hand in what was saved, straight away.
+  useEffect(() => {
+    if (attempt.timeUp && !submittingRef.current) void submitRef.current(true);
+  }, [attempt.timeUp]);
 
   // Save on leaving the tab or page.
   useEffect(() => {
@@ -340,6 +402,13 @@ function TakeExam({ attempt, onSubmitted }: { attempt: Attempt; onSubmitted: () 
         </Button>
       </header>
 
+      {isHelp(attempt.helpLevel) && <HelpLevelBanner level={attempt.helpLevel} />}
+      {timeUp && (
+        <div role="alert" className="shrink-0 border-b border-coral/30 bg-coral/10 px-4 py-2 text-center text-[13px] font-semibold text-coral">
+          Time is up. We&apos;re handing in the answers you saved before the end.
+        </div>
+      )}
+
       {navOpen && (
         <div className="shrink-0 border-b border-line bg-paper px-4 py-3 shadow-[var(--shadow-soft)] lg:hidden">
           {navigator}
@@ -441,7 +510,7 @@ function TakeExam({ attempt, onSubmitted }: { attempt: Attempt; onSubmitted: () 
         <div className="absolute inset-0 z-50 grid place-items-center bg-paper/85 backdrop-blur-sm" role="status" aria-live="polite">
           <div className="flex flex-col items-center gap-3 text-center">
             <Spinner className="size-7" />
-            <div className="font-display text-[18px] font-bold">Marking your answers…</div>
+            <div className="font-display text-[18px] font-bold">{timeUp ? "Time is up. Handing in…" : "Marking your answers…"}</div>
             <p className="max-w-xs text-sm text-muted">Written answers take a little longer. Please keep this page open.</p>
           </div>
         </div>
@@ -477,6 +546,7 @@ function Results({ attempt }: { attempt: Attempt }) {
   const percent = pct(g.score, g.maxScore) ?? 0;
   const taken = new Date(attempt.submittedAt!).getTime() - new Date(attempt.startedAt).getTime();
   const right = g.results.filter((r) => r.correct).length;
+  const pending = g.pendingCount ?? g.results.filter((r) => r.pending).length;
   const concepts = conceptBreakdown(g.results);
   const weak = new Set(g.weakConcepts.map((w) => w.concept));
 
@@ -511,7 +581,19 @@ function Results({ attempt }: { attempt: Attempt }) {
               <Clock className="size-3" /> {formatDuration(taken)}
             </Badge>
             <Badge tone="sage">{new Date(attempt.submittedAt!).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</Badge>
+            {g.late && (
+              <Badge tone="coral">
+                <Clock className="size-3" /> Handed in when time ran out
+              </Badge>
+            )}
+            {isHelp(g.helpLevel) && <HelpLevelBadge level={g.helpLevel} />}
           </div>
+          {g.late && <p className="mt-3 text-[13px] text-muted">Time ran out before you handed in, so only the answers saved before the end were marked.</p>}
+          {pending > 0 && (
+            <p className="mt-3 rounded-xl bg-amber/20 px-3 py-2 text-[13px] text-[#7a4a1d]">
+              {pending === 1 ? "1 written answer is" : `${pending} written answers are`} waiting for your teacher to mark. They count as 0 for now, so your score can go up.
+            </p>
+          )}
           <div className="mt-4 flex flex-wrap justify-center gap-2 sm:justify-start">
             <Button variant="outline" icon={<RotateCcw className="size-4" />} onClick={again} loading={retrying}>
               Try again
@@ -568,11 +650,11 @@ function Results({ attempt }: { attempt: Attempt }) {
           />
         </div>
         {attempt.questions.map((q, i) =>
-          filter === "wrong" && g.results[i]?.correct ? null : (
+          filter === "wrong" && (g.results[i]?.correct || g.results[i]?.pending) ? null : (
             <QuestionCard key={i} question={q} index={i} total={attempt.questions.length} value={attempt.answers?.[String(i)]} result={g.results[i] ?? null} />
           ),
         )}
-        {filter === "wrong" && g.results.every((r) => r.correct) && <p className="text-sm text-muted">Nothing to fix. Every answer was right.</p>}
+        {filter === "wrong" && g.results.every((r) => r.correct || r.pending) && <p className="text-sm text-muted">Nothing to fix. Every answer was right.</p>}
       </section>
     </div>
   );

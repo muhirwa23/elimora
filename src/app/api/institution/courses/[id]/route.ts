@@ -2,6 +2,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/access";
+import { logStudentView } from "@/lib/privacy/access-log";
 import { forbidden, readJson, route } from "@/lib/http";
 import { portalCourse } from "@/lib/courses";
 import { courseCode } from "@/lib/tenancy";
@@ -20,6 +21,8 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/institution/course
   const groups = await sql`
     select g.id, g.name, (select coalesce(json_agg(gm.user_id), '[]'::json) from course_group_members gm where gm.group_id = g.id) as member_ids
     from course_groups g where g.space_id = ${id} order by lower(g.name)`;
+  // Each student's average score and mastery: the activity log records who looked.
+  if (manage) await logStudentView(user, { spaceId: id, institutionId: course.institutionId, what: "course results" });
   const students = !manage ? [] : await sql`
     select u.id as user_id, u.name, u.email, s.joined_at, mb.status,
       (select max(day) from institution_activity a where a.institution_id = ${course.institutionId} and a.user_id = u.id) as last_active,
