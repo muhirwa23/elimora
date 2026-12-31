@@ -4,7 +4,7 @@ import { Check, IndentIncrease, Play, X } from "lucide-react";
 import type { CodeLab as CodeLabSpec } from "@/lib/study/lab";
 import { Button, cn } from "@/components/ui";
 import { preparePython, runJavaScript, runPython, watchPython, type PythonProgress, type RunResult } from "./runCode";
-import { labKey, useKeptFocus, useKeptState } from "./labWork";
+import { followRun, labGeneration, labKey, sameLesson, startRun, useKeptFocus, useKeptState } from "./labWork";
 
 const mb = (n: number) => (n / 1e6).toFixed(n < 1e7 ? 1 : 0);
 
@@ -35,6 +35,13 @@ export function CodeLab({ lab, onRun }: { lab: CodeLabSpec; onRun?: (code: strin
   const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   useKeptFocus(key, root);
+  // The latest onRun and code, for a run picked up from an earlier drawing that ends later.
+  const onRunRef = useRef(onRun);
+  const codeRef = useRef(code);
+  useEffect(() => {
+    onRunRef.current = onRun;
+    codeRef.current = code;
+  });
 
   // Python is fetched and started as soon as its lab is on the board, so the first Run doesn't wait for 13 MB.
   useEffect(() => {
@@ -46,14 +53,34 @@ export function CodeLab({ lab, onRun }: { lab: CodeLabSpec; onRun?: (code: strin
 
   const run = async () => {
     setRunning(true);
+    const gen = labGeneration();
     try {
-      const r = python ? await runPython(code, lab.tests) : await runJavaScript(code, lab.tests);
+      const r = await startRun(`${key}::run`, `${key}::result`, () => (python ? runPython(code, lab.tests) : runJavaScript(code, lab.tests)));
+      // The lesson was restarted while it ran: the old run's result doesn't come back.
+      if (!sameLesson(gen)) return;
       setResult(r);
       onRun?.(code, r);
     } finally {
       setRunning(false);
     }
   };
+
+  // Drawn again while a run was going (the board redraws when the screen changes size, often while Python is still
+  // starting): show it as running and take its result when it ends, and report it, so the card's "Move on" and its
+  // count of passed tests see it. The earlier drawing may report the same run too; the card only keeps the latest.
+  useEffect(() => {
+    const stop = followRun<RunResult>(
+      `${key}::run`,
+      (r) => {
+        setResult(r);
+        onRunRef.current?.(codeRef.current, r);
+      },
+      () => setRunning(false),
+    );
+    if (!stop) return;
+    setRunning(true); // eslint-disable-line react-hooks/set-state-in-effect -- picks up a run started before this drawing
+    return stop;
+  }, [key, setResult]);
 
   const insert = (text: string) => {
     if (box.current) edit(box.current, text);

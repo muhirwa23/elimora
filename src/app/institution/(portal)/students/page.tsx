@@ -1,11 +1,12 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
-import { Download, Search, UserPlus } from "lucide-react";
+import { Download, FileSpreadsheet, Search, UserPlus } from "lucide-react";
 import { useApi } from "@/lib/client/api";
 import { ago, fmtDate, SOURCE_LABELS, useOverview } from "@/lib/client/institution";
 import { PageHeader } from "@/components/institution/Shell";
 import { InviteModal } from "@/components/institution/InviteModal";
+import { RosterImport } from "@/components/institution/roster/RosterImport";
 import { ConsentModal, type Member as ConsentMember } from "@/components/settings-cards";
 import { MemberActions, StatusBadge, type MemberRow } from "@/components/institution/members";
 import { Badge, Button, Card, cn, EmptyState, ErrorNote, Input, Spinner } from "@/components/ui";
@@ -24,6 +25,7 @@ function StudentsPage() {
   const [filter, setFilter] = useState<Filter>((params.get("filter") as Filter) || "all");
   const [sort, setSort] = useState<"name" | "joined" | "activity">((params.get("sort") as "joined") || "name");
   const [invite, setInvite] = useState(params.get("invite") === "1");
+  const [importing, setImporting] = useState(params.get("import") === "1");
   const [consentFor, setConsentFor] = useState<MemberRow | null>(null);
   const [now] = useState(() => Date.now());
   const { data, error, mutate } = useApi<{ members: MemberRow[] }>(`/api/institution/members?group=students&sort=${sort}`);
@@ -50,6 +52,7 @@ function StudentsPage() {
         actions={
           <>
             {ov.permissions.export && <a href="/api/institution/export"><Button variant="outline" icon={<Download className="size-4" />}>Export CSV</Button></a>}
+            {ov.permissions.manageStudents && <Button variant="outline" icon={<FileSpreadsheet className="size-4" />} onClick={() => setImporting(true)}>Add from a spreadsheet</Button>}
             {ov.permissions.manageStudents && <Button icon={<UserPlus className="size-4" />} onClick={() => setInvite(true)}>Invite students</Button>}
           </>
         }
@@ -77,7 +80,7 @@ function StudentsPage() {
         {error ? <div className="p-4"><ErrorNote>{error.message}</ErrorNote></div> : !data ? <div className="p-6"><Spinner /></div> : rows.length === 0 ? (
           <div className="p-6">
             <EmptyState title={data.members.length ? "No students match" : "No students yet"}>
-              {data.members.length ? "Try another search or filter." : "Share an enrollment code or invite students by email."}
+              {data.members.length ? "Try another search or filter." : "Share an enrollment code, invite students by email, or add a whole class from a spreadsheet."}
             </EmptyState>
           </div>
         ) : (
@@ -124,6 +127,7 @@ function StudentsPage() {
         )}
         {data && <p className="border-t border-line px-4 py-2 text-[12px] text-muted">Showing {rows.length} of {data.members.length}</p>}
       </Card>
+      {ov.permissions.manageStudents && <RosterImport open={importing} onClose={() => setImporting(false)} onDone={() => void mutate()} />}
       <InviteModal open={invite} onClose={() => setInvite(false)} roles={["student"]} title="Invite students" onDone={() => void mutate()} />
       {consentFor && (
         <ConsentModal

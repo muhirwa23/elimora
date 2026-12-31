@@ -240,11 +240,19 @@ await phoneType("def square(n):\nreturn n * n");
 await sleep(400);
 check("tablet: a new line after ':' is indented by itself", (await pbox.inputValue()) === "def square(n):\n    return n * n", JSON.stringify(await pbox.inputValue()));
 await keyboardDown();
-await sleep(800);
+// The board settles after the keyboard closes (longer on a slow phone); a student looks before tapping.
+await sleep(2500);
 const pyRun = py.getByRole("button", { name: "Run" });
 await pyRun.scrollIntoViewIfNeeded();
+await sleep(300);
 const tPy = Date.now();
 await pyRun.tap();
+// The run itself started: the button shows it is busy, or results came (the progress line alone can be the
+// download started ahead of time when the lab appeared).
+const started = () => until(async () => (await pyRun.isDisabled()) || (await py.locator("[data-pass]").count()) > 0 || (await py.getByTestId("code-result").count()) > 0, 5000, 100);
+const firstTap = await started();
+check("tablet: one tap on Run starts Python", firstTap, firstTap ? "" : "the first tap did nothing");
+if (!firstTap) await pyRun.tap(); // carry on to check the download itself
 const loadingShown = await until(async () => (await py.getByRole("status").count()) > 0 || (await py.locator('[data-pass]').count()) > 0, 8000, 200);
 check("tablet: Python shows that it is getting ready (no silent spinner)", loadingShown);
 await shot("05-python-loading.png");

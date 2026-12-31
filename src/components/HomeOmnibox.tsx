@@ -21,11 +21,11 @@ import {
   Clapperboard,
 } from "lucide-react";
 import { api, useApi } from "@/lib/client/api";
-import { checkFile, formatBytes, materialKind, type MaterialTab } from "@/components/AddMaterial";
+import { ACCEPT_ATTR as MATERIAL_ACCEPT, checkFile, formatBytes, materialKind, type MaterialTab } from "@/components/AddMaterial";
 import { classifyOmniboxInput, documentHandoffHref, MAX_TEXT_CHARS, MIN_TEXT_CHARS, titleFromText, type OmniboxTool } from "@/lib/client/omnibox";
 import { cn } from "@/components/ui";
 
-export const ACCEPT_ATTR = ".pdf,.docx,.pptx,.txt,.md,application/pdf,text/plain";
+export const ACCEPT_ATTR = MATERIAL_ACCEPT;
 
 type Tool = OmniboxTool;
 
@@ -60,7 +60,7 @@ const QUICK_ACTIONS: { tool: Tool; title: string; rest: string; icon: ReactNode;
   { tool: "whiteboard", title: "AI whiteboard tutor", rest: "to learn visually, step by step", icon: <Presentation className="size-[18px] text-moss" />, isNew: true },
 ];
 
-const KIND_LABEL: Record<string, string> = { pdf: "PDF", docx: "Word", pptx: "PowerPoint", text: "Text" };
+const KIND_LABEL: Record<string, string> = { pdf: "PDF", docx: "Word", pptx: "PowerPoint", text: "Text", image: "Photo" };
 
 function speechCtor(): (new () => SpeechRec) | null {
   if (typeof window === "undefined") return null;
@@ -112,7 +112,8 @@ function uploadFile(spaceId: string, file: File, onProgress: (p: number) => void
     const form = new FormData();
     form.append("file", file);
     form.append("purpose", "material");
-    form.append("title", file.name.replace(/\.[^.]+$/, ""));
+    // A photo's file name ("IMG_2041") says nothing; the server names it from the notes it reads.
+    if (materialKind(file.name) !== "image") form.append("title", file.name.replace(/\.[^.]+$/, ""));
     const xhr = new XMLHttpRequest();
     signal.xhr = xhr;
     xhr.open("POST", `/api/spaces/${spaceId}/documents`);

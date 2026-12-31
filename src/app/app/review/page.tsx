@@ -3,9 +3,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import { CalendarCheck, ExternalLink, Layers } from "lucide-react";
-import { api, useApi } from "@/lib/client/api";
+import { useApi } from "@/lib/client/api";
 import { Button, EmptyState, ErrorNote, Spinner } from "@/components/ui";
-import { ReviewSession, SessionDone, type ReviewItem } from "@/components/study/FlashcardCard";
+import { ReviewSession, SessionDone, type GradeOutcome, type ReviewItem } from "@/components/study/FlashcardCard";
+import { sendOrQueue } from "@/lib/client/offline";
 import { formatWhen, type ReviewGrade } from "@/components/study/flashcardQueue";
 
 interface ReviewRow {
@@ -65,10 +66,11 @@ export default function ReviewPage() {
     [rows, router],
   );
 
-  const onGrade = useCallback(async (item: ReviewItem, grade: ReviewGrade) => {
+  const onGrade = useCallback(async (item: ReviewItem, grade: ReviewGrade): Promise<GradeOutcome> => {
     const [setId, cardNo] = item.key.split(":");
-    const out = await api<{ due: string }>(`/api/study-sets/${setId}/review`, { body: { cardNo: Number(cardNo), grade } });
-    return { due: String(out.due) };
+    // Offline, the rating is kept on this device and sent later.
+    const out = await sendOrQueue<{ due: string }>(`/api/study-sets/${setId}/review`, { cardNo: Number(cardNo), grade }, { kind: "flashcard" });
+    return out.status === "sent" ? { due: String(out.data.due) } : { queued: true };
   }, []);
 
   const docCount = new Set(rows.map((r) => r.documentId)).size;

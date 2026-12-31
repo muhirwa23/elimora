@@ -362,9 +362,19 @@ async function readWeek(spaceIds: string[], w: WeekWindow): Promise<RawWeek> {
         ) as last_active_at,
         (select avg(c.mastery)::float8 from learner_concepts c where c.user_id = st.user_id and c.space_id = st.space_id and c.attempts > 0) as mastery,
         (select count(*)::int from learner_events e where e.user_id = st.user_id and e.space_id = st.space_id and e.outcome is not null) as marked_answers,
+        -- Answers still waiting for the lecturer's marking count neither for nor against the student: they are taken
+        -- out of the attempt's total, and an attempt with nothing marked yet is left out.
         (select array_agg(x.mark order by x.at desc) from (
-           select (t.score / t.max_score)::float8 as mark, t.submitted_at as at from attempts t
+           select (t.score / nullif(t.max_score - coalesce(pm.pending_max, 0), 0))::float8 as mark, t.submitted_at as at
+           from attempts t
+           left join lateral (
+             select sum((r->>'max')::float8) as pending_max
+             from jsonb_array_elements(case when jsonb_typeof(t.results->'results') = 'array' then t.results->'results'
+                                            when jsonb_typeof(t.results) = 'array' then t.results else '[]'::jsonb end) r
+             where (r->>'pending')::boolean is true
+           ) pm on true
            where t.user_id = st.user_id and t.space_id = st.space_id and t.submitted_at is not null and t.max_score > 0 and t.score is not null
+             and t.max_score - coalesce(pm.pending_max, 0) > 0
            order by t.submitted_at desc limit ${HELP_RULE.lastTests}) x) as recent_marks
       from st join users u on u.id = st.user_id`,
     sql<{ spaceId: string; enrolled: number; tutorQuestions: number; tutorQuestionsLastWeek: number; studentsUsingTutor: number; studentsUsingTutorLastWeek: number; markedAnswers: number; lessonsUsed: number; quizAttempts: number; practiceRounds: number; examAttempts: number }[]>`

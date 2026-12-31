@@ -2,6 +2,8 @@ import { db } from "./db";
 import { enqueue } from "./jobs";
 import { KIND_LABEL, type StudyKind } from "./study/schemas";
 import { ensureSetupSchema } from "./schema-0019";
+import { departmentKeySql } from "./department-scope";
+import { ensureDepartmentHeadsSchema } from "./schema-0021";
 
 /**
  * Course set-up: a lecturer's material can be got ready for students as soon as it is read (a whiteboard lesson,
@@ -199,11 +201,15 @@ export async function afterIngestReady(documentId: string, aiOk: boolean): Promi
     const [doc] = await sql<{ prepareBy: string | null }[]>`
       update documents set ready_at = coalesce(ready_at, now()) where id = ${documentId} returning prepare_by`;
     if (!doc?.prepareBy || !aiOk) return;
+    await ensureDepartmentHeadsSchema();
     const [preparer] = await sql<{ ok: boolean }[]>`
       select (not u.needs_guardian_consent or u.guardian_consent_at is not null) and exists (
         select 1 from memberships m join spaces s on s.institution_id = m.institution_id
         where s.id = d.space_id and m.user_id = u.id and m.status = 'active' and (
-          m.role in ('owner', 'admin', 'coordinator', 'course_admin')
+          m.role in ('owner', 'admin', 'course_admin')
+          -- A head of department: only for their department's courses (canManageAnyCourse's rule); one with no
+          -- department reaches every course.
+          or (m.role = 'coordinator' and (coalesce(${departmentKeySql("m")}, '') = '' or ${departmentKeySql("m")} = ${departmentKeySql("s")}))
           or (m.role <> 'student' and exists (select 1 from space_members sm where sm.space_id = d.space_id and sm.user_id = u.id and sm.role = 'lecturer')))
       ) as ok
       from users u, documents d where u.id = ${doc.prepareBy} and d.id = ${documentId}`;

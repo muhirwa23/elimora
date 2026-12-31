@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
-import { api } from "@/lib/client/api";
+import { api, useApi } from "@/lib/client/api";
 import { ROLE_LABELS } from "@/lib/client/institution";
-import { Button, ErrorNote, Label, Modal, Textarea } from "@/components/ui";
+import { Button, ErrorNote, Input, Label, Modal, Textarea } from "@/components/ui";
 
 interface Result { email: string; ok: boolean; error?: string }
 
@@ -13,6 +13,9 @@ export function InviteModal({ open, onClose, roles, onDone, title }: { open: boo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<Result[] | null>(null);
+  // A head of department can be given the department they lead (empty: the whole institution).
+  const [department, setDepartment] = useState("");
+  const { data: depts } = useApi<{ departments: string[] }>(open && roles.includes("coordinator") ? "/api/institution/departments" : null);
   const emails = [...new Set(text.split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean))];
   const invalid = emails.filter((e) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
   return (
@@ -41,7 +44,7 @@ export function InviteModal({ open, onClose, roles, onDone, title }: { open: boo
             setBusy(true);
             setError(null);
             try {
-              const r = await api<{ results: Result[] }>("/api/institution/members", { body: { emails, role } });
+              const r = await api<{ results: Result[] }>("/api/institution/members", { body: { emails, role, ...(role === "coordinator" ? { department: department.trim() || null } : {}) } });
               setResults(r.results);
               onDone();
             } catch (err) {
@@ -56,6 +59,15 @@ export function InviteModal({ open, onClose, roles, onDone, title }: { open: boo
               <select value={role} onChange={(e) => setRole(e.target.value)} className="h-11 w-full rounded-xl border border-line bg-paper px-3 text-[15px]">
                 {roles.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
               </select>
+            </label>
+          )}
+          {role === "coordinator" && (
+            <label className="block">
+              <Label hint="leave empty for the whole institution">Department they lead</Label>
+              <Input list="invite-departments" maxLength={80} value={department} onChange={(e) => setDepartment(e.target.value)} placeholder="School of Business" />
+              <datalist id="invite-departments">
+                {(depts?.departments ?? []).map((d) => <option key={d} value={d} />)}
+              </datalist>
             </label>
           )}
           <label className="block">

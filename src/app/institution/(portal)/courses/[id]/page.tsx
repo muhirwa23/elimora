@@ -28,6 +28,7 @@ const PURPOSE: Record<string, string> = { material: "Course material", past_pape
 
 export default function CoursePage() {
   const { id } = useParams<{ id: string }>();
+  const { data: overview } = useApi<{ role: string; department: string | null }>("/api/institution/overview");
   const { data, error, mutate } = useApi<Detail>(`/api/institution/courses/${id}`, {
     refreshInterval: (d) => (d?.materials.some((m) => m.status === "queued" || m.status === "processing") ? 3000 : 0),
   });
@@ -76,6 +77,7 @@ export default function CoursePage() {
       {tab === "staff" && <Staff data={data} onChange={() => mutate()} />}
       {editing && (
         <CourseForm open onClose={() => setEditing(false)} onSaved={() => mutate()} courseId={id}
+          departmentLocked={overview?.role !== "owner" && overview?.role !== "admin"}
           initial={{ name: course.name, courseCode: course.courseCode ?? "", department: course.department ?? "", programme: course.programme ?? "", level: course.level ?? "", description: course.description ?? "" }} />
       )}
     </div>
@@ -253,7 +255,7 @@ function Audience({ doc, groups, onClose, onSaved }: { doc: Detail["materials"][
   );
 }
 
-function PeoplePicker({ title, people, onClose, onPick, cta }: { title: string; people: Person[]; onClose: () => void; onPick: (ids: string[]) => Promise<void>; cta: string }) {
+function PeoplePicker({ title, people, onClose, onPick, cta, emptyHint }: { title: string; people: Person[]; onClose: () => void; onPick: (ids: string[]) => Promise<void>; cta: string; emptyHint?: string }) {
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -272,7 +274,7 @@ function PeoplePicker({ title, people, onClose, onPick, cta }: { title: string; 
         </button>
       )}
       <div className="max-h-72 overflow-y-auto rounded-xl border border-line p-1">
-        {rows.length === 0 && <p className="p-4 text-center text-[14px] text-muted">Nobody to add.</p>}
+        {rows.length === 0 && <p className="p-4 text-center text-[14px] text-muted">{!q.trim() && emptyHint ? emptyHint : "Nobody to add."}</p>}
         {rows.map((p) => (
           <label key={p.userId} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[14px] hover:bg-cream">
             <input type="checkbox" className="size-4 accent-ink" checked={picked.includes(p.userId)}
@@ -296,6 +298,7 @@ function PeoplePicker({ title, people, onClose, onPick, cta }: { title: string; 
 function Students({ data, onChange }: { data: Detail; onChange: () => void }) {
   const [enrolling, setEnrolling] = useState(false);
   const id = data.course.id;
+  const headDepartment = useApi<{ department: string | null }>("/api/institution/overview").data?.department ?? null;
   return (
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center gap-3 border-b border-line p-3">
@@ -345,6 +348,7 @@ function Students({ data, onChange }: { data: Detail; onChange: () => void }) {
         </div>
       )}
       {enrolling && <PeoplePicker title="Enrol students" people={data.enrollable} cta="Enrol" onClose={() => setEnrolling(false)}
+        emptyHint={headDepartment ? `Only students already in ${headDepartment} courses are listed. Invite new students with the course code.` : undefined}
         onPick={async (ids) => { await api(`/api/institution/courses/${id}/students`, { method: "POST", body: { userIds: ids } }); onChange(); }} />}
     </Card>
   );

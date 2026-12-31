@@ -129,7 +129,7 @@ export default function TeachPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <Link href={`/app/spaces/${space.id}`} className="inline-flex items-center gap-1.5 self-start rounded-lg py-1 text-[13px] font-semibold text-muted hover:text-ink">
+      <Link href={`/app/spaces/${space.id}`} className="inline-flex min-h-11 items-center gap-1.5 self-start rounded-lg py-1 text-[13px] font-semibold text-muted hover:text-ink sm:min-h-0">
         <ArrowLeft className="size-4" /> Back to the class
       </Link>
 
@@ -137,7 +137,7 @@ export default function TeachPage() {
         <div className="min-w-0">
           <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-muted">Class dashboard</p>
           <h1 className="mt-1 truncate text-[26px] font-extrabold leading-tight sm:text-[30px]">{space.name}</h1>
-          <Link href={`/institution/courses/${space.id}`} className="mt-1 inline-block text-[13px] font-semibold text-moss hover:underline">
+          <Link href={`/institution/courses/${space.id}`} className="mt-1 inline-flex min-h-11 items-center text-[13px] font-semibold text-moss hover:underline sm:min-h-0">
             Groups, publishing and staff are in the institution portal
           </Link>
         </div>
@@ -147,7 +147,7 @@ export default function TeachPage() {
               <div className="text-[11px] font-semibold text-muted">Join code</div>
               <div className="select-all font-display text-[18px] font-extrabold tracking-[0.18em]">{space.joinCode}</div>
             </div>
-            <Button variant="soft" size="sm" onClick={copyCode} icon={copied ? <Check className="size-4" /> : <Copy className="size-4" />} aria-label="Copy join code">
+            <Button variant="soft" size="sm" onClick={copyCode} className="min-h-11 sm:min-h-0" icon={copied ? <Check className="size-4" /> : <Copy className="size-4" />} aria-label="Copy join code">
               {copied ? "Copied" : "Copy"}
             </Button>
           </div>
@@ -228,7 +228,7 @@ export default function TeachPage() {
                       {KIND_LABEL[p.kind] ?? p.kind} · {p.documentTitle}
                     </span>
                   </Link>
-                  <Button size="sm" variant="lime" onClick={() => approve(p.id)} loading={approving === p.id} disabled={!!approving && approving !== p.id}>
+                  <Button size="sm" variant="lime" className="min-h-11 sm:min-h-0" onClick={() => approve(p.id)} loading={approving === p.id} disabled={!!approving && approving !== p.id}>
                     Approve
                   </Button>
                 </li>
@@ -434,7 +434,7 @@ function PercentCell({ value }: { value: number | null }) {
 function ConsentAction({ s, onRecord }: { s: Student; onRecord: () => void }) {
   if (s.needsGuardianConsent && !s.guardianConsentAt) {
     return (
-      <Button size="sm" variant="outline" onClick={onRecord} icon={<ShieldCheck className="size-3.5" />}>
+      <Button size="sm" variant="outline" className="min-h-11 sm:min-h-0" onClick={onRecord} icon={<ShieldCheck className="size-3.5" />}>
         Record consent
       </Button>
     );

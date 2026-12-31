@@ -8,8 +8,10 @@ export interface CourseFields { name: string; courseCode: string; department: st
 const EMPTY: CourseFields = { name: "", courseCode: "", department: "", programme: "", level: "", description: "" };
 
 /** Create a course (with teachers) or edit one's details. */
-export function CourseForm({ open, onClose, onSaved, teachers = [], courseId, initial }: {
+export function CourseForm({ open, onClose, onSaved, teachers = [], courseId, initial, departmentLocked = false }: {
   open: boolean; onClose: () => void; onSaved: (id: string) => void; teachers?: Teacher[]; courseId?: string; initial?: Partial<CourseFields>;
+  /** Only an owner or admin moves a course to another department; others see it but can't change it. */
+  departmentLocked?: boolean;
 }) {
   const [f, setF] = useState<CourseFields>({ ...EMPTY, ...initial });
   const [picked, setPicked] = useState<string[]>([]);
@@ -41,7 +43,7 @@ export function CourseForm({ open, onClose, onSaved, teachers = [], courseId, in
         <label className="block sm:col-span-2"><Label>Course name</Label><Input required minLength={2} maxLength={120} value={f.name} onChange={set("name")} placeholder="Human Anatomy" /></label>
         <label className="block"><Label hint="Optional">Course code</Label><Input maxLength={30} value={f.courseCode} onChange={set("courseCode")} placeholder="ANA101" /></label>
         <label className="block"><Label hint="Optional">Level or year</Label><Input maxLength={40} value={f.level} onChange={set("level")} placeholder="Year 1, S5…" /></label>
-        <label className="block"><Label hint="Optional">Department</Label><Input maxLength={80} value={f.department} onChange={set("department")} placeholder="Health Sciences" /></label>
+        <label className="block"><Label hint={departmentLocked ? "Only an institution admin can change it" : "Optional"}>Department</Label><Input maxLength={80} value={f.department} onChange={set("department")} placeholder="Health Sciences" disabled={departmentLocked} /></label>
         <label className="block"><Label hint="Optional">Programme</Label><Input maxLength={80} value={f.programme} onChange={set("programme")} placeholder="BSc Nursing" /></label>
         <label className="block sm:col-span-2"><Label hint="Optional">Description</Label><Textarea rows={3} maxLength={600} value={f.description} onChange={set("description")} /></label>
         {!courseId && teachers.length > 0 && (

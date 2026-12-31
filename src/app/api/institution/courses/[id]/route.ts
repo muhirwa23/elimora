@@ -3,15 +3,16 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/access";
 import { logStudentView } from "@/lib/privacy/access-log";
-import { forbidden, readJson, route } from "@/lib/http";
-import { portalCourse } from "@/lib/courses";
+import { badRequest, forbidden, readJson, route } from "@/lib/http";
+import { canMoveDepartment, departmentKey, departmentOf, departmentStudentIds, normaliseDepartment, sameDepartment } from "@/lib/department-scope";
+import { institutionCourse } from "./course-access";
 import { courseCode } from "@/lib/tenancy";
 
 /** Everything the portal shows for one course: staff, students, groups, materials and who opened them. */
 export const GET = route(async (_req, ctx: RouteContext<"/api/institution/courses/[id]">) => {
   const { id } = await ctx.params;
   const user = await requireUser();
-  const { course, access, manageAny } = await portalCourse(user, id);
+  const { course, access, manageAny, membership } = await institutionCourse(user, id);
   const sql = db();
   const manage = access === "manage";
   const staff = await sql`
@@ -38,9 +39,13 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/institution/course
       (select count(*)::int from document_views v join space_members s on s.user_id = v.user_id and s.space_id = ${id} and s.role = 'student'
          where v.document_id = d.id) as viewers
     from documents d left join users u on u.id = d.uploaded_by where d.space_id = ${id} order by d.created_at desc`;
-  // Pickers: active students not yet in the course (teachers enrol), active staff (administrators assign).
+  // Pickers: active students not yet in the course (teachers enrol), active staff (administrators assign). A head of
+  // department picks only from students already in their department's courses; new students come in through an
+  // invitation or a code for one of those courses.
+  const onlyFrom = manage ? await departmentStudentIds(membership) : null;
   const enrollable = !manage ? [] : await sql`select u.id as user_id, u.name, u.email from memberships mb join users u on u.id = mb.user_id
     where mb.institution_id = ${course.institutionId} and mb.role = 'student' and mb.status = 'active'
+      and (${onlyFrom}::uuid[] is null or mb.user_id = any(${onlyFrom}::uuid[]))
       and not exists (select 1 from space_members s where s.space_id = ${id} and s.user_id = mb.user_id)
     order by lower(u.name) limit 2000`;
   const assignable = !manageAny ? [] : await sql`select u.id as user_id, u.name, u.email, mb.role from memberships mb join users u on u.id = mb.user_id
@@ -69,10 +74,22 @@ const patchBody = z.object({
 export const PATCH = route(async (req, ctx: RouteContext<"/api/institution/courses/[id]">) => {
   const { id } = await ctx.params;
   const user = await requireUser();
-  const { course, access, manageAny } = await portalCourse(user, id);
+  const { course, access, manageAny, membership } = await institutionCourse(user, id);
   if (access !== "manage") throw forbidden("Only the course's teachers and administrators can change it.");
   const input = patchBody.parse(await readJson(req));
   if (input.status && !manageAny) throw forbidden("Only course administrators can archive or restore a course.");
+  // Moving a course to another department moves it into or out of a head's reach. Only owners and admins do that;
+  // a head of department may only keep one of their own courses in their department (re-spelling it, say).
+  if (input.department !== undefined) {
+    input.department = normaliseDepartment(input.department);
+    const moves = departmentKey(input.department) !== departmentKey(course.department);
+    const head = manageAny ? await departmentOf(membership) : null;
+    if (head !== null) {
+      if (!sameDepartment(input.department, head)) throw badRequest(`This course must stay in ${head}. Ask an institution admin to move it.`);
+    } else if (moves && !canMoveDepartment(membership.role)) {
+      throw forbidden("Only an institution admin can move a course to another department.");
+    }
+  }
   const v = <K extends keyof typeof input>(k: K, cur: unknown) => (input[k] === undefined ? cur : input[k] || null);
   await db()`update spaces set
     name = ${input.name ?? course.name}, course_code = ${v("courseCode", course.courseCode) as string | null},

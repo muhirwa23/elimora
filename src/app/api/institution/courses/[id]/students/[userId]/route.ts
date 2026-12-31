@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/access";
 import { route } from "@/lib/http";
-import { requireCourseManage } from "@/lib/courses";
+import { requireInstitutionCourseManage as requireCourseManage } from "@/app/api/institution/courses/[id]/course-access";
 import { forget } from "@/lib/memory";
 
 /** Removes a student from the course (and its groups) and deletes the tutor's memory of them there. Their institution membership stays. */

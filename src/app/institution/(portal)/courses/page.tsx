@@ -13,7 +13,7 @@ interface CourseRow {
 }
 
 export default function CoursesPage() {
-  const { data, error, mutate } = useApi<{ courses: CourseRow[]; canCreate: boolean; teachers: Teacher[] }>("/api/institution/courses");
+  const { data, error, mutate } = useApi<{ courses: CourseRow[]; canCreate: boolean; teachers: Teacher[]; department?: string | null }>("/api/institution/courses");
   const [q, setQ] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -30,7 +30,9 @@ export default function CoursesPage() {
     <div className="animate-fade-in">
       <PageHeader
         title="Courses"
-        description="Courses, their teachers and students, and how much of their material is published."
+        description={data.department
+          ? `Courses in ${data.department}, their teachers and students, and how much of their material is published. New courses go in ${data.department}.`
+          : "Courses, their teachers and students, and how much of their material is published."}
         actions={data.canCreate && <Button icon={<Plus className="size-4" />} onClick={() => setCreating(true)}>New course</Button>}
       />
       {data.courses.length === 0 ? (

@@ -1,9 +1,11 @@
 "use client";
 import Link from "next/link";
+import { OfflineBanner } from "@/components/offline/OfflineBanner";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { BarChart3, BookOpen, Brain, Flame, Home, Layers, LogOut, Menu, Plus, Settings, X, GraduationCap, Building2 } from "lucide-react";
 import { api, useApi, useMe } from "@/lib/client/api";
+import { leaveDevice, useOfflineUser } from "@/lib/client/offline";
 import { cn, Logo, Spinner } from "./ui";
 
 interface SpaceLite {
@@ -33,6 +35,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const { data: me, error } = useMe();
+  // Work kept on this device belongs to whoever is signed in: set before any page below reads a draft.
+  useOfflineUser(me?.user.id);
   const { data: spaces } = useApi<{ spaces: SpaceLite[] }>(me ? "/api/spaces" : null);
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
@@ -111,6 +115,8 @@ export function Shell({ children }: { children: ReactNode }) {
         </NavLink>
         <button
           onClick={async () => {
+            // Sends what's still waiting, then clears this device, so the next person here sees none of it.
+            await leaveDevice();
             await api("/api/auth/sign-out", { body: {} }).catch(() => {});
             router.push("/login");
           }}
@@ -152,6 +158,8 @@ export function Shell({ children }: { children: ReactNode }) {
         )}
         <main className={cn("min-w-0 flex-1", !fullBleed && "mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-10 lg:py-9")}>{children}</main>
       </div>
+      {/* "You're offline" note; also sends work saved on this device once the connection is back. */}
+      <OfflineBanner />
     </div>
   );
 }

@@ -331,6 +331,39 @@ function speechWav(text) {
   return Buffer.concat([h, pcm]);
 }
 
+
+/**
+ * Reading a photo of notes or a scanned PDF (src/lib/ingest/vision.ts). A photo gets a page of notes with a table
+ * and a formula; a scan gets every page it was asked for ("pages A to B"), each under its "=== Page N ===" marker.
+ */
+function visionAnswer(prompt, isPdf) {
+  if (!isPdf) {
+    return [
+      "# Photosynthesis",
+      "",
+      "Plants make their own food in the chloroplasts of leaf cells. Chlorophyll absorbs light energy, which is used to turn carbon dioxide and water into glucose and oxygen.",
+      "",
+      "$$6CO_2 + 6H_2O \\xrightarrow{\\text{light}} C_6H_{12}O_6 + 6O_2$$",
+      "",
+      "| Factor | Effect on the rate |",
+      "|---|---|",
+      "| Light intensity | Faster as light increases, until another factor limits it |",
+      "| Carbon dioxide | Faster with more carbon dioxide |",
+      "| Temperature | Faster up to about 35 °C, then enzymes are damaged |",
+      "",
+      "[Diagram: a leaf cell, labelled chloroplast, nucleus, vacuole]",
+    ].join("\n");
+  }
+  const m = /pages (\d+) to (\d+)/i.exec(prompt);
+  const from = m ? Number(m[1]) : 1;
+  const to = m ? Number(m[2]) : 1;
+  const out = [];
+  for (let n = from; n <= to; n++) {
+    out.push(`=== Page ${n} ===`, `## Scanned lesson ${n}`, `This is the scanned page ${n}. It explains respiration: cells release energy from glucose, and the energy is stored as ATP for the cell to use later.`, "", `$$E_{${n}} = m c^2$$`, "");
+  }
+  return out.join("\n");
+}
+
 http
   .createServer((req, res) => {
     let body = "";
@@ -342,6 +375,19 @@ http
         if (!("ttsDelayMs" in c) || "videoMode" in c) videoMode = c.videoMode ?? "";
         res.writeHead(204);
         return res.end();
+      }
+      // Reading a photo or a scanned PDF, in the shape of Gemini's own generateContent API.
+      if (req.url.includes(":generateContent")) {
+        if (req.headers["x-goog-api-key"] !== "demo-key") {
+          res.writeHead(403, { "content-type": "application/json" });
+          return res.end(JSON.stringify({ error: { message: "API key not valid" } }));
+        }
+        const parts = JSON.parse(body || "{}")?.contents?.[0]?.parts ?? [];
+        const file = parts.find((p) => p.inline_data)?.inline_data;
+        const prompt = parts.map((p) => p.text ?? "").join("\n");
+        const text = visionAnswer(prompt, file?.mime_type === "application/pdf");
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 1300, candidatesTokenCount: Math.ceil(text.length / 4) } }));
       }
       // Text to speech in the shape of Gemini's Interactions API: a quiet tone, about as long as the words take to say.
       if (req.url.endsWith("/interactions")) {
@@ -414,6 +460,14 @@ http
         const input = Array.isArray(data.input) ? data.input : [data.input];
         res.writeHead(200, { "content-type": "application/json" });
         return res.end(JSON.stringify({ data: input.map((t, i) => ({ index: i, embedding: embed(t) })), usage: { prompt_tokens: 5 } }));
+      }
+      // A photo or a scanned PDF sent to an OpenAI-compatible chat endpoint (an image_url or file part).
+      const seen = (data.messages || []).flatMap((m) => (Array.isArray(m.content) ? m.content : [])).find((p) => p?.type === "image_url" || p?.type === "file");
+      if (seen) {
+        const asked = (data.messages || []).flatMap((m) => (Array.isArray(m.content) ? m.content : [])).map((p) => p?.text ?? "").join("\n");
+        const content = visionAnswer(asked, seen.type === "file");
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ id: "x", object: "chat.completion", created: 0, model: data.model, choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }], usage: { prompt_tokens: 1300, completion_tokens: Math.ceil(content.length / 4), total_tokens: 1300 } }));
       }
       const prompt = (data.messages || []).map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
       if (process.env.DEMO_DEBUG) fs.writeFileSync(`/tmp/demo-prompt-${kindFor(prompt)}.txt`, prompt);

@@ -113,7 +113,8 @@ export async function parsePdf(bytes: Uint8Array): Promise<ParsedDocument> {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const standardFontDataUrl = path.join(process.cwd(), "node_modules/pdfjs-dist/standard_fonts") + path.sep;
   const task = pdfjs.getDocument({
-    data: bytes,
+    // pdf.js takes over (detaches) the buffer it is given; a copy keeps the caller's bytes, which a scan still needs.
+    data: bytes.slice(),
     disableFontFace: true,
     useSystemFonts: false,
     standardFontDataUrl,

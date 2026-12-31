@@ -1,9 +1,6 @@
 "use client";
 import { Check, Minus, X } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import rehypeKatex from "rehype-katex";
+import { useEffect, useState } from "react";
 import type { Question, QuestionType } from "@/lib/study/schemas";
 // Relative import so the pure helpers below can be unit tested without the "@" alias.
 import { cn, Textarea, Input } from "../ui";
@@ -228,7 +225,50 @@ export function prepMath(text: string): string {
     .replace(/_{3,}/g, (m) => "\\_".repeat(Math.min(m.length, 8)));
 }
 
+// The markdown and maths libraries are large (~115 kB gzipped). They load only when a question is drawn, so pages
+// that use the helpers here (progress, exam overview) don't download them, and a question's words show at once.
+type MdLibs = {
+  ReactMarkdown: typeof import("react-markdown").default;
+  remarkGfm: typeof import("remark-gfm").default;
+  remarkMath: typeof import("remark-math").default;
+  rehypeKatex: typeof import("rehype-katex").default;
+};
+let mdLibs: MdLibs | null = null;
+let mdLoading: Promise<MdLibs> | null = null;
+function loadMd(): Promise<MdLibs> {
+  mdLoading ??= Promise.all([import("react-markdown"), import("remark-gfm"), import("remark-math"), import("rehype-katex")]).then(([a, b, c, d]) => {
+    mdLibs = { ReactMarkdown: a.default, remarkGfm: b.default, remarkMath: c.default, rehypeKatex: d.default };
+    return mdLibs;
+  });
+  mdLoading.catch(() => {
+    mdLoading = null; // a failed download (offline) is tried again next time
+  });
+  return mdLoading;
+}
+
+function useMdLibs(): MdLibs | null {
+  const [libs, setLibs] = useState(mdLibs);
+  useEffect(() => {
+    if (libs) return;
+    let live = true;
+    loadMd()
+      .then((l) => live && setLibs(l))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [libs]);
+  return libs;
+}
+
 export function Md({ text, inline, className }: { text: string; inline?: boolean; className?: string }) {
+  const libs = useMdLibs();
+  if (!libs) {
+    // Plain words until the maths renderer arrives (a moment on 4G).
+    if (inline) return <span className={cn("prose-el inline", className)}>{text}</span>;
+    return <div className={cn("prose-el whitespace-pre-line [&>p:last-child]:mb-0", className)}>{text}</div>;
+  }
+  const { ReactMarkdown, remarkGfm, remarkMath, rehypeKatex } = libs;
   const md = (
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkMath]}

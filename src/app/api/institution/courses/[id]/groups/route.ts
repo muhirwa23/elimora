@@ -2,7 +2,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { readJson, route } from "@/lib/http";
-import { requireCourseManage } from "@/lib/courses";
+import { requireInstitutionCourseManage as requireCourseManage } from "@/app/api/institution/courses/[id]/course-access";
 
 const body = z.object({ name: z.string().trim().min(1).max(60) });
 

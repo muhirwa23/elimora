@@ -184,3 +184,16 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [x] Equations no longer resize back and forth without end at some column widths (it stopped the lesson on a small phone held sideways); each width is measured once at full size, then only shrinks.
 - [ ] Real Android phone check of lessons, voice sync and the new screens, and a real tablet check of labs (simulated only so far).
 - [ ] Pilot test: one university and two schools for a term; lecturers report time saved.
+
+## Polish round 1 (Jan 1): the "Now" areas
+- [x] Course upload: photos of notes (JPEG, PNG, WebP) and scanned PDFs are read by the vision model page by page, tables as tables and formulas as LaTeX; scans go in small parts (own PDF splitter, no new package), with a daily page limit per person (150) and per institution (2,000); photo metadata (GPS) removed before storing and before the model; a minor's upload waits for consent. A 100-page text PDF was ready 0.9 s after upload locally (demo model). Not checked: a real Gemini call and its time.
+- [x] Embeddings wait for a busy model instead of stopping for good, and unfinished documents are finished later (embedLeftovers).
+- [x] Class lists from a spreadsheet (CSV, English or French columns, Excel exports): preview with a status per row, one seat check for the list, per-row results, under-16 birth years kept on the invitation so guardian consent applies.
+- [x] Head of department: the coordinator role, optionally limited to one department everywhere (courses, students, codes, invitations, reports, exports, consent, course pages). Only owner/admin move a course between departments.
+- [x] Invitations: no silent replacement of another role's invitation, a daily limit per person (600) and institution (2,000), waiting invitations hold seats.
+- [x] Work survives a dropped connection: chat, whiteboard questions, timed exams (answers kept on the device, saves in order, hand-in retried), quizzes (marked once), flashcard ratings (queued, sent once), lecturer drafts. Stored per person and cleared on sign-out (shared school computers).
+- [x] Python lab on a slow network: the first run's result was lost when the lab was drawn again while Python started; fixed. Simulated 4G tablet: Run answered 2.3 s after the tap.
+- [x] Lecturer and dean screens tested end to end with a 40-student sample university (scripts/seed-sample-class.ts, tests/e2e/lecturer.mjs); answers waiting for marking no longer count as zero in "needs help".
+- [x] Touch targets at least 44 px on phones on the lecturer pages.
+- [ ] Real phone and tablet checks; real Gemini timing for photos and scans; the cited-answer score on DeepSeek (needs a team-admin sign-in).
+

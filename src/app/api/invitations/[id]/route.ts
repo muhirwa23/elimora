@@ -23,6 +23,8 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/invitations/[id]">
     expiresAt: inv.expiresAt,
     signedIn: !!user,
     matchesUser: mine,
+    // The department a head of department will lead, shown only to the person invited.
+    department: mine ? inv.department : null,
   });
 });
 

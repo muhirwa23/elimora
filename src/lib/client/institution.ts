@@ -6,6 +6,8 @@ export interface Overview {
   institution: { id: string; name: string; kind: string; slug: string; status: string };
   role: string;
   roleLabel: string;
+  /** A head of department's department (their courses, students and reports are limited to it); null: no limit. */
+  department: string | null;
   permissions: {
     manageStaff: boolean; manageStudents: boolean; codes: boolean; courses: boolean; reports: boolean;
     export: boolean; licence: boolean; settings: boolean; audit: boolean; monitor: boolean;
@@ -17,8 +19,18 @@ export interface Overview {
 export const useOverview = () => useApi<Overview>("/api/institution/overview");
 
 export const ROLE_LABELS: Record<string, string> = {
-  owner: "Owner", admin: "Institution admin", coordinator: "Department coordinator", course_admin: "Course administrator",
+  owner: "Owner", admin: "Institution admin", coordinator: "Head of department", course_admin: "Course administrator",
   teacher: "Teacher / lecturer", contributor: "Material contributor", student: "Student",
+};
+
+/** What each staff role can do, in a line, for the staff page and invitations. */
+export const ROLE_HELP: Record<string, string> = {
+  owner: "Everything, including ownership and deleting the institution.",
+  admin: "People, courses, codes, licence view, settings and the activity log.",
+  coordinator: "Leads a department: its courses, students, codes and reports. With no department set, the whole institution.",
+  course_admin: "Creates and manages all courses, codes and materials.",
+  teacher: "Teaches the courses they are assigned to.",
+  contributor: "Adds material to assigned courses; can't publish.",
 };
 
 export const SOURCE_LABELS: Record<string, string> = {

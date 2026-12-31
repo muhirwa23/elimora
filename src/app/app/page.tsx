@@ -19,7 +19,7 @@ import {
   UploadCloud,
   Users,
   X,
-  Clapperboard,
+  Clapperboard, Image as ImageIcon
 } from "lucide-react";
 import { api, useApi, useMe, type Me } from "@/lib/client/api";
 import { AddMaterial, type MaterialTab } from "@/components/AddMaterial";
@@ -43,7 +43,7 @@ interface HomeSpace {
 interface RecentDoc {
   id: string;
   title: string;
-  kind: "pdf" | "docx" | "pptx" | "text" | "web" | "video";
+  kind: "pdf" | "docx" | "pptx" | "text" | "web" | "video" | "image";
   status: "queued" | "processing" | "ready" | "failed";
   pageCount: number | null;
   spaceName: string;
@@ -63,6 +63,7 @@ const KIND_ICON: Record<RecentDoc["kind"], ReactNode> = {
   video: <Clapperboard className="size-5" />,
   text: <AlignLeft className="size-5" />,
   web: <Globe className="size-5" />,
+  image: <ImageIcon className="size-5" />,
 };
 
 function StatusChip({ status }: { status: RecentDoc["status"] }) {

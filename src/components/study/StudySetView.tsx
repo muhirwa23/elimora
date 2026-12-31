@@ -5,26 +5,26 @@ import { api, useApi } from "@/lib/client/api";
 import { Badge, Button, cn, Spinner } from "@/components/ui";
 import { KIND_LABEL } from "@/lib/study/schemas";
 import type { StudyKind, StudySet, StudyViewProps } from "./types";
-import { SummaryView } from "./views/Summary";
-import { NotesView } from "./views/Notes";
-import { ChaptersView } from "./views/Chapters";
-import { FlashcardsView } from "./views/Flashcards";
-import { QuizView } from "./views/Quiz";
-import { LessonPlanView } from "./views/LessonPlan";
-import { PodcastView } from "./views/Podcast";
-import { WhiteboardView } from "./whiteboard/WhiteboardPlayer";
+import dynamic from "next/dynamic";
 
 type AnyView = ComponentType<StudyViewProps<never>>;
 
+// Each study view loads only when it is opened, so a document page doesn't carry the whiteboard, the quiz and the
+// rest in its first download (the whiteboard alone is about 77 kB gzipped).
+const viewLoading = () => (
+  <div className="grid min-h-[30vh] place-items-center">
+    <Spinner />
+  </div>
+);
 const VIEWS: Record<StudyKind, AnyView> = {
-  summary: SummaryView as AnyView,
-  notes: NotesView as AnyView,
-  chapters: ChaptersView as AnyView,
-  flashcards: FlashcardsView as AnyView,
-  quiz: QuizView as AnyView,
-  lesson_plan: LessonPlanView as AnyView,
-  podcast: PodcastView as AnyView,
-  whiteboard: WhiteboardView as AnyView,
+  summary: dynamic(() => import("./views/Summary").then((m) => m.SummaryView as AnyView), { loading: viewLoading }),
+  notes: dynamic(() => import("./views/Notes").then((m) => m.NotesView as AnyView), { loading: viewLoading }),
+  chapters: dynamic(() => import("./views/Chapters").then((m) => m.ChaptersView as AnyView), { loading: viewLoading }),
+  flashcards: dynamic(() => import("./views/Flashcards").then((m) => m.FlashcardsView as AnyView), { loading: viewLoading }),
+  quiz: dynamic(() => import("./views/Quiz").then((m) => m.QuizView as AnyView), { loading: viewLoading }),
+  lesson_plan: dynamic(() => import("./views/LessonPlan").then((m) => m.LessonPlanView as AnyView), { loading: viewLoading }),
+  podcast: dynamic(() => import("./views/Podcast").then((m) => m.PodcastView as AnyView), { loading: viewLoading }),
+  whiteboard: dynamic(() => import("./whiteboard/WhiteboardPlayer").then((m) => m.WhiteboardView as AnyView), { loading: viewLoading }),
 };
 
 const MAKING: Record<StudyKind, string> = {

@@ -12,26 +12,32 @@ export type MaterialTab = "upload" | "link" | "video" | "text";
 export const isYouTubeLink = (s: string) => /^(https?:\/\/)?((www|m|music)\.)?(youtube\.com\/(watch\?.*v=|shorts\/|embed\/|live\/)|youtu\.be\/)[A-Za-z0-9_-]{11}/.test(s.trim());
 
 export const MAX_UPLOAD_MB = 50;
-const ACCEPT_ATTR = ".pdf,.docx,.pptx,.txt,.md,application/pdf,text/plain";
+/** Photos go to the AI to be read, which takes up to this size (the server checks too). */
+export const MAX_PHOTO_MB = 14;
+export const ACCEPT_ATTR = ".pdf,.docx,.pptx,.txt,.md,.jpg,.jpeg,.png,.webp,application/pdf,text/plain,image/jpeg,image/png,image/webp";
 
 /** The material kind the server will store for a file name, or null if it is not supported. */
-export function materialKind(fileName: string): "pdf" | "docx" | "pptx" | "text" | null {
+export function materialKind(fileName: string): "pdf" | "docx" | "pptx" | "text" | "image" | null {
   if (!fileName.includes(".")) return null;
   const ext = fileName.split(".").pop()?.toLowerCase() || "";
   if (ext === "pdf" || ext === "docx" || ext === "pptx") return ext;
   if (ext === "txt" || ext === "md") return "text";
+  if (ext === "jpg" || ext === "jpeg" || ext === "png" || ext === "webp") return "image";
   return null;
 }
 
 /** Returns a friendly problem with a chosen file, or null when it can be uploaded. */
 export function checkFile(file: { name: string; size: number }, maxMb = MAX_UPLOAD_MB): string | null {
-  if (!materialKind(file.name)) {
+  const kind = materialKind(file.name);
+  if (!kind) {
     const ext = file.name.includes(".") ? file.name.split(".").pop()?.toLowerCase() : "";
     if (ext === "doc" || ext === "ppt") return `Old .${ext} files can't be read. Save it as .${ext}x first, then upload it.`;
-    return "Upload a PDF, Word (.docx), PowerPoint (.pptx) or text file.";
+    if (ext === "heic" || ext === "heif") return "iPhone photos in HEIC format can't be read yet. In Settings > Camera > Formats, choose Most Compatible, or share the photo as a JPEG.";
+    return "Upload a PDF, Word (.docx), PowerPoint (.pptx) or text file, or a photo of notes (JPEG, PNG or WebP).";
   }
   if (file.size <= 0) return "That file is empty.";
-  if (file.size > maxMb * 1024 * 1024) return `Files can be up to ${maxMb} MB. This one is ${formatBytes(file.size)}.`;
+  const limit = kind === "image" ? Math.min(maxMb, MAX_PHOTO_MB) : maxMb;
+  if (file.size > limit * 1024 * 1024) return `${kind === "image" ? "Photos" : "Files"} can be up to ${limit} MB. This one is ${formatBytes(file.size)}.`;
   return null;
 }
 
@@ -134,7 +140,8 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
     const problem = checkFile(f);
     setError(problem);
     setFile(problem ? null : f);
-    if (!problem && !title) setTitle(f.name.replace(/\.[^.]+$/, ""));
+    // A photo's file name ("IMG_2041") says nothing; the server names it from the notes it reads.
+    if (!problem && !title && materialKind(f.name) !== "image") setTitle(f.name.replace(/\.[^.]+$/, ""));
   }
 
   function onDrop(e: DragEvent<HTMLLabelElement>) {
@@ -332,7 +339,8 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
                 <UploadCloud className="size-5" />
               </span>
               <span className="text-[15px] font-bold">Drop a file here or tap to choose</span>
-              <span className="mt-1 text-[13px] text-muted">PDF, Word (.docx), PowerPoint (.pptx) or .txt · up to {MAX_UPLOAD_MB} MB</span>
+              <span className="mt-1 text-[13px] text-muted">PDF, Word, PowerPoint, .txt or a photo of notes · up to {MAX_UPLOAD_MB} MB</span>
+              <span className="mt-0.5 text-[12px] text-muted">Scans and photos are read by the AI. Take photos straight on, in good light.</span>
               <input ref={inputRef} type="file" accept={ACCEPT_ATTR} className="sr-only" onChange={(e) => choose(e.target.files?.[0])} />
             </label>
           ) : (

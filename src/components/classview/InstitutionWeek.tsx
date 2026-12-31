@@ -9,7 +9,9 @@ import { Badge, Button, Card, EmptyState, ErrorNote, Spinner } from "@/component
 import { dayLabel, downloadCsv, plural } from "./format";
 
 interface Data {
-  scope: "institution" | "my_courses";
+  scope: "institution" | "department" | "my_courses";
+  /** A head of department's own department (their view covers only its courses). */
+  headDepartment?: string | null;
   departments: string[];
   department: string | null;
   rule: string;
@@ -44,7 +46,7 @@ export function InstitutionWeek() {
         title="This week"
         description={
           data
-            ? `${data.window.label}. ${data.scope === "institution" ? "Every active course" : "Your courses"}: the ideas students got wrong most, how many students need help, and AI use.`
+            ? `${data.window.label}. ${scopeText(data)}: the ideas students got wrong most, how many students need help, and AI use.`
             : "The last 7 days in each course."
         }
         actions={
@@ -55,7 +57,8 @@ export function InstitutionWeek() {
       />
       <div className="mb-4 grid gap-3">
         <ErrorNote>{downloadError}</ErrorNote>
-        {data && data.departments.length > 0 && (
+        {/* One department (a head of department's view) needs no filter. */}
+        {data && data.departments.length > 1 && (
           <label className="flex flex-col gap-1 text-[13px] font-semibold text-ink-2 sm:flex-row sm:items-center sm:gap-3">
             Department
             <select
@@ -103,6 +106,12 @@ export function InstitutionWeek() {
       )}
     </div>
   );
+}
+
+function scopeText(d: Data): string {
+  if (d.scope === "institution") return "Every active course";
+  if (d.scope === "department") return d.headDepartment ? `Every active course in ${d.headDepartment}` : "Every active course in your department";
+  return "Your courses";
 }
 
 function CourseRow({ c }: { c: CourseWeekRow }) {

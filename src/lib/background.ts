@@ -42,6 +42,13 @@ async function drain(state: { running: boolean; again: boolean }): Promise<void>
     } catch (err) {
       console.error("inline job runner failed", err);
     }
+    // Documents whose embedding stopped part-way (the model was busy for too long) are finished a little at a time.
+    try {
+      const { embedLeftovers } = await import("./ingest");
+      await embedLeftovers(2);
+    } catch (err) {
+      console.error("embed leftovers failed", err instanceof Error ? err.message : err);
+    }
     if (state.again) continue;
     state.running = false;
     // A kick that landed between the check above and clearing `running` saw a busy runner and only set `again`.

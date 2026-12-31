@@ -3,6 +3,7 @@ import { useState } from "react";
 import { mutate as globalMutate } from "swr";
 import { Check, Download, KeyRound, ShieldCheck, Trash2, UserRound } from "lucide-react";
 import { api, useMe, type ApiError, type Me } from "@/lib/client/api";
+import { clearOfflineData, leaveDevice } from "@/lib/client/offline";
 import { Badge, Button, Card, cn, ErrorNote, Input, Label, Modal, Spinner } from "@/components/ui";
 import { CardHead } from "@/components/settings-cards";
 import Link from "next/link";
@@ -215,6 +216,8 @@ function DeleteAccountModal({ open, onClose, email }: { open: boolean; onClose: 
             setError(null);
             try {
               await api("/api/me/account/delete", { body: { confirm: typed.trim() } });
+              // Nothing of a deleted account stays on this device.
+              clearOfflineData();
               // A full page load on purpose: the account is gone, so every cached screen should be dropped.
               location.href = "/";
               return;
@@ -236,6 +239,7 @@ function DeleteAccountModal({ open, onClose, email }: { open: boolean; onClose: 
               variant="outline"
               className="h-11 w-full"
               onClick={async () => {
+                await leaveDevice();
                 await api("/api/auth/sign-out", { body: {} }).catch(() => {});
                 location.href = `/login?next=${encodeURIComponent("/app/settings")}`;
               }}

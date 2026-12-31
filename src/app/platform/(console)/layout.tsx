@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { leaveDevice } from "@/lib/client/offline";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { LogOut } from "lucide-react";
@@ -43,7 +44,7 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
             </Link>
           </nav>
           <button type="button" className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[13px] text-paper/80 hover:bg-white/10"
-            onClick={async () => { await api("/api/auth/sign-out", { method: "POST", body: {} }).catch(() => {}); router.push("/platform/login"); }}>
+            onClick={async () => { await leaveDevice(); await api("/api/auth/sign-out", { method: "POST", body: {} }).catch(() => {}); router.push("/platform/login"); }}>
             <LogOut className="size-4" /> Sign out
           </button>
         </div>

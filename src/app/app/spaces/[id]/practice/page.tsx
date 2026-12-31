@@ -3,7 +3,10 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, RotateCcw, SearchCheck, Sparkles } from "lucide-react";
-import { api, useApi } from "@/lib/client/api";
+import { useApi } from "@/lib/client/api";
+import { clearDraft, isNetworkError, readDraft, saveDraft, sendJson, shortHash, useDraftAutosave } from "@/lib/client/offline";
+import { RetryNote } from "@/components/offline/RetryNote";
+import { WhenBackOnline } from "@/components/offline/WhenBackOnline";
 import { Button, Card, EmptyState, ErrorNote, Spinner } from "@/components/ui";
 import { countAnswered, QuestionCard, ScoreRing, type AnswerValue, type QuestionResultLite, type ShownQuestion } from "@/components/study/QuestionCard";
 import { FixMistakeCard } from "@/components/adaptive/FixMistakeCard";
@@ -77,6 +80,16 @@ export default function PracticePage() {
   const [graded, setGraded] = useState<Graded | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [offlineProblem, setOfflineProblem] = useState(false);
+  // Answers in progress are kept on this device (per set of questions), so a reload or lost connection keeps them.
+  const draftKey = data?.items.length ? `practice:${id}:${shortHash(data.items.map((it) => it.ref).join("|"))}` : null;
+  const [restoredFor, setRestoredFor] = useState<string | null>(null);
+  if (draftKey && restoredFor !== draftKey) {
+    setRestoredFor(draftKey);
+    const kept = readDraft<Record<string, AnswerValue>>(draftKey);
+    if (kept && !graded) setAnswers(kept);
+  }
+  useDraftAutosave(draftKey, answers, draftKey !== null && restoredFor === draftKey && !graded && Object.keys(answers).length > 0);
 
   const back = (
     <Link href={`/app/spaces/${id}`} className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-muted hover:text-ink">
@@ -139,17 +152,36 @@ export default function PracticePage() {
   }
 
   const submit = async () => {
-    // One id per round, made when first sent, so a resend after a dropped connection isn't counted twice.
-    if (!sent.current || sent.current.round !== round) sent.current = { round, id: globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}` };
+    // One id per round, made when first sent, so a resend after a dropped connection isn't counted twice. Kept on
+    // the device too, so a resend after a reload uses the same id.
+    const idKey = draftKey ? `${draftKey}:id` : null;
+    const keptId = idKey ? readDraft<string>(idKey) : null;
+    if (!sent.current || sent.current.round !== round)
+      sent.current = { round, id: keptId ?? globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}` };
     const clientId = sent.current.id;
+    if (idKey) saveDraft(idKey, clientId);
     setBusy(true);
     setProblem(null);
+    setOfflineProblem(false);
     try {
-      const out = await api<Graded>(`/api/spaces/${id}/practice`, { body: { clientId, items: items.map((it, i) => ({ ref: it.ref, answer: answers[String(i)] ?? null })) } });
+      const out = await sendJson<Graded>(
+        `/api/spaces/${id}/practice`,
+        { clientId, items: items.map((it, i) => ({ ref: it.ref, answer: answers[String(i)] ?? null })) },
+        { retries: 2, timeoutMs: 90_000 },
+      );
+      if (draftKey) {
+        clearDraft(draftKey);
+        clearDraft(`${draftKey}:id`);
+      }
       setGraded(out);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
-      setProblem(e instanceof Error ? e.message : "Marking failed. Try again.");
+      if (isNetworkError(e)) {
+        setOfflineProblem(true);
+        setProblem("We couldn't reach Algojua to mark your answers. They're saved on this device. We'll try again when you're back online.");
+      } else {
+        setProblem(e instanceof Error ? e.message : "Marking failed. Try again.");
+      }
     } finally {
       setBusy(false);
     }
@@ -188,7 +220,16 @@ export default function PracticePage() {
               : "Questions from your class quizzes, picked for the ideas you're due to review or got wrong last time."}
         </p>
       </header>
-      {problem && <ErrorNote>{problem}</ErrorNote>}
+      {problem &&
+        (offlineProblem ? (
+          <RetryNote offline onRetry={() => void submit()} busy={busy} retryLabel="Try again">
+            {problem}
+            {/* Marking that failed for want of a connection goes again when it's back (same id, counted once). */}
+            {!busy && <WhenBackOnline run={() => void submit()} />}
+          </RetryNote>
+        ) : (
+          <ErrorNote>{problem}</ErrorNote>
+        ))}
       {graded && (
         <Card className="flex flex-wrap items-center gap-5 p-5" data-testid="practice-result">
           <ScoreRing percent={percent} label="score" size={104} />

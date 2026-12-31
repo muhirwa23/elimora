@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/access";
 import { route } from "@/lib/http";
-import { requireCourseAdmin } from "@/lib/courses";
+import { requireInstitutionCourseAdmin as requireCourseAdmin } from "@/app/api/institution/courses/[id]/course-access";
 
 export const DELETE = route(async (_req, ctx: RouteContext<"/api/institution/courses/[id]/staff/[userId]">) => {
   const { id, userId } = await ctx.params;

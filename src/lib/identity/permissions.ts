@@ -65,7 +65,7 @@ export function roleCan(role: string, permission: Permission): boolean {
 export const ROLE_LABELS: Record<InstitutionRole, string> = {
   owner: "Owner",
   admin: "Institution admin",
-  coordinator: "Department coordinator",
+  coordinator: "Head of department",
   course_admin: "Course administrator",
   teacher: "Teacher / lecturer",
   contributor: "Material contributor",

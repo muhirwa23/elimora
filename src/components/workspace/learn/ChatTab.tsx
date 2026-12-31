@@ -4,7 +4,9 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ArrowUp, Brain, Check, Copy, CornerDownRight, GraduationCap, Info, Mic, MicOff, Quote, Sparkles, Square, X } from "lucide-react";
 import { api, ApiError, streamNdjson, useApi, type Me } from "@/lib/client/api";
+import { isNetworkError, isOnline } from "@/lib/client/offline";
 import { cn, Spinner } from "@/components/ui";
+import { RetryNote } from "@/components/offline/RetryNote";
 import type { StudyKind } from "@/lib/study/schemas";
 import { answerForClipboard, shortTitle, visibleStreamText, type Citation } from "../lib";
 import type { AskRequest } from "../types";
@@ -31,7 +33,20 @@ interface Msg {
   error?: string | null;
   blocked?: boolean;
   stopped?: boolean;
+  /** The question this answers, so a broken answer can be asked again. */
+  ask?: { content: string; selection: string | null };
 }
+
+/** A question that never reached the server: it stays in the box, with a note and Retry. */
+interface NotSent {
+  content: string;
+  selection: string | null;
+  message: string;
+  offline: boolean;
+}
+
+const OFFLINE_NOTE = "You're offline. Your question is still in the box. Send it when you're back online.";
+const DROPPED_NOTE = "Your question didn't reach the tutor. It's still in the box. Check your connection and try again.";
 
 interface ServerMessage {
   id: string;
@@ -90,6 +105,7 @@ export function ChatTab(props: ChatTabProps) {
   const [scope, setScope] = useState<"document" | "space">("document");
   const [model, setModel] = useState<string>(() => (typeof window === "undefined" ? "" : (readStoredModel() ?? "")));
   const [busy, setBusy] = useState(false);
+  const [notSent, setNotSent] = useState<NotSent | null>(null);
   const [toolBusy, setToolBusy] = useState<StudyKind | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -147,14 +163,41 @@ export function ChatTab(props: ChatTabProps) {
     async (text: string, sel: string | null = selection) => {
       const content = text.trim();
       if (!content || busy) return;
+      // Keep the question in the box until the server has it, so a dropped connection loses nothing.
+      const keepInBox = () => {
+        setInput((cur) => (cur.trim() ? cur : content));
+        setSelection((cur) => cur ?? sel);
+      };
+      if (!isOnline()) {
+        keepInBox();
+        setNotSent({ content, selection: sel, message: OFFLINE_NOTE, offline: true });
+        return;
+      }
+      setNotSent(null);
       setBusy(true);
-      setInput("");
-      setSelection(null);
       stick.current = true;
       const userMsg: Msg = { key: nextKey(), role: "user", content, selection: sel, citations: [], followups: [], tool: null };
       const aKey = nextKey();
-      const answer: Msg = { key: aKey, role: "assistant", content: "", citations: [], followups: [], tool: null, streaming: true, status: "Reading your notes" };
+      const answer: Msg = {
+        key: aKey,
+        role: "assistant",
+        content: "",
+        citations: [],
+        followups: [],
+        tool: null,
+        streaming: true,
+        status: "Reading your notes",
+        ask: { content, selection: sel },
+      };
       setMessages((list) => [...list, userMsg, answer]);
+      let accepted = false;
+      const accept = () => {
+        if (accepted) return;
+        accepted = true;
+        setInput((cur) => (cur.trim() === content ? "" : cur));
+        setSelection((cur) => (cur === sel ? null : cur));
+      };
+      const dropPair = () => setMessages((list) => list.filter((m) => m.key !== userMsg.key && m.key !== aKey));
       const ctrl = new AbortController();
       abortRef.current = ctrl;
       let raw = "";
@@ -177,6 +220,8 @@ export function ChatTab(props: ChatTabProps) {
           `/api/chats/${id}/messages`,
           { content, model: model || null, selection: sel || null, scope },
           (ev) => {
+            // The server has the question once it starts answering (or says why it can't).
+            accept();
             switch (ev.type) {
               case "status":
                 patchMsg(aKey, { status: String(ev.text ?? "") });
@@ -212,16 +257,41 @@ export function ChatTab(props: ChatTabProps) {
           },
           ctrl.signal,
         );
+        if (!accepted) {
+          // An empty reply: the question may not have been kept.
+          dropPair();
+          keepInBox();
+          setNotSent({ content, selection: sel, offline: true, message: DROPPED_NOTE });
+          return;
+        }
         // Stream ended without "done" (e.g. connection dropped).
         patchMsg(aKey, (m) => (m.streaming ? { streaming: false, status: null, content: visibleStreamText(raw), error: m.error ?? (raw ? null : "The answer stopped early. Please try again.") } : {}));
       } catch (e) {
         cancelAnimationFrame(frame);
-        if (ctrl.signal.aborted) {
+        if (!accepted && !(e instanceof ApiError && e.status === 403)) {
+          // Never reached the tutor: take the bubbles back out and leave the question in the box.
+          dropPair();
+          keepInBox();
+          if (!ctrl.signal.aborted) {
+            const offline = isNetworkError(e) || !isOnline();
+            setNotSent({
+              content,
+              selection: sel,
+              offline,
+              message: offline ? (isOnline() ? DROPPED_NOTE : OFFLINE_NOTE) : e instanceof Error && e.message ? e.message : "Something went wrong. Your question is still in the box.",
+            });
+          }
+        } else if (ctrl.signal.aborted) {
           patchMsg(aKey, { content: visibleStreamText(raw), streaming: false, status: null, stopped: true });
         } else if (e instanceof ApiError && e.status === 403) {
+          accept();
           patchMsg(aKey, { streaming: false, status: null, blocked: true, error: e.message });
         } else {
-          patchMsg(aKey, { streaming: false, status: null, error: e instanceof Error ? e.message : "Something went wrong." });
+          patchMsg(aKey, {
+            streaming: false,
+            status: null,
+            error: isNetworkError(e) ? "The connection dropped before the answer finished. Ask again when you're back online." : e instanceof Error ? e.message : "Something went wrong.",
+          });
         }
       } finally {
         abortRef.current = null;
@@ -253,6 +323,7 @@ export function ChatTab(props: ChatTabProps) {
     sendRef.current = send;
   }, [send]);
   const onFollowup = useCallback((q: string) => void sendRef.current(q, null), []);
+  const onAskAgain = useCallback((ask: { content: string; selection: string | null }) => void sendRef.current(ask.content, ask.selection), []);
 
   const openTool = useCallback(
     async (kind: StudyKind, options?: Record<string, unknown>) => {
@@ -315,13 +386,41 @@ export function ChatTab(props: ChatTabProps) {
               m.role === "user" ? (
                 <UserBubble key={m.key} msg={m} />
               ) : (
-                <Answer key={m.key} msg={m} docId={docId} spaceId={spaceId} onCite={onCite} onFollowup={onFollowup} onTool={openTool} toolBusy={toolBusy} busy={busy} />
+                <Answer
+                  key={m.key}
+                  msg={m}
+                  docId={docId}
+                  spaceId={spaceId}
+                  onCite={onCite}
+                  onFollowup={onFollowup}
+                  onAskAgain={onAskAgain}
+                  onTool={openTool}
+                  toolBusy={toolBusy}
+                  busy={busy}
+                />
               ),
             )}
           </div>
         )}
       </div>
 
+      {notSent && (
+        <div className="shrink-0 px-3 pt-2 sm:px-4">
+          <RetryNote
+            className="mx-auto max-w-2xl"
+            offline={notSent.offline}
+            busy={busy}
+            retryLabel="Send again"
+            onRetry={() => {
+              // Send what is in the box now (the student may have changed it), or the kept question.
+              const text = input.trim() || notSent.content;
+              void send(text, selection ?? notSent.selection);
+            }}
+          >
+            {notSent.message}
+          </RetryNote>
+        </div>
+      )}
       <Composer
         input={input}
         setInput={setInput}
@@ -371,6 +470,7 @@ const Answer = memo(function Answer({
   spaceId,
   onCite,
   onFollowup,
+  onAskAgain,
   onTool,
   toolBusy,
   busy,
@@ -380,6 +480,7 @@ const Answer = memo(function Answer({
   spaceId: string;
   onCite: (c: Citation) => void;
   onFollowup: (q: string) => void;
+  onAskAgain: (ask: { content: string; selection: string | null }) => void;
   onTool: (kind: StudyKind) => void;
   toolBusy: StudyKind | null;
   busy: boolean;
@@ -395,7 +496,7 @@ const Answer = memo(function Answer({
     }
   };
   return (
-    <div className="flex gap-2.5">
+    <div className="flex gap-2.5" data-testid="chat-answer" data-streaming={msg.streaming ? "true" : "false"}>
       <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-lime text-ink" aria-hidden>
         <GraduationCap className="size-4" />
       </span>
@@ -410,7 +511,11 @@ const Answer = memo(function Answer({
             {msg.status || "Thinking"}…
           </p>
         )}
-        {msg.content && <AnswerMarkdown content={msg.content} citations={msg.citations} docId={docId} onCite={onCite} />}
+        {msg.content && (
+          <div className="contents" data-testid="answer-text">
+            <AnswerMarkdown content={msg.content} citations={msg.citations} docId={docId} onCite={onCite} />
+          </div>
+        )}
         {msg.streaming && msg.content && <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 rounded-sm bg-moss/60 motion-safe:animate-pulse" aria-hidden />}
         {msg.stopped && <p className="mt-1 text-[12px] text-muted">You stopped this answer.</p>}
         {msg.error &&
@@ -420,7 +525,19 @@ const Answer = memo(function Answer({
               {msg.error}
             </p>
           ) : (
-            <p className="mt-1 rounded-xl bg-coral/10 px-3 py-2 text-[13.5px] text-coral">{msg.error}</p>
+            <div className="mt-1 flex flex-wrap items-center gap-2 rounded-xl bg-coral/10 px-3 py-2 text-[13.5px] text-coral">
+              <span className="min-w-0 flex-1">{msg.error}</span>
+              {msg.ask && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onAskAgain(msg.ask!)}
+                  className="inline-flex min-h-9 items-center rounded-lg border border-coral/30 bg-paper px-3 text-[13px] font-semibold text-ink transition hover:bg-cream disabled:opacity-50"
+                >
+                  Ask again
+                </button>
+              )}
+            </div>
           ))}
         {!msg.streaming && msg.content && (
           <>

@@ -11,7 +11,7 @@ describe("materialKind", () => {
   });
   it("rejects others", () => {
     expect(materialKind("old.doc")).toBeNull();
-    expect(materialKind("photo.jpg")).toBeNull();
+    expect(materialKind("photo.jpg")).toBe("image");
     expect(materialKind("pdf")).toBeNull();
   });
 });
@@ -25,7 +25,7 @@ describe("checkFile", () => {
     expect(checkFile({ name: "a.ppt", size: 1000 })).toMatch(/\.pptx/);
   });
   it("rejects unsupported, empty and too-large files", () => {
-    expect(checkFile({ name: "a.png", size: 1000 })).toMatch(/PDF/);
+    expect(checkFile({ name: "a.gif", size: 1000 })).toMatch(/PDF/);
     expect(checkFile({ name: "a.pdf", size: 0 })).toMatch(/empty/);
     expect(checkFile({ name: "a.pdf", size: 51 * 1024 * 1024 })).toMatch(/50 MB/);
     expect(checkFile({ name: "a.pdf", size: 50 * 1024 * 1024 })).toBeNull();

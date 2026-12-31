@@ -5,6 +5,24 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, Clock, Flag, LayoutGrid, RotateCcw, X } from "lucide-react";
 import useSWR from "swr";
 import { api, ApiError } from "@/lib/client/api";
+import {
+  clearPendingAnswers,
+  confirmPendingAnswers,
+  deviceId,
+  isNetworkError,
+  isOnline,
+  keepPendingAnswers,
+  lastSaveSeq,
+  mergeAnswers,
+  nextSaveSeq,
+  readLocal,
+  readPendingAnswers,
+  removeLocal,
+  sendJson,
+  useOnline,
+  writeLocal,
+  type ServerSave,
+} from "@/lib/client/offline";
 import { HelpLevelBadge, HelpLevelBanner, isHelp, type HelpLevel } from "@/components/exams/HelpLevel";
 import { marksFor, TopicTag } from "@/components/exams/ExamReview";
 import { MarkSchemeTable, type MarkSchemeData } from "@/components/exams/MarkScheme";
@@ -59,6 +77,8 @@ interface Attempt {
   /** The time (and the 30 seconds after it) is over and the test isn't handed in yet. */
   timeUp?: boolean;
   helpLevel?: HelpLevel;
+  /** The last autosave the server kept (which browser, its save number, when). */
+  lastSave?: ServerSave;
 }
 
 /** The attempt as fetched, with the moment the response arrived (for the clock and to tell a cached copy from a fresh one). */
@@ -122,8 +142,14 @@ export default function AttemptPage() {
 
 type SaveState = "saved" | "saving" | "unsaved" | "error";
 
+/** Questions marked "come back to this", kept on this device (per signed-in person). */
 function flagKey(id: string) {
-  return `elimora:attempt-flags:${id}`;
+  return `attempt:${id}:flags`;
+}
+
+/** The body of an autosave: numbered when this browser can keep a save number, so an older save never wins. */
+function saveBody(answers: Record<string, AnswerValue>, device: string | null, seq: number) {
+  return device ? { answers, device, seq } : { answers };
 }
 
 function TakeExam({ attempt, receivedAt, onSubmitted }: { attempt: Attempt; receivedAt: number; onSubmitted: () => void }) {
@@ -133,32 +159,38 @@ function TakeExam({ attempt, receivedAt, onSubmitted }: { attempt: Attempt; rece
     const first = questions.findIndex((q, i) => !isAnswered(q.type, attempt.answers?.[String(i)]));
     return first < 0 ? 0 : first;
   });
-  const [answers, setAnswers] = useState<Record<string, AnswerValue>>(() => ({ ...(attempt.answers ?? {}) }));
+  // Follow the server's clock: a phone whose clock is wrong would otherwise end the test early or late. Measured from
+  // when the response arrived, not when this drew.
+  const [offset] = useState(() => clockOffset(attempt.serverNow, receivedAt));
+  // This browser's id for saves, and the number of its last save of this attempt (here or on the server).
+  const [device] = useState(() => deviceId());
+  const seqRef = useRef(Math.max(lastSaveSeq(attempt.id), device && attempt.lastSave?.device === device ? (attempt.lastSave.seq ?? 0) : 0));
+  // Answers chosen on this device that the server hasn't confirmed yet (a dropped connection, a closed tab) go on
+  // top, unless the server has a newer save (from another device, or one that went through unconfirmed).
+  const [kept] = useState(() => readPendingAnswers<AnswerValue>(attempt.id, { save: attempt.lastSave ?? null, device, clockOffset: offset }));
+  const [answers, setAnswers] = useState<Record<string, AnswerValue>>(() => mergeAnswers(attempt.answers, kept));
+  const online = useOnline();
   const [flags, setFlags] = useState<number[]>(() => {
-    try {
-      const raw = typeof window !== "undefined" ? window.localStorage.getItem(flagKey(attempt.id)) : null;
-      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-      return Array.isArray(parsed) ? parsed.filter((n): n is number => typeof n === "number") : [];
-    } catch {
-      return [];
-    }
+    const parsed = readLocal<unknown>(flagKey(attempt.id));
+    return Array.isArray(parsed) ? parsed.filter((n): n is number => typeof n === "number") : [];
   });
-  const [save, setSave] = useState<SaveState>("saved");
+  const [save, setSave] = useState<SaveState>(() => (Object.keys(kept).length ? "unsaved" : "saved"));
   const [confirm, setConfirm] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
-  // Follow the server's clock: a phone whose clock is wrong would otherwise end the test early or late. Measured from
-  // when the response arrived, not when this drew.
-  const [offset] = useState(() => clockOffset(attempt.serverNow, receivedAt));
+  // The hand-in didn't reach the server (no connection): it goes again by itself once it can.
+  const [handInWaiting, setHandInWaiting] = useState(false);
   const deadline = attempt.deadline ? new Date(attempt.deadline).getTime() - offset : null;
   const [now, setNow] = useState(() => Date.now());
   const [timeUp, setTimeUp] = useState(Boolean(attempt.timeUp));
 
   const answersRef = useRef(answers);
-  const dirty = useRef(false);
+  const dirty = useRef(Object.keys(kept).length > 0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const submittingRef = useRef(false);
+  // One save at a time: two in flight could land in the wrong order (each one replaces all the answers).
+  const inFlight = useRef<Promise<boolean> | null>(null);
   // Automatic hand-in after the time ends: failed tries wait 5, 10, 20, then 30 seconds before the next one.
   const [handInBackoff] = useState(() => createHandInBackoff());
 
@@ -167,28 +199,60 @@ function TakeExam({ attempt, receivedAt, onSubmitted }: { attempt: Attempt; rece
       clearTimeout(timer.current);
       timer.current = null;
     }
+    // A save is on its way: it goes again once it's back if answers changed meanwhile.
+    if (inFlight.current) {
+      await inFlight.current;
+      return;
+    }
     if (!dirty.current || submittingRef.current) return;
+    if (!isOnline()) {
+      // Kept on this device; the "online" listener saves them when the connection is back.
+      setSave("error");
+      return;
+    }
+    const run = saveOnce();
+    inFlight.current = run;
+    let ok = false;
+    try {
+      ok = await run;
+    } finally {
+      inFlight.current = null;
+    }
+    if (ok && dirty.current && !submittingRef.current) await flush();
+  }
+
+  /** Sends the answers as they are now. True when the server kept them (or already had newer ones). */
+  async function saveOnce(): Promise<boolean> {
     dirty.current = false;
     setSave("saving");
+    const sent = answersRef.current;
+    const seq = nextSaveSeq(attempt.id, seqRef.current);
+    seqRef.current = seq;
     try {
-      const r = await api<{ ok: boolean; submitted?: boolean }>(`/api/attempts/${attempt.id}`, { method: "PATCH", body: { answers: answersRef.current } });
+      const r = await sendJson<{ ok: boolean; submitted?: boolean; stale?: boolean }>(`/api/attempts/${attempt.id}`, saveBody(sent, device, seq), {
+        method: "PATCH",
+        retries: 1,
+      });
+      confirmPendingAnswers(attempt.id, sent);
       if (r.submitted) {
         submittingRef.current = true;
         location.reload();
-        return;
+        return false;
       }
       setSave(dirty.current ? "unsaved" : "saved");
+      return true;
     } catch (e) {
       if (e instanceof ApiError && e.code === "time_up") {
         // The server stopped taking answers: hand in what it has.
         setTimeUp(true);
         setSave("saved");
         void submitRef.current(true);
-        return;
+        return false;
       }
       dirty.current = true;
       setSave("error");
       timer.current = setTimeout(() => void flush(), 5000);
+      return false;
     }
   }
 
@@ -198,6 +262,7 @@ function TakeExam({ attempt, receivedAt, onSubmitted }: { attempt: Attempt; rece
     setAnswers(next);
     dirty.current = true;
     setSave("unsaved");
+    keepPendingAnswers(attempt.id, { [String(i)]: v }, { after: seqRef.current });
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), 2000);
   }
@@ -218,21 +283,27 @@ function TakeExam({ attempt, receivedAt, onSubmitted }: { attempt: Attempt; rece
       setSubmitError("");
       setConfirm(false);
       try {
-        await api(`/api/attempts/${attempt.id}/submit`, { body: { answers: answersRef.current } });
-        try {
-          window.localStorage.removeItem(flagKey(attempt.id));
-        } catch {
-          /* storage may be unavailable */
-        }
+        if (!isOnline()) throw new TypeError("offline");
+        await sendJson(`/api/attempts/${attempt.id}/submit`, { answers: answersRef.current }, { retries: 2, timeoutMs: 90_000 });
+        removeLocal(flagKey(attempt.id));
+        clearPendingAnswers(attempt.id);
+        setHandInWaiting(false);
         onSubmitted();
       } catch (e) {
         const msg = e instanceof Error ? e.message : "";
         if (/already submitted/i.test(msg)) {
+          clearPendingAnswers(attempt.id);
           onSubmitted();
           return;
         }
         submittingRef.current = false;
         setSubmitting(false);
+        if (isNetworkError(e)) {
+          // No connection: keep the answers on this device and hand in by itself when the connection is back.
+          handInBackoff.failed();
+          setHandInWaiting(true);
+          return;
+        }
         if (auto) {
           handInBackoff.failed();
           setSubmitError(AUTO_HAND_IN_RETRY_MESSAGE);
@@ -264,6 +335,37 @@ function TakeExam({ attempt, receivedAt, onSubmitted }: { attempt: Attempt; rece
     return () => clearInterval(h);
   }, [deadline]);
 
+  // A hand-in that couldn't reach the server goes again: at once when the connection is back, and every so often.
+  useEffect(() => {
+    if (!handInWaiting) return;
+    const tryNow = () => {
+      if (isOnline() && !submittingRef.current) void submitRef.current(false);
+    };
+    const h = setInterval(() => {
+      if (isOnline() && handInBackoff.ready() && !submittingRef.current) void submitRef.current(true);
+    }, 1000);
+    window.addEventListener("online", tryNow);
+    return () => {
+      clearInterval(h);
+      window.removeEventListener("online", tryNow);
+    };
+  }, [handInWaiting, handInBackoff]);
+
+  // Answers kept on this device while offline are saved as soon as the connection is back.
+  const flushRef = useRef(flush);
+  useEffect(() => {
+    flushRef.current = flush;
+  });
+  useEffect(() => {
+    const onOnline = () => {
+      if (dirty.current) void flushRef.current();
+    };
+    window.addEventListener("online", onOnline);
+    // Answers kept from an earlier visit go to the server now.
+    if (dirty.current) void flushRef.current();
+    return () => window.removeEventListener("online", onOnline);
+  }, []);
+
   // Opened after the time ran out (closed the app, came back later): hand in what was saved, straight away.
   useEffect(() => {
     if (attempt.timeUp && !submittingRef.current) void submitRef.current(true);
@@ -274,10 +376,12 @@ function TakeExam({ attempt, receivedAt, onSubmitted }: { attempt: Attempt; rece
     const persist = () => {
       if (!dirty.current || submittingRef.current) return;
       dirty.current = false;
+      const seq = nextSaveSeq(attempt.id, seqRef.current);
+      seqRef.current = seq;
       void fetch(`/api/attempts/${attempt.id}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ answers: answersRef.current }),
+        body: JSON.stringify(saveBody(answersRef.current, device, seq)),
         keepalive: true,
         credentials: "same-origin",
       }).catch(() => {
@@ -294,14 +398,11 @@ function TakeExam({ attempt, receivedAt, onSubmitted }: { attempt: Attempt; rece
       persist();
       if (timer.current) clearTimeout(timer.current);
     };
-  }, [attempt.id]);
+  }, [attempt.id, device]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(flagKey(attempt.id), JSON.stringify(flags));
-    } catch {
-      /* storage may be unavailable */
-    }
+    if (flags.length) writeLocal(flagKey(attempt.id), flags);
+    else removeLocal(flagKey(attempt.id));
   }, [flags, attempt.id]);
 
   const remaining = deadline ? deadline - now : null;
@@ -381,7 +482,15 @@ function TakeExam({ attempt, receivedAt, onSubmitted }: { attempt: Attempt; rece
         <div className="min-w-0 flex-1">
           <div className="truncate text-[14px] font-bold sm:text-[15px]">{attempt.title}</div>
           <div className="text-[11px] text-muted" aria-live="polite">
-            {save === "saving" ? "Saving…" : save === "error" ? "Not saved yet. Retrying…" : save === "unsaved" ? "Changes not saved yet" : "All answers saved"}
+            {!online && save !== "saved"
+              ? "Offline. Answers saved on this device"
+              : save === "saving"
+                ? "Saving…"
+                : save === "error"
+                  ? "Not saved yet. Retrying…"
+                  : save === "unsaved"
+                    ? "Changes not saved yet"
+                    : "All answers saved"}
           </div>
         </div>
         {remaining !== null && (
@@ -409,9 +518,21 @@ function TakeExam({ attempt, receivedAt, onSubmitted }: { attempt: Attempt; rece
       </header>
 
       {isHelp(attempt.helpLevel) && <HelpLevelBanner level={attempt.helpLevel} />}
-      {timeUp && (
+      {timeUp && !handInWaiting && (
         <div role="alert" className="shrink-0 border-b border-coral/30 bg-coral/10 px-4 py-2 text-center text-[13px] font-semibold text-coral">
           Time is up. We&apos;re handing in the answers you saved before the end.
+        </div>
+      )}
+      {handInWaiting && (
+        <div role="alert" className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-2 border-b border-moss/30 bg-sage px-4 py-2 text-center text-[13px] text-ink-2" data-testid="hand-in-waiting">
+          <span>
+            <strong className="font-semibold">Not handed in yet: {online ? "we can't reach Algojua" : "you're offline"}.</strong> Your answers are saved on this device. We&apos;ll
+            hand in by itself when the connection is back. Keep this page open.
+            {timeUp ? " The answers that reached us before the time ended are the ones that count." : ""}
+          </span>
+          <Button size="sm" variant="outline" className="min-h-11 sm:min-h-8" onClick={() => void submit(false)} loading={submitting} disabled={!online}>
+            Try now
+          </Button>
         </div>
       )}
 
@@ -535,6 +656,8 @@ function Results({ attempt }: { attempt: Attempt }) {
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState("");
   const g = attempt.results;
+  // Handed in: nothing is waiting on this device any more.
+  useEffect(() => clearPendingAnswers(attempt.id), [attempt.id]);
 
   if (!g) {
     return (

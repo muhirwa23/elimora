@@ -2,13 +2,15 @@ import { db } from "@/lib/db";
 import { requireStaffInstitution, requireUser } from "@/lib/auth";
 import { audit } from "@/lib/access";
 import { forbidden, route } from "@/lib/http";
-import { courseScope, studentScope } from "@/lib/reports";
+import { courseScope, reportScope, studentScope } from "@/lib/reports";
+import { departmentOf } from "@/lib/department-scope";
 import { csvCell } from "@/lib/csv";
 import { APP_TIME_ZONE } from "@/lib/timezone";
 
 /**
  * Monitoring: how students joined (by week and by code) and how each course is going (completion, scores, activity).
- * Admins and coordinators see the whole institution; teachers see their own courses and their students.
+ * Admins and coordinators see the whole institution, a head of department their department's courses and students,
+ * teachers their own courses and their students.
  * Completion = the share of published material meant for a student that the student has opened.
  * ?format=csv returns the course table as a spreadsheet.
  */
@@ -78,5 +80,5 @@ export const GET = route(async (req) => {
     select count(*) filter (where status = 'active')::int as active, count(*) filter (where status = 'suspended')::int as suspended,
       count(*) filter (where status = 'deactivated')::int as deactivated
     from memberships where institution_id = ${inst} and role = 'student' and user_id = any(${scope.ids}::uuid[])`;
-  return Response.json({ scope: scope.all ? "institution" : "my_courses", courses: byCourse, weekly, codes, status });
+  return Response.json({ scope: await reportScope(m), department: await departmentOf(m), courses: byCourse, weekly, codes, status });
 });

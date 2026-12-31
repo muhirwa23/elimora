@@ -39,6 +39,9 @@ import { useSearchParams } from "next/navigation";
 import { estimateSpeechMs, speechSupported, splitForSpeech, stopAll, unlockSpeech } from "@/lib/client/speech";
 import { forgetLabWork } from "../labs/labWork";
 import { useLabsHere } from "@/lib/client/device";
+import { isOnline } from "@/lib/client/offline";
+import { askFailureMessage, postQuestion } from "./askRequest";
+import { dockInsetFor, type DockMeasure } from "./dockRoom";
 import { HeightHold } from "./steadyHeight";
 import { onVoiceStatus, prepareVoiceAhead, speakWithVoice, testVoice, unlockVoice, voiceStatus, type VoiceStatus } from "@/lib/client/voice";
 import { whiteboardStepSchema, type CheckQuestion, type whiteboardSchema } from "@/lib/study/schemas";
@@ -220,13 +223,9 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
       new LessonEngine(content as WhiteboardContent, {
         narrator,
         ask: async (input, signal) => {
-          const res = await fetch(`/api/study-sets/${set.id}/ask`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(input),
-            credentials: "same-origin",
-            signal,
-          });
+          // Waits longer than the server may take (a slow AI model); sent again only after a dropped connection.
+          // The question stays in the box if it still fails.
+          const res = await postQuestion(`/api/study-sets/${set.id}/ask`, input, signal);
           const data = (await res.json().catch(() => ({}))) as { steps?: unknown[]; error?: string };
           if (!res.ok) throw new Error(data.error || `request failed (${res.status})`);
           const steps = (data.steps ?? []).flatMap((s) => {
@@ -386,16 +385,17 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
   const sideDock = useSideDock();
   // Height of the floating bottom stack (voice notice, "Follow tutor", dock), so the board keeps room below its content.
   const dockStackRef = useRef<HTMLDivElement>(null);
-  const [dockStackH, setDockStackH] = useState(0);
+  // Each height is noted with where the dock stood when it was measured (see dockInsetFor).
+  const [dockStack, setDockStack] = useState<DockMeasure>({ h: 0, side: false });
   useEffect(() => {
     const el = dockStackRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const measure = () => setDockStackH(Math.ceil(el.getBoundingClientRect().height));
+    const measure = () => setDockStack({ h: Math.ceil(el.getBoundingClientRect().height), side: sideDock });
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [started]);
+  }, [started, sideDock]);
   const [sheetNav, setSheetNav] = useState({ shown: 0, total: 1, live: 0 });
   const raiseHand = () => {
     engine.pause();
@@ -679,7 +679,7 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
             onAskAgain={raiseHand}
             voiceMode={voiceMode}
             onRestart={restartLesson}
-            bottomInset={dockStackH}
+            bottomInset={dockInsetFor(dockStack, sideDock)}
             sideDock={sideDock}
             navRef={boardNavRef}
             onNavChange={setSheetNav}
@@ -711,7 +711,8 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
             className={cn(
               "pointer-events-none absolute z-20 flex flex-col items-center gap-2",
               // A phone held sideways: the dock stands on the right, the full height free for writing beside it.
-              sideDock ? "bottom-2 right-3 top-2 w-[min(296px,38vw)] justify-end" : "inset-x-0 bottom-3 px-3 sm:bottom-4",
+              // It stands on the bottom and is only as tall as what it holds, kept below the top of the screen.
+              sideDock ? "bottom-2 right-3 max-h-[calc(100%-1rem)] w-[min(296px,38vw)] overflow-y-auto" : "inset-x-0 bottom-3 px-3 sm:bottom-4",
             )}
           >
             <div className="pointer-events-auto w-full max-w-[560px]">
@@ -1802,14 +1803,18 @@ function BottomDock({
 
   /** Sends a question to the tutor. On the "Does that make sense?" beat it keeps the lesson's place. */
   const askTutor = async (q: string) => {
+    if (!isOnline()) {
+      setText(q);
+      setError("You're offline. Your question is still in the box. Ask again when you're back online.");
+      return;
+    }
     setError(null);
     setText("");
     try {
       await engine.ask(q, onConfirm() ? { keepPlace: true } : {});
     } catch (e) {
       setText(q);
-      const why = e instanceof Error && e.message ? ` (${e.message})` : "";
-      setError(`Sorry, I couldn't answer that just now${why}. Try again or carry on.`);
+      setError(askFailureMessage(e));
     }
   };
 

@@ -53,6 +53,10 @@ export default function ExamPage() {
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showPreview, setShowPreview] = useState<boolean | null>(null);
+  // The question list opens by itself while a class exam has questions to check, and then stays open until the
+  // lecturer hides it: checking the last question (or "Mark all as checked") must not fold the list away under them.
+  const needsCheck = !!data && data.access === "manage" && !data.exam.published && !!data.classAttempts && (data.exam.review?.unchecked ?? 0) > 0;
+  if (needsCheck && showPreview === null) setShowPreview(true);
 
   if (error) {
     return (
@@ -84,7 +88,7 @@ export default function ExamPage() {
   const review = exam.review;
   // A class exam can be shared once every question is checked (the server checks too).
   const unchecked = classExam && review ? review.unchecked : 0;
-  // The question list opens by itself while there is checking to do.
+  // The question list opens by itself while there is checking to do (and stays open, see needsCheck above).
   const previewOpen = showPreview ?? (manage && !exam.published && unchecked > 0);
   const markSchemeOpen = manage || done.length > 0;
 
@@ -127,7 +131,7 @@ export default function ExamPage() {
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
-      <Link href={`/app/spaces/${exam.spaceId}`} className="inline-flex items-center gap-1.5 self-start rounded-lg py-1 text-[13px] font-semibold text-muted hover:text-ink">
+      <Link href={`/app/spaces/${exam.spaceId}`} className="inline-flex min-h-11 items-center gap-1.5 self-start rounded-lg py-1 text-[13px] font-semibold text-muted hover:text-ink">
         <ArrowLeft className="size-4" /> Back to the space
       </Link>
 
@@ -262,7 +266,7 @@ export default function ExamPage() {
               </Link>
             )}
             {canDelete && (
-              <Button variant="ghost" className="text-coral hover:bg-coral/10" icon={<Trash2 className="size-4" />} onClick={() => setConfirmDelete(true)}>
+              <Button variant="ghost" className="min-h-11 text-coral hover:bg-coral/10" icon={<Trash2 className="size-4" />} onClick={() => setConfirmDelete(true)}>
                 Delete
               </Button>
             )}
@@ -293,10 +297,10 @@ export default function ExamPage() {
       <Modal open={confirmDelete} onClose={() => setConfirmDelete(false)} title="Delete this exam?">
         <p className="text-sm text-ink-3">The exam and everyone&apos;s attempts and scores on it will be removed. This can&apos;t be undone.</p>
         <div className="mt-5 flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
+          <Button variant="ghost" className="min-h-11" onClick={() => setConfirmDelete(false)}>
             Keep it
           </Button>
-          <Button variant="danger" onClick={remove} loading={busy}>
+          <Button variant="danger" className="min-h-11" onClick={remove} loading={busy}>
             Delete exam
           </Button>
         </div>

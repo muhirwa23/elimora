@@ -4,6 +4,7 @@ import { providerFor } from "./ai/provider";
 import { learnerCanSee } from "./access";
 import { streak } from "./learning";
 import { ROLE_LABELS } from "./identity/permissions";
+import { manageAnyReach, manageAnySpacesSql } from "./department-scope";
 
 /** Institutions where the viewer may manage every course (course:manage_any). */
 export function manageAnyInstitutions(user: Viewer): string[] {
@@ -18,15 +19,15 @@ export async function spaceLists(user: Viewer): Promise<{ staff: string[]; learn
   const active = activeMemberships(user);
   const staffInst = active.filter((m) => isStaff(m)).map((m) => m.institutionId);
   const learnInst = active.filter((m) => !isStaff(m)).map((m) => m.institutionId);
-  const manageAny = manageAnyInstitutions(user);
+  const wide = await manageAnyReach(user);
   const rows = await db()<{ id: string; how: "staff" | "learn" }[]>`
     select s.id, case when s.kind = 'personal' then 'staff'
-                      when s.institution_id = any(${manageAny}::uuid[]) then 'staff'
+                      when ${manageAnySpacesSql(wide, "s")} then 'staff'
                       when m.role in ('lecturer','contributor') and s.institution_id = any(${staffInst}::uuid[]) then 'staff'
                       else 'learn' end as how
     from spaces s left join space_members m on m.space_id = s.id and m.user_id = ${user.id}
     where (s.kind = 'personal' and s.owner_id = ${user.id})
-       or s.institution_id = any(${manageAny}::uuid[])
+       or ${manageAnySpacesSql(wide, "s")}
        or (m.role in ('lecturer','contributor') and s.institution_id = any(${staffInst}::uuid[]))
        or (m.role = 'student' and s.status = 'active' and s.institution_id = any(${learnInst}::uuid[]))`;
   return { staff: rows.filter((r) => r.how === "staff").map((r) => r.id), learn: rows.filter((r) => r.how === "learn").map((r) => r.id) };

@@ -1,9 +1,10 @@
 "use client";
 // The lecturer's inline form for one exam question. The type stays the same; the server checks the edit with the
 // same schema the AI's questions go through.
-import { useState } from "react";
-import { Plus, X } from "lucide-react";
-import { questionSchema, type Question } from "@/lib/study/schemas";
+import { useEffect, useState } from "react";
+import { History, Plus, X } from "lucide-react";
+import { clearDraft, isNetworkError, readDraft, shortHash, useDraftAutosave } from "@/lib/client/offline";
+import type { Question } from "@/lib/study/schemas";
 import { TYPE_LABEL } from "@/components/study/QuestionCard";
 import { Button, cn, ErrorNote, Input, Label, Segmented, Textarea } from "@/components/ui";
 
@@ -79,8 +80,18 @@ export function fromDraft(d: Draft): Record<string, unknown> {
   }
 }
 
+/** Loads the question schema (and zod) only when a lecturer saves, so students' exam pages don't download it. */
+async function loadSchemaCheck(): Promise<((q: unknown) => boolean) | undefined> {
+  try {
+    const { questionSchema } = await import("@/lib/study/schemas");
+    return (q) => questionSchema.safeParse(q).success;
+  } catch {
+    return undefined; // offline and not downloaded yet: the server checks anyway
+  }
+}
+
 /** A plain-words problem with the draft before it is sent, or "". The server checks again. */
-export function draftProblem(d: Draft): string {
+export function draftProblem(d: Draft, schemaCheck?: (q: unknown) => boolean): string {
   if (!d.prompt.trim()) return "Write the question.";
   const marks = Number(d.marks);
   if (!Number.isInteger(marks) || marks < 1 || marks > 20) return "Marks should be a whole number from 1 to 20.";
@@ -92,8 +103,8 @@ export function draftProblem(d: Draft): string {
   if (d.type === "fill" && !d.answerText.trim()) return "Write the expected answer.";
   if (d.type === "free" && !d.modelAnswer.trim()) return "Write a model answer.";
   if (d.type === "free" && !lines(d.keyPoints).length) return "Add at least one key point.";
-  const parsed = questionSchema.safeParse(fromDraft(d));
-  return parsed.success ? "" : "Some answers in this question aren't complete yet.";
+  if (schemaCheck && !schemaCheck(fromDraft(d))) return "Some answers in this question aren't complete yet.";
+  return "";
 }
 
 export function QuestionEditor({
@@ -102,6 +113,7 @@ export function QuestionEditor({
   onSave,
   onCancel,
   warning,
+  draftKey,
 }: {
   question: Question;
   index: number;
@@ -109,15 +121,31 @@ export function QuestionEditor({
   onCancel: () => void;
   /** Shown above the buttons, e.g. that students who already answered keep their marks. */
   warning?: string;
+  /** Where unsaved edits are kept on this device (default: from the question's place and text). */
+  draftKey?: string;
 }) {
-  const [d, setD] = useState<Draft>(() => toDraft(question));
+  // Unsaved edits are kept on this device, so a reload, a closed tab or a lost connection doesn't lose them.
+  const key = `exam-question:${draftKey ?? `${index}:${shortHash(`${question.type}:${question.prompt}`)}`}`;
+  const [original] = useState(() => toDraft(question));
+  const [kept] = useState(() => {
+    const k = readDraft<Draft>(key);
+    return k && k.type === question.type && JSON.stringify(k) !== JSON.stringify(original) ? k : null;
+  });
+  const [d, setD] = useState<Draft>(() => kept ?? original);
+  const [restored, setRestored] = useState(kept !== null);
+  const changed = JSON.stringify(d) !== JSON.stringify(original);
+  useDraftAutosave(key, d, changed);
+  // Back to the saved question: nothing to keep.
+  useEffect(() => {
+    if (!changed) clearDraft(key);
+  }, [changed, key]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
   const id = (f: string) => `q${index}-${f}`;
 
   async function save() {
-    const p = draftProblem(d);
+    const p = draftProblem(d, await loadSchemaCheck());
     if (p) {
       setError(p);
       return;
@@ -126,8 +154,15 @@ export function QuestionEditor({
     setError("");
     try {
       await onSave(fromDraft(d));
+      clearDraft(key);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "We couldn't save the question. Try again.");
+      setError(
+        isNetworkError(e)
+          ? "You're offline, so the question isn't saved yet. Your changes are kept on this device. Press Save again when you're back online."
+          : e instanceof Error
+            ? e.message
+            : "We couldn't save the question. Try again.",
+      );
       setBusy(false);
     }
   }
@@ -156,6 +191,27 @@ export function QuestionEditor({
         <span className="rounded-full bg-ink px-2.5 py-0.5 text-lime">Editing question {index + 1}</span>
         <span>{TYPE_LABEL[d.type]}</span>
       </div>
+      {restored && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-sage/80 px-3 py-2 text-[13px] text-ink-2" role="status">
+          <span className="flex min-w-0 flex-1 items-center gap-2">
+            <History className="size-4 shrink-0 text-moss" aria-hidden />
+            We kept the changes you hadn&apos;t saved yet.
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="min-h-11 sm:min-h-8"
+            onClick={() => {
+              clearDraft(key);
+              setD(original);
+              setRestored(false);
+            }}
+          >
+            Start over
+          </Button>
+        </div>
+      )}
 
       <label className="block" htmlFor={id("prompt")}>
         <Label>Question</Label>
@@ -287,7 +343,16 @@ export function QuestionEditor({
       {warning && <p className="rounded-xl bg-amber/20 px-3 py-2 text-[13px] text-[#7a4a1d]">{warning}</p>}
       <ErrorNote>{error}</ErrorNote>
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button type="button" variant="ghost" size="lg" onClick={onCancel} disabled={busy}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="lg"
+          onClick={() => {
+            clearDraft(key);
+            onCancel();
+          }}
+          disabled={busy}
+        >
           Cancel
         </Button>
         <Button type="submit" size="lg" loading={busy}>

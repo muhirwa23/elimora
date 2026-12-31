@@ -6,6 +6,7 @@ import { mutate as globalMutate } from "swr";
 import {
   Activity, BadgeCheck, BookOpen, CalendarDays, ChartColumn, Building2, ChevronsUpDown, GraduationCap, KeyRound, LayoutDashboard, LogOut, Mail, Menu, Settings, ShieldCheck, UserCog, X } from "lucide-react";
 import { api } from "@/lib/client/api";
+import { leaveDevice } from "@/lib/client/offline";
 import { useOverview, type Overview } from "@/lib/client/institution";
 import { Button, cn, ErrorNote, Logo, Spinner } from "@/components/ui";
 
@@ -101,6 +102,8 @@ function Sidebar({ data, onNavigate }: { data: Overview; onNavigate?: () => void
           type="button"
           className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[14px] text-paper/80 hover:bg-white/10"
           onClick={async () => {
+            // Sends what's still waiting, then clears this device, so the next person here sees none of it.
+            await leaveDevice();
             await api("/api/auth/sign-out", { body: {} }).catch(() => {});
             router.push("/institution/login");
           }}

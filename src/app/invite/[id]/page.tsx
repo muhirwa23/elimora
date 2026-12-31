@@ -8,11 +8,11 @@ import { Button, ErrorNote, Input, Label, Spinner } from "@/components/ui";
 
 const ROLE: Record<string, string> = {
   owner: "its administrator",
-  admin: "an institution admin", coordinator: "a department coordinator", course_admin: "a course administrator",
+  admin: "an institution admin", coordinator: "a head of department", course_admin: "a course administrator",
   teacher: "a teacher", contributor: "a material contributor", student: "a student",
 };
 
-interface Invite { institutionName: string; institutionKind: string; role: string; email: string; status: string; signedIn: boolean; matchesUser: boolean }
+interface Invite { institutionName: string; institutionKind: string; role: string; email: string; status: string; signedIn: boolean; matchesUser: boolean; department?: string | null }
 
 export default function InvitePage() {
   const { id } = useParams<{ id: string }>();
@@ -37,7 +37,7 @@ export default function InvitePage() {
   }
   return (
     <AuthCard title={`Join ${data.institutionName}`}>
-      <p>You&apos;re invited to join <strong className="text-ink">{data.institutionName}</strong> on Algojua as {ROLE[data.role] ?? data.role}. The invitation was sent to <strong className="text-ink">{data.email}</strong>.</p>
+      <p>You&apos;re invited to join <strong className="text-ink">{data.institutionName}</strong> on Algojua as {ROLE[data.role] ?? data.role}{data.role === "coordinator" && data.department ? <> for <strong className="text-ink">{data.department}</strong></> : null}. The invitation was sent to <strong className="text-ink">{data.email}</strong>.</p>
       {!data.signedIn ? (
         <div className="space-y-2">
           <p>New to Algojua? Create an account with that email first. Already have one? Sign in with it.</p>

@@ -1,5 +1,6 @@
 import { db } from "./db";
-import { can, requireStaffInstitution, type Viewer } from "./auth";
+import { requireStaffInstitution, type Viewer } from "./auth";
+import { canManageAnyCourse } from "./department-scope";
 import { spaceAccess, type SpaceRow } from "./access";
 import { forbidden, notFound } from "./http";
 
@@ -20,7 +21,7 @@ export async function portalCourse(user: Viewer, courseId: string) {
   const [row] = await db()<CourseRow[]>`select * from spaces where id = ${courseId} and kind = 'class' and institution_id = ${m.institutionId}`;
   if (!row) throw notFound("Course not found.");
   const { access } = await spaceAccess(user, courseId);
-  return { course: row, membership: m, access, manageAny: can(m, { course: ["manage_any"] }) };
+  return { course: row, membership: m, access, manageAny: await canManageAnyCourse(m, row) };
 }
 
 export async function requireCourseManage(user: Viewer, courseId: string) {

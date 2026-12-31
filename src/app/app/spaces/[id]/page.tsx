@@ -20,7 +20,7 @@ import {
   Trash2,
   Users,
   Clapperboard,
-  Sparkles,
+  Sparkles, Image as ImageIcon
 } from "lucide-react";
 import { api, useApi, useMe } from "@/lib/client/api";
 import { AddMaterial, type MaterialPurpose } from "@/components/AddMaterial";
@@ -35,7 +35,7 @@ type DocStatus = "queued" | "processing" | "ready" | "failed";
 interface SpaceDoc {
   id: string;
   title: string;
-  kind: "pdf" | "docx" | "pptx" | "text" | "web" | "video";
+  kind: "pdf" | "docx" | "pptx" | "text" | "web" | "video" | "image";
   purpose: MaterialPurpose;
   status: DocStatus;
   error: string | null;
@@ -78,9 +78,10 @@ const KIND_ICON: Record<SpaceDoc["kind"], ReactNode> = {
   video: <Clapperboard className="size-5" />,
   text: <AlignLeft className="size-5" />,
   web: <Globe className="size-5" />,
+  image: <ImageIcon className="size-5" />,
 };
 
-const KIND_LABEL: Record<SpaceDoc["kind"], string> = { pdf: "PDF", docx: "Word", pptx: "Slides", text: "Text", web: "Web page", video: "Video" };
+const KIND_LABEL: Record<SpaceDoc["kind"], string> = { pdf: "PDF", docx: "Word", pptx: "Slides", text: "Text", web: "Web page", video: "Video", image: "Photo" };
 
 function isPending(s: string) {
   return s === "queued" || s === "processing" || s === "running";

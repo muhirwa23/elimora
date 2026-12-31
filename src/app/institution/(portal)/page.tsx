@@ -9,7 +9,9 @@ import { Meter, Stat, WeeklyBars } from "@/components/institution/charts";
 import { Button, Card, EmptyState, ErrorNote, Spinner } from "@/components/ui";
 
 interface Dashboard {
-  scope: "institution" | "my_courses";
+  scope: "institution" | "department" | "my_courses";
+  /** A head of department's department. */
+  department?: string | null;
   students: { total: number; active: number; suspended: number; deactivated: number; active7: number; active30: number; inactive14: number; consentPending: number };
   staff: { total: number; byRole: Record<string, number> } | null;
   courses: { total: number };
@@ -46,8 +48,8 @@ export default function InstitutionDashboard() {
   return (
     <div className="animate-fade-in space-y-6">
       <PageHeader
-        title={mine ? "My courses" : "Dashboard"}
-        description={mine ? "Students in the courses you teach." : `How ${ov.institution.name} is learning this week.`}
+        title={mine ? "My courses" : data.scope === "department" ? `${data.department ?? "Department"} dashboard` : "Dashboard"}
+        description={mine ? "Students in the courses you teach." : data.scope === "department" ? `How students in ${data.department ?? "your department"} courses are learning this week.` : `How ${ov.institution.name} is learning this week.`}
         actions={
           <>
             {ov.permissions.manageStudents && <Link href="/institution/students?invite=1"><Button variant="outline" icon={<UserPlus className="size-4" />}>Invite students</Button></Link>}
@@ -56,7 +58,7 @@ export default function InstitutionDashboard() {
         }
       />
 
-      {!mine && s.active === 0 && ov.permissions.codes && (
+      {data.scope === "institution" && s.active === 0 && ov.permissions.codes && (
         <section className="rounded-2xl border border-moss/25 bg-sage/40 p-5" data-testid="first-steps" aria-labelledby="first-steps-title">
           <h2 id="first-steps-title" className="text-[16px] font-bold">Get {ov.institution.name} started</h2>
           <ol className="mt-3 grid gap-2 text-[14px] text-ink-2 sm:grid-cols-3">

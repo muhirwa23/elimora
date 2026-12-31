@@ -1,14 +1,135 @@
 import { db } from "../db";
 import { chunkPages } from "./chunk";
 import type { ParsedDocument } from "./types";
-import { providerFor, embed } from "../ai/provider";
+import { providerFor, embed, logUsage } from "../ai/provider";
 
-async function parse(kind: string, bytes: Uint8Array | null, sourceUrl: string | null): Promise<ParsedDocument> {
-  switch (kind) {
-    case "pdf": {
-      const { parsePdf } = await import("./pdf");
-      return parsePdf(bytes!);
+/** What reading a file may need beyond its bytes: who it is for (which AI provider, whose usage) and consent. */
+interface ParseContext {
+  institutionId: string | null;
+  uploadedBy: string | null;
+  /** The uploader's material may go to an AI provider (see uploaderAiAllowed). */
+  aiOk: boolean;
+  mime: string | null;
+  /** The latest time reading with the AI may run to, leaving room to save and embed. */
+  visionDeadline?: number;
+  scan?: Pick<IngestOptions, "keptScanPages" | "onScanPages" | "lastTry">;
+}
+
+/** What the job runner tells a reading: how long it has, and what an earlier try already read. */
+export interface IngestOptions {
+  /** When the host stops this run (the job runner's time limit). Reading with the AI stops SAVE_ROOM_MS before. */
+  deadline?: number;
+  /** The job's last try: a scan's pages still unread are left blank instead of failing it. */
+  lastTry?: boolean;
+  /** A scan's pages read on an earlier try of this job, by page number. */
+  keptScanPages?: Record<string, string>;
+  /** Keeps a scan's pages as they are read, for a later try. */
+  onScanPages?: (pages: Record<string, string>) => Promise<void>;
+}
+
+/** Time kept back from the AI reading for saving the pages, setting up the course and embedding. */
+export const SAVE_ROOM_MS = 30_000;
+/** A scan isn't started with less time than this for reading it: the job waits for a longer run instead. */
+export const MIN_SCAN_READ_MS = 120_000;
+
+/** Thrown when this run has too little time left to read a scan: the job runner queues it again for a long run. */
+export class IngestDeferred extends Error {
+  readonly deferred = true;
+  constructor() {
+    super("Waiting for time to read this scan.");
+  }
+}
+
+/** Fewer characters than this and a document has no text worth studying (a scan, an empty file). */
+export const MIN_TEXT_CHARS = 40;
+
+const charsOn = (p: ParsedDocument["pages"][number]) => p.paragraphs.reduce((m, x) => m + x.text.length, 0);
+
+/**
+ * A PDF with no text layer, or one where nearly every page holds only a line or two (a scanner's stamp such as
+ * "Scanned with …", a page number), is a scan: its words are in the page images.
+ */
+export function looksScanned(pages: ParsedDocument["pages"]): boolean {
+  if (!pages.length) return false;
+  const chars = pages.map(charsOn);
+  const total = chars.reduce((a, b) => a + b, 0);
+  if (total < MIN_TEXT_CHARS) return true;
+  const bare = chars.filter((c) => c < 40).length;
+  return bare >= pages.length * 0.8 && total / pages.length < 60;
+}
+
+/** A photo's title: its first heading, else the first words of its notes (a camera's file name says nothing). */
+export function photoTitle(paragraphs: { text: string; heading: boolean }[]): string | undefined {
+  const heading = paragraphs.find((p) => p.heading && p.text.length > 3)?.text;
+  if (heading) return heading.slice(0, 160);
+  const first = paragraphs.find((p) => /[A-Za-z]{3}/.test(p.text) && !p.text.startsWith("|") && !p.text.startsWith("$$") && !p.text.startsWith("["))?.text;
+  if (!first) return undefined;
+  const words = first.replace(/[$*_`#]/g, "").split(/\s+/).filter(Boolean);
+  return (words.slice(0, 8).join(" ") + (words.length > 8 ? "…" : "")).slice(0, 160);
+}
+
+/** A photo of notes, read by a model that can see. One photo is one page. */
+async function parseImage(bytes: Uint8Array, ctx: ParseContext): Promise<ParsedDocument> {
+  const v = await import("./vision");
+  if (!ctx.aiOk) throw new v.VisionReadError(v.PHOTO_CONSENT_MESSAGE);
+  const target = await v.visionTarget(ctx.institutionId);
+  if (!target) throw new v.VisionReadError(v.NO_VISION_PHOTO);
+  const mime = v.imageMimeOf(bytes) ?? (ctx.mime && /^image\/(jpeg|png|webp)$/.test(ctx.mime) ? ctx.mime : "image/jpeg");
+  const { reserveVisionPages } = await import("./vision-budget");
+  await reserveVisionPages({ userId: ctx.uploadedBy, institutionId: ctx.institutionId }, 1);
+  // Never the photo's hidden details (where it was taken, the phone) to the AI.
+  const { stripImageMetadata } = await import("./image-meta");
+  const paragraphs = await v.transcribePhoto(
+    target,
+    { institutionId: ctx.institutionId, userId: ctx.uploadedBy, purpose: "read_photo" },
+    { mime, bytes: stripImageMetadata(bytes) },
+    { logUsage, deadline: ctx.visionDeadline },
+  );
+  return { title: photoTitle(paragraphs), pages: [{ pageNo: 1, width: 1, height: 1, paragraphs }] };
+}
+
+/**
+ * A PDF's text layer, or, when it has none (a scan), its pages read by a model that can see, page by page so
+ * citations keep their page numbers. Without such a model the old plain message stays.
+ */
+async function parsePdfOrScan(bytes: Uint8Array, ctx: ParseContext): Promise<ParsedDocument> {
+  const { parsePdf } = await import("./pdf");
+  const parsed = await parsePdf(bytes);
+  if (!looksScanned(parsed.pages)) return parsed;
+  const v = await import("./vision");
+  if (!ctx.aiOk) throw new v.VisionReadError(`This PDF looks like a scan. ${v.PHOTO_CONSENT_MESSAGE}`);
+  const target = await v.visionTarget(ctx.institutionId);
+  if (!target) throw new v.VisionReadError(v.NO_VISION_SCAN);
+  if (ctx.visionDeadline != null && ctx.visionDeadline - Date.now() < MIN_SCAN_READ_MS) throw new IngestDeferred();
+  try {
+    // Pages read on an earlier try are not counted (or sent) again.
+    const kept = ctx.scan?.keptScanPages ?? {};
+    const keptCount = parsed.pages.filter((p) => typeof kept[p.pageNo] === "string").length;
+    if (parsed.pages.length <= v.MAX_SCANNED_PAGES) {
+      const { reserveVisionPages } = await import("./vision-budget");
+      await reserveVisionPages({ userId: ctx.uploadedBy, institutionId: ctx.institutionId }, parsed.pages.length - keptCount);
     }
+    const pages = await v.transcribeScan(target, { institutionId: ctx.institutionId, userId: ctx.uploadedBy, purpose: "read_scan" }, bytes, parsed.pages, {
+      logUsage,
+      deadline: ctx.visionDeadline,
+      kept,
+      onPages: ctx.scan?.onScanPages,
+      lastTry: ctx.scan?.lastTry,
+    });
+    const title = parsed.title ?? pages.slice(0, 2).flatMap((p) => p.paragraphs).find((p) => p.heading && p.text.length > 3)?.text.slice(0, 160);
+    return { title, pages };
+  } catch (err) {
+    const msg = `This PDF looks like a scan. ${err instanceof Error ? err.message : "Reading it didn't work."}`;
+    throw err instanceof v.VisionReadError ? new v.VisionReadError(msg) : new Error(msg);
+  }
+}
+
+async function parse(kind: string, bytes: Uint8Array | null, sourceUrl: string | null, ctx: ParseContext): Promise<ParsedDocument> {
+  switch (kind) {
+    case "pdf":
+      return parsePdfOrScan(bytes!, ctx);
+    case "image":
+      return parseImage(bytes!, ctx);
     case "docx": {
       const { parseDocx } = await import("./docx");
       return parseDocx(bytes!);
@@ -87,28 +208,47 @@ async function parseVideo(documentId: string, sourceUrl: string | null, file: { 
 
 export const VIDEO_MIME = "application/vnd.algojua.video+json";
 
-export async function runIngest(documentId: string): Promise<void> {
+export async function runIngest(documentId: string, opts: IngestOptions = {}): Promise<void> {
   const sql = db();
-  const [doc] = await sql<{ id: string; spaceId: string; kind: string; sourceUrl: string | null; title: string; uploadedBy: string | null }[]>`
-    update documents set status = 'processing', error = null where id = ${documentId}
-    returning id, space_id, kind, source_url, title, uploaded_by`;
+  const [doc] = await sql<{ id: string; spaceId: string; kind: string; sourceUrl: string | null; title: string; uploadedBy: string | null; institutionId: string | null }[]>`
+    update documents d set status = 'processing', error = null from spaces s where d.id = ${documentId} and s.id = d.space_id
+    returning d.id, d.space_id, d.kind, d.source_url, d.title, d.uploaded_by, s.institution_id`;
   if (!doc) return;
   const aiOk = await uploaderConsents(doc.uploadedBy);
   const [file] = await sql<{ mime: string; bytes: Uint8Array }[]>`select mime, bytes from document_files where document_id = ${documentId}`;
-  const bytes = file ? new Uint8Array(file.bytes.buffer.slice(file.bytes.byteOffset, file.bytes.byteOffset + file.bytes.byteLength)) : null;
+  let bytes = file ? new Uint8Array(file.bytes.buffer.slice(file.bytes.byteOffset, file.bytes.byteOffset + file.bytes.byteLength)) : null;
+  if (doc.kind === "image" && bytes) {
+    // A photo is kept without its hidden details (GPS, the phone, the owner's name), whoever stored it.
+    const { stripImageMetadata } = await import("./image-meta");
+    const clean = stripImageMetadata(bytes);
+    if (clean.byteLength !== bytes.byteLength) {
+      await sql`update document_files set bytes = ${Buffer.from(clean)} where document_id = ${documentId}`;
+      bytes = clean;
+    }
+  }
+  const visionDeadline = opts.deadline != null && Number.isFinite(opts.deadline) ? opts.deadline - SAVE_ROOM_MS : undefined;
   const parsed =
     doc.kind === "video"
       ? await parseVideo(documentId, doc.sourceUrl, bytes ? { mime: file.mime, bytes } : null, doc.title, aiOk)
-      : await parse(doc.kind, bytes, doc.sourceUrl);
+      : await parse(doc.kind, bytes, doc.sourceUrl, {
+          institutionId: doc.institutionId,
+          uploadedBy: doc.uploadedBy,
+          aiOk,
+          mime: file?.mime ?? null,
+          visionDeadline,
+          scan: { keptScanPages: opts.keptScanPages, onScanPages: opts.onScanPages, lastTry: opts.lastTry },
+        });
   const chunks = chunkPages(parsed.pages);
   const textChars = chunks.reduce((n, c) => n + c.text.length, 0);
-  if (textChars < 40) {
+  if (textChars < MIN_TEXT_CHARS) {
     throw new Error(
       doc.kind === "pdf"
-        ? "No text could be read from this PDF. It looks like a scan, and Algojua can't read scanned pages yet. Upload a PDF with selectable text, or paste the text instead."
+        ? "No text could be read from this PDF. Upload a PDF with selectable text, or paste the text instead."
         : doc.kind === "video"
           ? "The transcript is too short to study from."
-          : "No readable text was found in this file.",
+          : doc.kind === "image"
+            ? "No words could be read in this photo. Try a clearer, brighter photo taken straight on, or type the notes instead."
+            : "No readable text was found in this file.",
     );
   }
 
@@ -143,7 +283,7 @@ export async function runIngest(documentId: string): Promise<void> {
     await tx`update chunks set rects = (rects #>> '{}')::jsonb where document_id = ${documentId} and jsonb_typeof(rects) = 'string'`;
     // A title someone typed is kept; a file name, or a video's placeholder, gives way to the real title.
     const betterTitle =
-      ((doc.kind === "video" && doc.title === "YouTube video") || /\.(pdf|docx|pptx|txt|md)$/i.test(doc.title)) && parsed.title ? parsed.title.slice(0, 160) : doc.title;
+      ((doc.kind === "video" && doc.title === "YouTube video") || /\.(pdf|docx|pptx|txt|md|jpe?g|png|webp)$/i.test(doc.title)) && parsed.title ? parsed.title.slice(0, 160) : doc.title;
     await tx`update documents set status = 'ready', page_count = ${parsed.pages.length}, title = ${betterTitle} where id = ${documentId}`;
   });
 
@@ -153,7 +293,11 @@ export async function runIngest(documentId: string): Promise<void> {
 
   // Embeddings are optional; keyword search works without them. A minor's upload waits for consent: its chunks
   // stay without embeddings (that is the mark) and embedAfterConsent fills them in once consent is recorded.
-  if (aiOk) await embedDocument(documentId);
+  // A busy embeddings model is waited for only as long as the run has left; what is left over is finished later.
+  if (aiOk) {
+    const left = opts.deadline != null && Number.isFinite(opts.deadline) ? opts.deadline - Date.now() - 5_000 : EMBED_WAIT_BUDGET_MS;
+    await embedDocument(documentId, { waitBudgetMs: Math.max(0, Math.min(EMBED_WAIT_BUDGET_MS, left)) });
+  }
 }
 
 async function uploaderConsents(userId: string | null): Promise<boolean> {
@@ -163,9 +307,39 @@ async function uploaderConsents(userId: string | null): Promise<boolean> {
   return uploaderAiAllowed(u);
 }
 
-/** Adds embeddings to a document's chunks that have none. Failures are logged; keyword search still works. */
-export async function embedDocument(documentId: string): Promise<number> {
+/** Passages sent in one embeddings request. */
+export const EMBED_BATCH = 64;
+/** The most time one document waits in all for a busy embeddings model (a free tier's per-minute limit) before it stops. */
+export const EMBED_WAIT_BUDGET_MS = 150_000;
+
+/**
+ * How long to wait before trying an embeddings request again, or null when waiting won't help. A per-minute limit
+ * (429) waits as long as the provider asks (60 s when it doesn't say); a busy or unreachable model waits a little.
+ * A daily limit or any other refusal is not waited for.
+ */
+export function embedRetryWait(err: unknown): number | null {
+  const e = err as { status?: unknown; headers?: { get?: (k: string) => string | null }; message?: unknown; constructor?: { name?: string } };
+  const msg = String(e?.message ?? "");
+  if (e?.status === 429) {
+    if (/PerDay|per day|daily/i.test(msg)) return null;
+    const header = Number(e.headers?.get?.("retry-after"));
+    if (Number.isFinite(header) && header > 0) return Math.min(60_000, header * 1000);
+    const m = /retry(?:Delay"?\s*:\s*"|\s+in\s+)(\d+(?:\.\d+)?)\s*s/i.exec(msg);
+    return m ? Math.min(60_000, Math.ceil(Number(m[1]) * 1000)) : 60_000;
+  }
+  if (typeof e?.status === "number") return [500, 502, 503, 504].includes(e.status) ? 3000 : null;
+  return /APIConnection|Timeout/.test(e?.constructor?.name ?? "") || /timed? ?out|fetch failed|econnreset/i.test(msg) ? 3000 : null;
+}
+
+/**
+ * Adds embeddings to a document's chunks that have none, EMBED_BATCH passages a request. A busy model (a free
+ * tier's per-minute limit) is waited for, up to EMBED_WAIT_BUDGET_MS in all, so a long book still gets every
+ * passage embedded. Other failures are logged and stop it; keyword search still works.
+ */
+export async function embedDocument(documentId: string, opts: { sleep?: (ms: number) => Promise<void>; waitBudgetMs?: number } = {}): Promise<number> {
   const sql = db();
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  let budget = opts.waitBudgetMs ?? EMBED_WAIT_BUDGET_MS;
   const [space] = await sql<{ institutionId: string | null }[]>`
     select s.institution_id from documents d join spaces s on s.id = d.space_id where d.id = ${documentId}`;
   if (!space) return 0;
@@ -174,9 +348,21 @@ export async function embedDocument(documentId: string): Promise<number> {
   let done = 0;
   try {
     const ids = await sql<{ id: number; text: string }[]>`select id, text from chunks where document_id = ${documentId} and embedding is null order by id`;
-    for (let i = 0; i < ids.length; i += 64) {
-      const batch = ids.slice(i, i + 64);
-      const vecs = await embed(provider, { institutionId: space.institutionId, purpose: "embed" }, batch.map((b) => b.text.slice(0, 6000)));
+    for (let i = 0; i < ids.length; i += EMBED_BATCH) {
+      const batch = ids.slice(i, i + EMBED_BATCH);
+      let vecs: number[][] | null;
+      for (;;) {
+        try {
+          vecs = await embed(provider, { institutionId: space.institutionId, purpose: "embed" }, batch.map((b) => b.text.slice(0, 6000)));
+          break;
+        } catch (err) {
+          const wait = embedRetryWait(err);
+          if (wait === null || wait > budget) throw err;
+          budget -= wait;
+          console.info(JSON.stringify({ embed: "waiting", ms: wait, done, left: ids.length - done }));
+          await sleep(wait);
+        }
+      }
       if (!vecs) break;
       const chunkIds = vecs.map((_, j) => batch[j].id);
       const embeddings = vecs.map((v) => JSON.stringify(v));
@@ -244,6 +430,46 @@ export async function embedAfterConsent(userId?: string, limit = 20): Promise<nu
         count = rate_limits.count + 1,
         last_request = case when rate_limits.count + 1 >= ${EMBED_MAX_TRIES}::int then ${nextEmbedTryAt(EMBED_MAX_TRIES, now)}::bigint
           else ${nextEmbedTryAt(1, now)}::bigint end`;
+  }
+  return n;
+}
+
+/** A document left with some passages unembedded (a busy free tier) is tried again after this long... */
+export const LEFTOVER_RETRY_MS = 10 * 60_000;
+/** ...up to this many tries in a row that embed nothing. */
+export const LEFTOVER_MAX_TRIES = 6;
+export const LEFTOVER_KEY_PREFIX = "app:embed-leftover:";
+
+/**
+ * Finishes embedding documents whose reading stopped part-way (a free tier's per-minute limit outlasted the wait):
+ * ready documents, read over 3 minutes ago, with passages still unembedded, whose uploader's material may go to the
+ * AI. Up to `limit` documents a run. A try that embeds nothing waits LEFTOVER_RETRY_MS, and after LEFTOVER_MAX_TRIES
+ * it is given up on (keyword search still works). Returns how many documents got new embeddings.
+ */
+export async function embedLeftovers(limit = 3): Promise<number> {
+  const sql = db();
+  const now = Date.now();
+  const docs = await sql<{ id: string }[]>`
+    select d.id from documents d left join users u on u.id = d.uploaded_by
+    where d.status = 'ready' and d.created_at < now() - interval '3 minutes'
+      and (u.id is null or not u.needs_guardian_consent or u.guardian_consent_at is not null)
+      and exists (select 1 from chunks c where c.document_id = d.id and c.embedding is null)
+      and not exists (select 1 from rate_limits r where r.key = ${LEFTOVER_KEY_PREFIX} || d.id::text and r.last_request > ${now}::bigint)
+    order by d.created_at desc limit ${limit}`;
+  let n = 0;
+  for (const d of docs) {
+    const key = LEFTOVER_KEY_PREFIX + d.id;
+    if ((await embedDocument(d.id, { waitBudgetMs: 60_000 })) > 0) {
+      n++;
+      await sql`delete from rate_limits where key = ${key}`;
+      continue;
+    }
+    await sql`
+      insert into rate_limits (key, count, last_request) values (${key}, 1, ${now + LEFTOVER_RETRY_MS}::bigint)
+      on conflict (key) do update set
+        count = rate_limits.count + 1,
+        last_request = case when rate_limits.count + 1 >= ${LEFTOVER_MAX_TRIES}::int then ${now + GIVE_UP_MS}::bigint
+          else ${now + LEFTOVER_RETRY_MS}::bigint end`;
   }
   return n;
 }

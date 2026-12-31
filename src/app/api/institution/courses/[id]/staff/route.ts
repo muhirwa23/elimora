@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/access";
 import { badRequest, readJson, route } from "@/lib/http";
-import { requireCourseAdmin } from "@/lib/courses";
+import { requireInstitutionCourseAdmin as requireCourseAdmin } from "@/app/api/institution/courses/[id]/course-access";
 
 const body = z.object({ userId: z.string().uuid(), role: z.enum(["lecturer", "contributor"]) });
 

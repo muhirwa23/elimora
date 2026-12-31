@@ -8,7 +8,8 @@ import { Meter, Stat, WeeklyBars } from "@/components/institution/charts";
 import { Badge, Button, Card, ErrorNote, Spinner } from "@/components/ui";
 
 interface Reports {
-  scope: "institution" | "my_courses";
+  scope: "institution" | "department" | "my_courses";
+  department?: string | null;
   courses: { id: string; name: string; courseCode: string | null; department: string | null; status: string; students: number; published: number; completion: number | null; completed: number; active7: number; inactive14: number; avgScore: number | null; examsTaken: number }[];
   weekly: { week: string; joined: number; byCode: number; byInvitation: number }[];
   codes: { id: string; label: string; code: string; courseName: string | null; joined: number; joined30: number; active14: number; revokedAt: string | null; expiresAt: string | null; createdAt: string }[];
@@ -31,7 +32,7 @@ export default function ReportsPage() {
     <div className="animate-fade-in">
       <PageHeader
         title="Reports"
-        description={data.scope === "institution" ? "How students join, and how every course is going." : "How students in your courses are doing."}
+        description={data.scope === "institution" ? "How students join, and how every course is going." : data.scope === "department" ? `How students join, and how each course in ${data.department ?? "your department"} is going.` : "How students in your courses are doing."}
         actions={
           <>
             <a href="/api/institution/reports?format=csv"><Button variant="outline" icon={<Download className="size-4" />}>Courses CSV</Button></a>

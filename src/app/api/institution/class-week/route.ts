@@ -1,15 +1,16 @@
 import { db } from "@/lib/db";
-import { can, requireStaffInstitution, requireUser } from "@/lib/auth";
+import { requireStaffInstitution, requireUser } from "@/lib/auth";
 import { audit } from "@/lib/access";
 import { forbidden, route } from "@/lib/http";
 import { rateLimit } from "@/lib/ratelimit";
-import { courseScope } from "@/lib/reports";
+import { courseScope, reportScope } from "@/lib/reports";
+import { departmentOf } from "@/lib/department-scope";
 import { institutionWeek, institutionWeekCsv } from "@/lib/classview";
 
 /**
  * "This week" across courses: one row per active course with its top 3 misunderstood ideas, how many students need
- * help and how the AI tutor was used. Coordinators, deans and admins (report:view_all) see every course; teachers
- * see the courses they teach, as in the reports. Counts only: no student is named here. ?department= narrows it;
+ * help and how the AI tutor was used. Coordinators, deans and admins (report:view_all) see every course, a head of
+ * department their department's; teachers see the courses they teach, as in the reports. Counts only: no student is named here. ?department= narrows it;
  * ?format=csv downloads it.
  */
 export const GET = route(async (req) => {
@@ -29,7 +30,7 @@ export const GET = route(async (req) => {
   const week = await institutionWeek(courses);
   if (!csv) {
     return Response.json(
-      { scope: can(m, { report: ["view_all"] }) ? "institution" : "my_courses", departments, department: department || null, ...week },
+      { scope: await reportScope(m), headDepartment: await departmentOf(m), departments, department: department || null, ...week },
       { headers: { "cache-control": "no-store" } },
     );
   }

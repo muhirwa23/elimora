@@ -1,18 +1,30 @@
 "use client";
 import { GalleryHorizontal, List, Pencil, Plus, Trash2 } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { z } from "zod";
 import type { flashcardsSchema } from "@/lib/study/schemas";
-import { api } from "@/lib/client/api";
 import { Badge, Button, ErrorNote, Pages, Segmented, cn } from "@/components/ui";
 import type { StudyViewProps } from "../types";
-import { ReviewSession, SessionDone, type ReviewItem } from "../FlashcardCard";
+import { ReviewSession, SessionDone, type GradeOutcome, type ReviewItem } from "../FlashcardCard";
+import { clearDraft, readDraft, sendOrQueue, shortHash, useDraftAutosave, useOnline } from "@/lib/client/offline";
 import { cardCounts, formatWhen, mergeProgress, pagesText, parsePages, studyQueue, type ReviewGrade } from "../flashcardQueue";
 import { IconButton, InlineText, OfflineNote, smallInput, useSaveContent } from "./shared";
 
 type Deck = z.infer<typeof flashcardsSchema>;
 type Card = Deck["cards"][number];
 type DraftCard = { front: string; back: string; concept: string; pages: string };
+/** Unsaved card edits kept on this device, with a fingerprint of the saved cards they were made from. */
+type KeptDeck = { base: string; cards: DraftCard[] };
+
+const toDraftCards = (cards: Card[]): DraftCard[] =>
+  cards.map((c) => ({ front: c.front, back: c.back, concept: c.concept === "General" ? "" : c.concept, pages: pagesText(c.pages) }));
+const deckFingerprint = (cards: DraftCard[]) => shortHash(JSON.stringify(cards));
+
+/** Reads kept edits; anything in an older shape (before the fingerprint) is ignored. */
+function readKeptDeck(key: string): KeptDeck | null {
+  const k = readDraft<KeptDeck>(key);
+  return k && typeof k === "object" && typeof k.base === "string" && Array.isArray(k.cards) && k.cards.length ? k : null;
+}
 
 export function FlashcardsView({ set, content, access, onJump, refresh, progress }: StudyViewProps<Deck>) {
   const cards = useMemo(() => content.cards ?? [], [content.cards]);
@@ -20,7 +32,49 @@ export function FlashcardsView({ set, content, access, onJump, refresh, progress
   const [session, setSession] = useState<{ id: number; order: number[] } | null>(null);
   // Due dates from ratings made here, so counts stay right without re-fetching after every card.
   const [updates, setUpdates] = useState<Map<number, string>>(() => new Map());
-  const [draft, setDraft] = useState<DraftCard[] | null>(null);
+  const [draft, setDraftState] = useState<DraftCard[] | null>(null);
+  // A lecturer's unsaved card edits are kept on this device until saved or cancelled. Only real changes are kept,
+  // with the fingerprint of the cards they started from: if the saved cards change meanwhile (another device, a
+  // colleague), the old edits aren't put back over them without asking.
+  const deckKey = `deck:${set.id}`;
+  const [base, setBase] = useState<string | null>(null);
+  const [deckRestored, setDeckRestored] = useState(false);
+  const [staleKept, setStaleKept] = useState<KeptDeck | null>(null);
+  const changed = draft !== null && base !== null && deckFingerprint(draft) !== base;
+  const kept = useMemo<KeptDeck | null>(() => (draft && base ? { base, cards: draft } : null), [draft, base]);
+  useDraftAutosave(deckKey, kept, changed);
+  // Edited back to the saved cards: nothing is left to keep.
+  useEffect(() => {
+    if (draft !== null && base !== null && !changed && !staleKept) clearDraft(deckKey);
+  }, [draft, base, changed, staleKept, deckKey]);
+  const setDraft = useCallback(
+    (d: DraftCard[] | null) => {
+      if (d === null) {
+        clearDraft(deckKey);
+        setDeckRestored(false);
+        setStaleKept(null);
+        setBase(null);
+      }
+      setDraftState(d);
+    },
+    [deckKey],
+  );
+  const openEditor = () => {
+    const current = toDraftCards(cards);
+    const fingerprint = deckFingerprint(current);
+    const saved = readKeptDeck(deckKey);
+    setBase(fingerprint);
+    if (saved && saved.base === fingerprint) {
+      setDeckRestored(true);
+      setStaleKept(null);
+      setDraftState(saved.cards);
+    } else {
+      setDeckRestored(false);
+      // Edits made on older cards: open the saved cards, and offer the old edits.
+      setStaleKept(saved);
+      setDraftState(current);
+    }
+  };
   const merged = useMemo(() => mergeProgress(progress, updates), [progress, updates]);
   const [now, setNow] = useState(() => Date.now());
   const counts = useMemo(() => cardCounts(cards.length, merged, now), [cards.length, merged, now]);
@@ -33,18 +87,42 @@ export function FlashcardsView({ set, content, access, onJump, refresh, progress
   };
 
   const onGrade = useCallback(
-    async (item: ReviewItem, grade: ReviewGrade) => {
+    async (item: ReviewItem, grade: ReviewGrade): Promise<GradeOutcome> => {
       const cardNo = Number(item.key);
-      const out = await api<{ due: string }>(`/api/study-sets/${set.id}/review`, { body: { cardNo, grade } });
-      setUpdates((m) => new Map(m).set(cardNo, String(out.due)));
-      return { due: String(out.due) };
+      // Offline, the rating is kept on this device and sent later.
+      const out = await sendOrQueue<{ due: string }>(`/api/study-sets/${set.id}/review`, { cardNo, grade }, { kind: "flashcard" });
+      if (out.status === "queued") return { queued: true };
+      setUpdates((m) => new Map(m).set(cardNo, String(out.data.due)));
+      return { due: String(out.data.due) };
     },
     [set.id],
   );
 
   const offline = (content as { offline?: boolean }).offline === true;
 
-  if (draft) return <DeckEditor setId={set.id} draft={draft} setDraft={setDraft} refresh={refresh} />;
+  if (draft)
+    return (
+      <DeckEditor
+        setId={set.id}
+        draft={draft}
+        setDraft={setDraft}
+        refresh={refresh}
+        restored={deckRestored}
+        staleKept={Boolean(staleKept)}
+        onUseKept={() => {
+          if (!staleKept) return;
+          setDraftState(staleKept.cards);
+          setStaleKept(null);
+          setDeckRestored(true);
+        }}
+        onStartOver={() => {
+          setDeckRestored(false);
+          setStaleKept(null);
+          clearDraft(deckKey);
+          setDraftState(toDraftCards(cards));
+        }}
+      />
+    );
 
   if (cards.length === 0)
     return (
@@ -52,7 +130,16 @@ export function FlashcardsView({ set, content, access, onJump, refresh, progress
         <OfflineNote show={offline} />
         <p className="text-sm text-muted">This deck has no cards yet.</p>
         {access === "manage" && (
-          <Button className="mt-3" variant="outline" size="sm" icon={<Plus className="size-4" />} onClick={() => setDraft([{ front: "", back: "", concept: "", pages: "" }])}>
+          <Button
+            className="mt-3"
+            variant="outline"
+            size="sm"
+            icon={<Plus className="size-4" />}
+            onClick={() => {
+              setBase(deckFingerprint([]));
+              setDraft([{ front: "", back: "", concept: "", pages: "" }]);
+            }}
+          >
             Add cards
           </Button>
         )}
@@ -104,7 +191,7 @@ export function FlashcardsView({ set, content, access, onJump, refresh, progress
             variant="outline"
             size="sm"
             icon={<Pencil className="size-3.5" />}
-            onClick={() => setDraft(cards.map((c) => ({ front: c.front, back: c.back, concept: c.concept === "General" ? "" : c.concept, pages: pagesText(c.pages) })))}
+            onClick={openEditor}
           >
             Edit
           </Button>
@@ -198,9 +285,29 @@ function CardList({ cards, progress, now, onJump }: { cards: Card[]; progress: {
   );
 }
 
-function DeckEditor({ setId, draft, setDraft, refresh }: { setId: string; draft: DraftCard[]; setDraft: (d: DraftCard[] | null) => void; refresh: () => void }) {
+function DeckEditor({
+  setId,
+  draft,
+  setDraft,
+  refresh,
+  restored,
+  staleKept,
+  onUseKept,
+  onStartOver,
+}: {
+  setId: string;
+  draft: DraftCard[];
+  setDraft: (d: DraftCard[] | null) => void;
+  refresh: () => void;
+  restored: boolean;
+  /** Edits kept on this device were made on cards that have changed since. */
+  staleKept: boolean;
+  onUseKept: () => void;
+  onStartOver: () => void;
+}) {
   const { save, saving, error } = useSaveContent(setId, refresh);
   const [formError, setFormError] = useState<string | null>(null);
+  const online = useOnline();
   const edit = (i: number, patch: Partial<DraftCard>) => setDraft(draft.map((c, j) => (j === i ? { ...c, ...patch } : c)));
 
   const onSave = async () => {
@@ -216,6 +323,24 @@ function DeckEditor({ setId, draft, setDraft, refresh }: { setId: string; draft:
   return (
     <div className="space-y-3">
       <p className="text-[12.5px] text-muted">Fix wording, add cards or remove ones you don&apos;t want students to see. New cards go at the end.</p>
+      {restored && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-sage/80 px-3 py-2 text-[13px] text-ink-2" role="status">
+          <span className="min-w-0 flex-1">We kept the changes you hadn&apos;t saved yet.</span>
+          <Button variant="ghost" size="sm" className="min-h-11 sm:min-h-8" onClick={onStartOver}>
+            Start over
+          </Button>
+        </div>
+      )}
+      {staleKept && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-cream px-3 py-2 text-[13px] text-ink-2" role="status">
+          <span className="min-w-0 flex-1">
+            These cards were changed after you last edited them on this device, so we opened the saved cards. Your older unsaved edits would replace them.
+          </span>
+          <Button variant="ghost" size="sm" className="min-h-11 sm:min-h-8" onClick={onUseKept}>
+            Use my older edits
+          </Button>
+        </div>
+      )}
       <ol className="space-y-2.5">
         {draft.map((c, i) => (
           <li key={i} className="rounded-xl border border-line bg-cream/50 p-3">
@@ -239,7 +364,7 @@ function DeckEditor({ setId, draft, setDraft, refresh }: { setId: string; draft:
       <Button variant="outline" size="sm" icon={<Plus className="size-4" />} onClick={() => setDraft([...draft, { front: "", back: "", concept: "", pages: "" }])}>
         Add card
       </Button>
-      <ErrorNote>{formError ?? error}</ErrorNote>
+      <ErrorNote>{formError ?? (error && !online ? "You're offline, so the cards aren't saved yet. Your changes are kept on this device. Save again when you're back online." : error)}</ErrorNote>
       <div className="sticky bottom-0 flex gap-2 border-t border-line bg-paper/95 py-3 backdrop-blur">
         <Button onClick={onSave} loading={saving}>
           Save cards

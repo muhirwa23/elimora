@@ -3,9 +3,13 @@ import type { Sql, TransactionSql } from "postgres";
 import { db } from "./db";
 import { badRequest, forbidden, HttpError, notFound } from "./http";
 import { requirePermission, type Membership, type Viewer } from "./auth";
-import { INVITABLE_STAFF_ROLES, roleCan, type InstitutionRole, type Permission } from "./identity/permissions";
+import { INVITABLE_STAFF_ROLES, ROLE_LABELS, roleCan, type InstitutionRole, type Permission } from "./identity/permissions";
 import { appUrl, sendMail } from "./mail";
 import { audit } from "./access";
+import { departmentOf, departmentStudentIds, normaliseDepartment, reachCovers, SCOPABLE_ROLE } from "./department-scope";
+import { ensureDepartmentHeadsSchema } from "./schema-0021";
+import { ensureInvitationBirthYearSchema } from "./schema-0022";
+import { rateLimit } from "./ratelimit";
 
 type Tx = Sql | TransactionSql;
 
@@ -58,6 +62,21 @@ export async function seatStatus(tx: Tx, institutionId: string): Promise<SeatSta
     select plan, ends_on::text as ends_on, status from licences where institution_id = ${institutionId}
     order by (status = 'active' and current_date between starts_on and ends_on) desc, ends_on desc limit 1`;
   return { seats: row.seats, used: row.used, available: Math.max(0, row.seats - row.used), licence: lic ?? null };
+}
+
+/**
+ * Student places held by invitations still waiting (pending and not expired) to people who aren't active members
+ * yet. Free places for a new student invitation are seatStatus().available minus these. `exceptEmail` leaves out
+ * the invitation being replaced, which holds that person's place already.
+ */
+export async function heldSeats(tx: Tx, institutionId: string, exceptEmail: string | null = null): Promise<number> {
+  const [row] = await tx<{ held: number }[]>`
+    select count(distinct lower(v.email))::int as held from invitations v
+    where v.institution_id = ${institutionId} and v.role = 'student' and v.status = 'pending' and v.expires_at > now()
+      and (${exceptEmail}::text is null or lower(v.email) <> ${exceptEmail})
+      and not exists (select 1 from memberships mb join users u on u.id = mb.user_id
+                      where mb.institution_id = v.institution_id and mb.status = 'active' and lower(u.email) = lower(v.email))`;
+  return row?.held ?? 0;
 }
 
 /** Locks the institution row so concurrent joins cannot both take the last seat. */
@@ -181,7 +200,11 @@ export async function createCode(
   institutionId: string,
   input: { label: string; purpose: "student" | "sponsored"; courseId?: string | null; maxUses?: number | null; expiresAt?: string | null },
 ) {
-  requirePermission(user, institutionId, { code: ["create"] });
+  const actor = requirePermission(user, institutionId, { code: ["create"] });
+  if (await departmentOf(actor)) {
+    if (!input.courseId) throw badRequest("Pick one of your department's courses for this code.");
+    await assertCourseInReach(actor, input.courseId);
+  } else if (input.courseId) await assertCourseOf(institutionId, input.courseId);
   const [inst] = await db()<{ kind: string }[]>`select kind from institutions where id = ${institutionId}`;
   if (input.purpose === "sponsored" && inst.kind !== "programme") throw badRequest("Programme codes are only for programmes.");
   if (input.expiresAt && new Date(input.expiresAt) <= new Date()) throw badRequest("Pick an expiry date in the future.");
@@ -203,11 +226,61 @@ export async function createCode(
 }
 
 export async function revokeCode(user: Viewer, institutionId: string, codeId: string) {
-  requirePermission(user, institutionId, { code: ["revoke"] });
+  const actor = requirePermission(user, institutionId, { code: ["revoke"] });
+  if (!/^[0-9a-f-]{36}$/i.test(codeId)) throw notFound("Code not found.");
+  if (!(await codeInReach(actor, user.id, codeId))) throw notFound("Code not found.");
   const [row] = await db()`update enrollment_codes set revoked_at = coalesce(revoked_at, now())
     where id = ${codeId} and institution_id = ${institutionId} returning id`;
   if (!row) throw notFound("Code not found.");
   await audit(user, "code.revoke", { codeId }, institutionId);
+}
+
+// ------------------------------------------------------------------ heads of department
+/** A class course of this institution, or 400. */
+async function assertCourseOf(institutionId: string, courseId: string) {
+  const [c] = await db()`select 1 from spaces where id = ${courseId} and institution_id = ${institutionId} and kind = 'class'`;
+  if (!c) throw badRequest("Pick a course of your institution.");
+}
+
+/** The error code assertCourseInReach() refuses with: about one course, not the person's role. */
+export const COURSE_OUT_OF_REACH = "course_out_of_reach";
+
+/** For a head of department: the course must be in their department (src/lib/department-scope.ts). Others: in the institution. */
+export async function assertCourseInReach(actor: Membership, courseId: string) {
+  const department = await departmentOf(actor);
+  const [c] = await db()<{ institutionId: string; department: string | null }[]>`
+    select institution_id, department from spaces where id = ${courseId} and institution_id = ${actor.institutionId} and kind = 'class'`;
+  if (!c) throw badRequest("Pick a course of your institution.");
+  // Its own code: a refusal for this one course, not for everything the person does (a class list goes on).
+  if (!reachCovers({ institutionId: actor.institutionId, department }, c)) throw new HttpError(403, "Pick one of your department's courses.", COURSE_OUT_OF_REACH);
+}
+
+/** A code a head of department may see or switch off: one of their department's courses, or one they made. */
+export async function codeInReach(actor: Membership, actorUserId: string, codeId: string): Promise<boolean> {
+  const department = await departmentOf(actor);
+  if (department === null) return true;
+  const [c] = await db()<{ createdBy: string | null; institutionId: string | null; department: string | null; courseId: string | null }[]>`
+    select c.created_by, sp.institution_id, sp.department, c.course_id from enrollment_codes c left join spaces sp on sp.id = c.course_id
+    where c.id = ${codeId} and c.institution_id = ${actor.institutionId}`;
+  if (!c) return false;
+  return c.createdBy === actorUserId || (!!c.courseId && reachCovers({ institutionId: actor.institutionId, department }, c));
+}
+
+/** The department kept with a membership or invitation: only heads of department (coordinators) have one. */
+export function departmentForRole(role: InstitutionRole, department: string | null | undefined): string | null {
+  return role === SCOPABLE_ROLE ? normaliseDepartment(department) : null;
+}
+
+/** Sets or clears the department a head of department leads. Owners and admins only (staff:update). */
+export async function setMemberDepartment(user: Viewer, institutionId: string, memberId: string, department: string | null) {
+  const actor = requirePermission(user, institutionId, { staff: ["update"] });
+  await ensureDepartmentHeadsSchema();
+  const target = await targetMember(institutionId, memberId);
+  assertCanManage(actor, target, user.id);
+  if (target.role !== SCOPABLE_ROLE) throw badRequest("Only a head of department leads a department.");
+  const value = normaliseDepartment(department);
+  await db()`update memberships set department = ${value} where id = ${memberId}`;
+  await audit(user, "member.department", { memberId, department: value }, institutionId);
 }
 
 // ------------------------------------------------------------------ invitations
@@ -229,13 +302,53 @@ function requireRoleCan(actor: Membership, perm: Permission) {
   if (!roleCan(actor.role, perm)) throw forbidden("Your role doesn't allow this.");
 }
 
+/**
+ * How many invitation emails go out through the app's sender: per person and per institution in a day, shared by
+ * every route that invites (one at a time, many addresses, class lists).
+ */
+export const INVITE_LIMITS = { perUserPerDay: 600, perInstitutionPerDay: 2000 };
+const DAY_MS = 24 * 60 * 60_000;
+
+/** A stated birth year the database keeps (1900-2100), or null. */
+export function cleanStatedYear(v: number | null | undefined): number | null {
+  return typeof v === "number" && Number.isInteger(v) && v >= 1900 && v <= 2100 ? v : null;
+}
+
+/**
+ * The stated birth year an invitation keeps when it replaces earlier ones to the same address: the youngest (the
+ * latest year) of all of them, so a class list's under-16 year is never lost to a later invitation without one.
+ */
+export function youngestStatedYear(...years: (number | null | undefined)[]): number | null {
+  const ok = years.map(cleanStatedYear).filter((y): y is number => y !== null);
+  return ok.length ? Math.max(...ok) : null;
+}
+
+/** What an existing pending invitation means for a new one to the same address (pure, for tests). */
+export function replaceDecision(
+  existing: { role: InstitutionRole; live: boolean },
+  wanted: InstitutionRole,
+  inReach: boolean,
+): "replace" | "other_role" | "out_of_reach" {
+  if (!existing.live) return "replace"; // expired: it can't be used any more
+  if (existing.role !== wanted) return "other_role";
+  return inReach ? "replace" : "out_of_reach";
+}
+
 export async function invite(
   user: Viewer,
   institutionId: string,
-  input: { email: string; role: InstitutionRole; courseId?: string | null },
+  input: { email: string; role: InstitutionRole; courseId?: string | null; department?: string | null; statedBirthYear?: number | null },
 ) {
   const actor = requirePermission(user, institutionId, {});
   assertCanAssignRole(actor, input.role);
+  await ensureDepartmentHeadsSchema();
+  await ensureInvitationBirthYearSchema();
+  if (input.courseId) await assertCourseInReach(actor, input.courseId);
+  else if (input.role === "student" && (await departmentOf(actor)) !== null) {
+    // A head of department brings students in through one of their department's courses, as with codes.
+    throw badRequest("Pick one of your department's courses for this invitation.");
+  }
+  const department = departmentForRole(input.role, input.department);
   const email = input.email.trim().toLowerCase();
   const sql = db();
   const inst = await institutionOrThrow(sql, institutionId);
@@ -243,29 +356,67 @@ export async function invite(
     select m.status from memberships m join users u on u.id = m.user_id
     where m.institution_id = ${institutionId} and lower(u.email) = ${email}`;
   if (member?.status === "active") throw badRequest(`${email} is already a member.`);
-  if (input.role === "student") {
-    const seats = await seatStatus(sql, institutionId);
-    if (seats.available <= 0) throw new HttpError(409, "No student places left on your licence.", "no_seats");
-  }
+  await inviteRateLimit(user.id, institutionId);
   const id = await sql.begin(async (tx) => {
-    await tx`update invitations set status = 'canceled' where institution_id = ${institutionId} and lower(email) = ${email} and status = 'pending'`;
+    // One invitation at a time per institution: the seat count and the replaced invitation stay consistent.
+    await tx`select id from institutions where id = ${institutionId} for update`;
+    const waiting = await tx<{ id: string; role: InstitutionRole; inviterId: string | null; courseId: string | null; statedBirthYear: number | null; live: boolean }[]>`
+      select id, role, inviter_id, course_id, stated_birth_year, expires_at > now() as live from invitations
+      where institution_id = ${institutionId} and lower(email) = ${email} and status = 'pending' for update`;
+    for (const w of waiting) {
+      const inReach = w.live && w.role === input.role ? await invitationInReach(actor, user.id, w) : false;
+      const decision = replaceDecision(w, input.role, inReach);
+      const as = ROLE_LABELS[w.role] ?? w.role;
+      if (decision === "other_role") {
+        throw badRequest(`${email} is already invited as ${as}. Cancel that invitation first to send a different one.`);
+      }
+      if (decision === "out_of_reach") {
+        throw badRequest(`${email} is already invited as ${as} by someone else. Ask an institution admin to change it.`);
+      }
+    }
+    if (input.role === "student") {
+      const seats = await seatStatus(tx, institutionId);
+      const held = await heldSeats(tx, institutionId, email);
+      if (seats.available - held <= 0) {
+        throw new HttpError(409, held > 0
+          ? "No free student places: the rest are held by invitations still waiting. Cancel some, or add places on the Licence page."
+          : "No student places left on your licence.", "no_seats");
+      }
+    }
+    const stated = youngestStatedYear(input.statedBirthYear, ...waiting.map((w) => w.statedBirthYear));
+    if (waiting.length) await tx`update invitations set status = 'canceled' where id = any(${waiting.map((w) => w.id)}::uuid[])`;
     const [row] = await tx<{ id: string }[]>`
-      insert into invitations (institution_id, email, role, status, expires_at, inviter_id, course_id)
-      values (${institutionId}, ${email}, ${input.role}, 'pending', now() + ${`${INVITE_DAYS} days`}::interval, ${user.id}, ${input.courseId ?? null})
+      insert into invitations (institution_id, email, role, status, expires_at, inviter_id, course_id, department, stated_birth_year)
+      values (${institutionId}, ${email}, ${input.role}, 'pending', now() + ${`${INVITE_DAYS} days`}::interval, ${user.id}, ${input.courseId ?? null},
+              ${department}, ${input.role === "student" ? stated : null})
       returning id`;
     return row.id;
   });
   await sendMail(email, `You're invited to ${inst.name} on Algojua`,
     `Hello,\n\n${user.name} invited you to join ${inst.name} on Algojua.\n\nOpen this link to accept. If you don't have an account yet, create one with this email address first:\n${appUrl(`/invite/${id}`)}\n\nThe invitation expires in ${INVITE_DAYS} days.`,
     "invitation");
-  await audit(user, "invitation.create", { invitationId: id, role: input.role }, institutionId);
+  await audit(user, "invitation.create", { invitationId: id, role: input.role, ...(department ? { department } : {}) }, institutionId);
   return { id };
+}
+
+/** The daily invitation limits, with words that say what to do instead. */
+async function inviteRateLimit(userId: string, institutionId: string) {
+  try {
+    await rateLimit(`invite-user:${userId}`, INVITE_LIMITS.perUserPerDay, DAY_MS);
+    await rateLimit(`invite-inst:${institutionId}`, INVITE_LIMITS.perInstitutionPerDay, DAY_MS);
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 429) {
+      throw new HttpError(429, "That's the most invitations that can go out today. Try again tomorrow, or share a course code instead.", "rate_limited");
+    }
+    throw err;
+  }
 }
 
 export async function invitationInfo(id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound("Invitation not found.");
-  const [inv] = await db()<{ id: string; email: string; role: string; status: string; expiresAt: string; institutionName: string; institutionKind: string }[]>`
-    select v.id, v.email, v.role, v.status, v.expires_at, i.name as institution_name, i.kind as institution_kind
+  await ensureDepartmentHeadsSchema();
+  const [inv] = await db()<{ id: string; email: string; role: string; status: string; expiresAt: string; institutionName: string; institutionKind: string; department: string | null }[]>`
+    select v.id, v.email, v.role, v.status, v.expires_at, i.name as institution_name, i.kind as institution_kind, v.department
     from invitations v join institutions i on i.id = v.institution_id where v.id = ${id}`;
   if (!inv) throw notFound("Invitation not found.");
   return inv;
@@ -273,9 +424,11 @@ export async function invitationInfo(id: string) {
 
 export async function acceptInvitation(user: Viewer, id: string, birthYear?: number | null) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound("Invitation not found.");
+  await ensureDepartmentHeadsSchema();
+  await ensureInvitationBirthYearSchema();
   return db().begin(async (tx) => {
-    const [inv] = await tx<{ id: string; institutionId: string; email: string; role: InstitutionRole; status: string; expiresAt: string; courseId: string | null; kind: string }[]>`
-      select v.id, v.institution_id, v.email, v.role, v.status, v.expires_at, v.course_id, i.kind
+    const [inv] = await tx<{ id: string; institutionId: string; email: string; role: InstitutionRole; status: string; expiresAt: string; courseId: string | null; kind: string; department: string | null; statedBirthYear: number | null }[]>`
+      select v.id, v.institution_id, v.email, v.role, v.status, v.expires_at, v.course_id, i.kind, v.department, v.stated_birth_year
       from invitations v join institutions i on i.id = v.institution_id where v.id = ${id} for update of v`;
     if (!inv) throw notFound("Invitation not found.");
     if (inv.email.toLowerCase() !== user.email.toLowerCase()) {
@@ -292,11 +445,20 @@ export async function acceptInvitation(user: Viewer, id: string, birthYear?: num
     if (inv.role === "student" && inv.kind === "school" && (birthYear ?? user.birthYear) == null) {
       throw badRequest("Please add your year of birth to join a school.");
     }
-    await addMember(tx, inv.institutionId, user.id, inv.role, "invitation");
+    const { membershipId } = await addMember(tx, inv.institutionId, user.id, inv.role, "invitation");
+    // A head of department takes the department named on the invitation (none: the whole institution).
+    if (inv.role === SCOPABLE_ROLE) {
+      await tx`update memberships set department = ${departmentForRole(inv.role, inv.department)}
+        where id = ${membershipId} and role = ${SCOPABLE_ROLE}`;
+    }
     await tx`update invitations set status = 'accepted' where id = ${inv.id}`;
     const by = birthYear ?? user.birthYear;
-    if (inv.role === "student" && by != null) {
-      await tx`update users set birth_year = ${by}, needs_guardian_consent = needs_guardian_consent or ${guardianConsentNeeded(inv.kind, by)}
+    // The birth year on the class list (spreadsheet import) also counts: a student it shows as under 16 needs a
+    // guardian's consent even if they leave their own birth year out when accepting.
+    const stated = inv.statedBirthYear ?? null;
+    if (inv.role === "student" && (by != null || stated != null)) {
+      await tx`update users set birth_year = coalesce(${by}, birth_year),
+        needs_guardian_consent = needs_guardian_consent or ${guardianConsentNeeded(inv.kind, by)} or ${guardianConsentNeeded(inv.kind, stated)}
         where id = ${user.id}`;
     }
     if (inv.courseId) {
@@ -311,11 +473,23 @@ export async function acceptInvitation(user: Viewer, id: string, birthYear?: num
 
 export async function cancelInvitation(user: Viewer, institutionId: string, id: string) {
   const actor = requirePermission(user, institutionId, { invitation: ["cancel"] });
-  const [inv] = await db()<{ role: InstitutionRole }[]>`select role from invitations where id = ${id} and institution_id = ${institutionId} and status = 'pending'`;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound("Invitation not found.");
+  const [inv] = await db()<{ role: InstitutionRole; inviterId: string | null; courseId: string | null }[]>`
+    select role, inviter_id, course_id from invitations where id = ${id} and institution_id = ${institutionId} and status = 'pending'`;
   if (!inv) throw notFound("Invitation not found.");
   assertCanAssignRole(actor, inv.role);
+  if (!(await invitationInReach(actor, user.id, inv))) throw notFound("Invitation not found.");
   await db()`update invitations set status = 'canceled' where id = ${id}`;
   await audit(user, "invitation.cancel", { invitationId: id }, institutionId);
+}
+
+/** An invitation a head of department may see or cancel: one they sent, or one to their department's course. */
+export async function invitationInReach(actor: Membership, actorUserId: string, inv: { inviterId: string | null; courseId: string | null }) {
+  const department = await departmentOf(actor);
+  if (department === null || inv.inviterId === actorUserId) return true;
+  if (!inv.courseId) return false;
+  const [c] = await db()<{ institutionId: string; department: string | null }[]>`select institution_id, department from spaces where id = ${inv.courseId}`;
+  return !!c && reachCovers({ institutionId: actor.institutionId, department }, c);
 }
 
 // ------------------------------------------------------------------ status and role changes
@@ -339,6 +513,12 @@ export async function setMemberStatus(user: Viewer, institutionId: string, membe
   const actor = requirePermission(user, institutionId, {});
   const target = await targetMember(institutionId, memberId);
   assertCanManage(actor, target, user.id);
+  // A head of department changes only their department's students (not students of courses they merely teach:
+  // a teacher can't suspend a student's whole account).
+  if (target.role === "student") {
+    const dept = await departmentStudentIds(actor);
+    if (dept && !dept.includes(target.userId)) throw notFound("Member not found.");
+  }
   if (target.status === status) return;
   await db().begin(async (tx) => {
     if (status === "active" && target.role === "student") await takeSeat(tx, institutionId);
@@ -347,7 +527,11 @@ export async function setMemberStatus(user: Viewer, institutionId: string, membe
   await audit(user, `member.${status}`, { memberId, role: target.role }, institutionId);
 }
 
-export async function changeRole(user: Viewer, institutionId: string, memberId: string, role: InstitutionRole) {
+/**
+ * Changes a staff member's role. A head of department keeps the department passed (or, when none is passed, the one
+ * they had); any other role has none.
+ */
+export async function changeRole(user: Viewer, institutionId: string, memberId: string, role: InstitutionRole, department?: string | null) {
   const actor = requirePermission(user, institutionId, {});
   const target = await targetMember(institutionId, memberId);
   assertCanManage(actor, target, user.id);
@@ -355,7 +539,14 @@ export async function changeRole(user: Viewer, institutionId: string, memberId: 
   if ((target.role === "student") !== (role === "student")) {
     throw badRequest("Students and staff are managed separately. Invite the person with the new role instead.");
   }
-  await db()`update memberships set role = ${role} where id = ${memberId}`;
+  await ensureDepartmentHeadsSchema();
+  if (role === SCOPABLE_ROLE && department !== undefined) {
+    await db()`update memberships set role = ${role}, department = ${departmentForRole(role, department)} where id = ${memberId}`;
+  } else if (role === SCOPABLE_ROLE) {
+    await db()`update memberships set role = ${role} where id = ${memberId}`;
+  } else {
+    await db()`update memberships set role = ${role}, department = null where id = ${memberId}`;
+  }
   await audit(user, "member.role", { memberId, from: target.role, to: role }, institutionId);
 }
 

@@ -1,14 +1,20 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { z } from "zod";
 import { ArrowLeft, ArrowRight, Layers, Pencil, Plus, RotateCcw, Settings2, Sparkles, Trash2 } from "lucide-react";
-import { QUESTION_TYPES, type Question, type QuestionType, type quizSchema } from "@/lib/study/schemas";
+import type { Question, QuestionType, quizSchema } from "@/lib/study/schemas";
 import { api } from "@/lib/client/api";
+import { clearDraft, isNetworkError, newRequestId, readDraft, sendJson, shortHash, useDraftAutosave, useWhenBackOnline } from "@/lib/client/offline";
+import { RetryNote } from "@/components/offline/RetryNote";
 import { Badge, Button, cn, ErrorNote, Input, Label, Modal, Segmented, Textarea } from "@/components/ui";
 import { conceptBreakdown, gradeLocal, isAnswered, pct, QuestionCard, ScoreRing, TYPE_LABEL, type AnswerValue, type QuestionResultLite } from "../QuestionCard";
 import type { StudyViewProps } from "../types";
 
 type QuizContent = z.infer<typeof quizSchema>;
+
+// The question types in the schema's order, from the labels (every type has one), so this screen and the exam
+// builder that uses its type picker don't download zod and the schemas just for the list.
+const QUESTION_TYPES = Object.keys(TYPE_LABEL) as QuestionType[];
 
 interface Graded {
   results: (QuestionResultLite & { concept: string })[];
@@ -35,7 +41,35 @@ export function QuizView(props: StudyViewProps<QuizContent>) {
       />
     );
   }
-  return <QuizRunner key={round} {...props} onEdit={() => setEditing(true)} onRestart={() => setRound((r) => r + 1)} />;
+  return (
+    <QuizRunner
+      key={round}
+      {...props}
+      onEdit={() => setEditing(true)}
+      onRestart={() => {
+        clearDraft(quizDraftKey(props.set.id, props.content.questions));
+        setRound((r) => r + 1);
+      }}
+    />
+  );
+}
+
+/** Where a quiz in progress is kept on this device; a changed quiz gets a new key, so old answers don't carry over. */
+function quizDraftKey(setId: string, questions: Question[]) {
+  return `quiz:${setId}:${shortHash(questions.map((q) => `${q.type}:${q.prompt}`).join("\n"))}`;
+}
+
+interface QuizDraft {
+  idx: number;
+  answers: Record<string, AnswerValue>;
+  checked: Record<number, QuestionResultLite>;
+  /** This try at the quiz, so a hand-in sent again (after a reload too) is marked once. */
+  runId?: string;
+}
+
+/** The id the server de-duplicates a hand-in on: the same try with the same answers is marked once. */
+function quizClientId(runId: string, answers: Record<string, unknown>): string {
+  return `${runId}:${shortHash(JSON.stringify(answers))}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -44,12 +78,20 @@ export function QuizView(props: StudyViewProps<QuizContent>) {
 
 function QuizRunner({ set, content, access, onJump, onOpenTool, onEdit, onRestart }: StudyViewProps<QuizContent> & { onEdit: () => void; onRestart: () => void }) {
   const questions = content.questions;
-  const [idx, setIdx] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, AnswerValue>>({});
-  const [checked, setChecked] = useState<Record<number, QuestionResultLite>>({});
+  // A quiz in progress is kept on this device, so a reload or a dropped connection doesn't lose the answers.
+  const draftKey = quizDraftKey(set.id, questions);
+  const [saved] = useState(() => readDraft<QuizDraft>(draftKey));
+  const [idx, setIdx] = useState(() => Math.min(Math.max(0, saved?.idx ?? 0), questions.length - 1));
+  const [answers, setAnswers] = useState<Record<string, AnswerValue>>(() => saved?.answers ?? {});
+  const [checked, setChecked] = useState<Record<number, QuestionResultLite>>(() => saved?.checked ?? {});
+  const [runId] = useState(() => (typeof saved?.runId === "string" && saved.runId ? saved.runId : newRequestId()));
   const [graded, setGraded] = useState<Graded | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [offlineError, setOfflineError] = useState(false);
+  const started = Object.keys(answers).length > 0;
+  const draftValue = useMemo(() => ({ idx, answers, checked, runId }) satisfies QuizDraft, [idx, answers, checked, runId]);
+  useDraftAutosave(draftKey, draftValue, started && !graded);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const q = questions[idx];
@@ -62,15 +104,25 @@ function QuizRunner({ set, content, access, onJump, onOpenTool, onEdit, onRestar
   async function finish() {
     setSubmitting(true);
     setError("");
+    setOfflineError(false);
     try {
-      const out = await api<Graded>(`/api/study-sets/${set.id}/attempt`, { body: { answers } });
+      // Retried on a poor connection; the id makes sure the server marks it (and counts it) once.
+      const out = await sendJson<Graded>(`/api/study-sets/${set.id}/attempt`, { answers, clientId: quizClientId(runId, answers) }, { retries: 2, timeoutMs: 90_000 });
+      clearDraft(draftKey);
       setGraded(out);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "We couldn't mark your quiz. Try again.");
+      if (isNetworkError(e)) {
+        setOfflineError(true);
+        setError("We couldn't reach Algojua to mark your quiz. Your answers are saved on this device. We'll try again when you're back online.");
+      } else {
+        setError(e instanceof Error ? e.message : "We couldn't mark your quiz. Try again.");
+      }
     } finally {
       setSubmitting(false);
     }
   }
+  // Marking that failed for want of a connection goes again when the connection is back.
+  useWhenBackOnline(() => void finish(), offlineError && !submitting);
 
   if (graded) {
     return <QuizResults questions={questions} answers={answers} graded={graded} onJump={onJump} onOpenTool={onOpenTool} onRestart={onRestart} />;
@@ -123,7 +175,14 @@ function QuizRunner({ set, content, access, onJump, onOpenTool, onEdit, onRestar
       />
 
       {!objective && <p className="text-[13px] text-muted">Written answers are marked when you finish the quiz.</p>}
-      <ErrorNote>{error}</ErrorNote>
+      {error &&
+        (offlineError ? (
+          <RetryNote offline onRetry={finish} busy={submitting} retryLabel="Try again">
+            {error}
+          </RetryNote>
+        ) : (
+          <ErrorNote>{error}</ErrorNote>
+        ))}
 
       <div className="flex items-center gap-2">
         <Button variant="ghost" onClick={() => setIdx((i) => Math.max(0, i - 1))} disabled={idx === 0} icon={<ArrowLeft className="size-4" />} aria-label="Previous question">

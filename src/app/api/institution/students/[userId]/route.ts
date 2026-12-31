@@ -1,7 +1,8 @@
 import { db } from "@/lib/db";
 import { requireStaffInstitution, requireUser } from "@/lib/auth";
 import { notFound, route } from "@/lib/http";
-import { studentScope } from "@/lib/reports";
+import { courseScope, studentScope } from "@/lib/reports";
+import { departmentOf } from "@/lib/department-scope";
 import { logStudentView } from "@/lib/privacy/access-log";
 
 /** One student's record at the active institution: membership, courses, activity and results. Scoped like reports. */
@@ -23,6 +24,8 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/institution/studen
     where mb.institution_id = ${inst} and mb.user_id = ${userId}`;
   if (!profile) throw notFound("Student not found.");
   await logStudentView(user, { studentId: userId, institutionId: inst, what: "student profile" });
+  // A head of department sees this student's results in their department's courses (and courses they teach) only.
+  const courseIds = (await departmentOf(m)) !== null ? await courseScope(user, m) : null;
   const courses = await sql`
     select sp.id, sp.name, s.joined_at,
       (select avg(score) from mastery x where x.user_id = ${userId} and x.space_id = sp.id) as mastery,
@@ -30,7 +33,8 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/institution/studen
       (select count(*)::int from attempts t where t.user_id = ${userId} and t.space_id = sp.id and t.submitted_at is not null) as attempts,
       (select count(*)::int from messages msg join chats ch on ch.id = msg.chat_id where ch.user_id = ${userId} and ch.space_id = sp.id and msg.role = 'user') as questions
     from space_members s join spaces sp on sp.id = s.space_id
-    where s.user_id = ${userId} and s.role = 'student' and sp.institution_id = ${inst} order by sp.name`;
+    where s.user_id = ${userId} and s.role = 'student' and sp.institution_id = ${inst}
+      and (${courseIds}::uuid[] is null or sp.id = any(${courseIds}::uuid[])) order by sp.name`;
   const weeks = await sql`
     select date_trunc('week', day)::date::text as week, sum(events)::int as events from institution_activity
     where institution_id = ${inst} and user_id = ${userId} and day > current_date - 56 group by 1 order by 1`;

@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { kickJobs } from "@/lib/background";
 import { ensureUserDeletionSchema } from "@/lib/schema-0014";
 import { requireUser } from "@/lib/auth";
 import { audit, documentAccess, recordActivity } from "@/lib/access";
@@ -62,6 +63,8 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/documents/[id]">) 
   // The reader polls this route every 2.5 s while a document is being read, so a view (and the activity it
   // records) only counts once per 15 minutes per person and document.
   if (await recordDocumentView(user.id, id, access === "learn")) await recordActivity(user.id, space.id);
+  // A long scan put back in the queue waits for a run with enough time left: the reader's polling starts one.
+  if (doc?.status === "queued") kickJobs();
   return Response.json({ document: doc, space: { id: space.id, name: space.name, kind: space.kind }, access, studySets: sets });
 });
 

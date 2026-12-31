@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { embedAfterConsent } from "@/lib/ingest";
 import { db } from "@/lib/db";
 import { can, requireStaffInstitution, requireUser } from "@/lib/auth";
+import { departmentOf, departmentStudentIds } from "@/lib/department-scope";
 import { audit } from "@/lib/access";
 import { forbidden, notFound, readJson, route } from "@/lib/http";
 
@@ -24,6 +25,11 @@ export const POST = route(async (req) => {
   const sql = db();
   const [student] = await sql`select 1 from memberships where user_id = ${input.userId} and institution_id = ${m.institutionId} and role = 'student'`;
   if (!student) throw notFound("Student not found.");
+  // A head of department records consent only for students in their own department's courses.
+  if (can(m, { consent: ["record_any"] }) && (await departmentOf(m)) !== null) {
+    const ids = await departmentStudentIds(m);
+    if (ids && !ids.includes(input.userId)) throw notFound("Student not found.");
+  }
   if (!can(m, { consent: ["record_any"] })) {
     const [teaches] = await sql`
       select 1 from space_members t join space_members s on s.space_id = t.space_id

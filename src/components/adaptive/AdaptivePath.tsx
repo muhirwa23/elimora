@@ -114,7 +114,7 @@ export function AdaptivePath({ spaceId }: { spaceId: string }) {
         <div className="flex flex-wrap items-center gap-2">
           <select
             aria-label="This week's focus"
-            className="h-9 rounded-xl border border-line bg-paper px-2 text-[13.5px]"
+            className="h-11 rounded-xl border border-line bg-paper px-2 text-[13.5px] sm:h-9"
             value={focusActive ? s.focus[0] : ""}
             disabled={busy}
             onChange={(e) => void save(e.target.value ? { focus: [e.target.value], focusUntil: in7days() } : { focus: [], focusUntil: null })}
@@ -142,8 +142,8 @@ export function AdaptivePath({ spaceId }: { spaceId: string }) {
               <li key={d.id} className="flex items-center gap-2 rounded-xl border border-line px-3 py-1.5 text-[13.5px]">
                 <span className="w-5 text-muted">{i + 1}.</span>
                 <span className="min-w-0 flex-1 truncate">{d.title}</span>
-                <Button variant="ghost" size="sm" aria-label={`Move ${d.title} up`} disabled={busy || i === 0} onClick={() => move(i, -1)} icon={<ArrowUp className="size-4" />} />
-                <Button variant="ghost" size="sm" aria-label={`Move ${d.title} down`} disabled={busy || i === data.documents.length - 1} onClick={() => move(i, 1)} icon={<ArrowDown className="size-4" />} />
+                <Button variant="ghost" size="sm" className="min-h-11 min-w-11 sm:min-h-0 sm:min-w-0" aria-label={`Move ${d.title} up`} disabled={busy || i === 0} onClick={() => move(i, -1)} icon={<ArrowUp className="size-4" />} />
+                <Button variant="ghost" size="sm" className="min-h-11 min-w-11 sm:min-h-0 sm:min-w-0" aria-label={`Move ${d.title} down`} disabled={busy || i === data.documents.length - 1} onClick={() => move(i, 1)} icon={<ArrowDown className="size-4" />} />
               </li>
             ))}
           </ol>
@@ -168,6 +168,7 @@ export function AdaptivePath({ spaceId }: { spaceId: string }) {
                 <Button
                   variant="ghost"
                   size="sm"
+                  className="min-h-11 sm:min-h-0"
                   disabled={busy}
                   aria-label={`${c.hidden ? "Show" : "Skip"} ${c.label} for all students`}
                   onClick={() => void save({ hidden: c.hidden ? s.hidden.filter((k) => k !== c.key) : [...s.hidden, c.key] })}

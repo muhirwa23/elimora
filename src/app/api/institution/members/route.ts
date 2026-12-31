@@ -4,6 +4,9 @@ import { can, requireStaffInstitution, requireUser } from "@/lib/auth";
 import { forbidden, readJson, route } from "@/lib/http";
 import { INSTITUTION_ROLES } from "@/lib/identity/permissions";
 import { invite } from "@/lib/tenancy";
+import { DEPARTMENT_MAX, departmentOf } from "@/lib/department-scope";
+import { studentScope } from "@/lib/reports";
+import { ensureDepartmentHeadsSchema } from "@/lib/schema-0021";
 
 const query = z.object({
   group: z.enum(["students", "staff", "all"]).default("all"),
@@ -12,7 +15,10 @@ const query = z.object({
   sort: z.enum(["name", "joined", "activity"]).default("name"),
 });
 
-/** Members of the active institution. Students are visible to roles with report:view_all; staff lists to staff managers. */
+/**
+ * Members of the active institution. Students are visible to roles with report:view_all (a head of department: the
+ * students of their department's courses); staff lists to staff managers.
+ */
 export const GET = route(async (req) => {
   const user = await requireUser();
   const m = requireStaffInstitution(user);
@@ -23,8 +29,11 @@ export const GET = route(async (req) => {
   if (p.group === "staff" && !seeStaff) throw forbidden("Your role doesn't allow this.");
   const like = p.q ? `%${p.q.replace(/[%_]/g, "")}%` : null;
   const sql = db();
+  await ensureDepartmentHeadsSchema();
+  // A head of department sees the students of their department's courses (and of courses they teach).
+  const studentIds = seeStudents && (await departmentOf(m)) !== null ? (await studentScope(user, m)).ids : null;
   const rows = await sql`
-    select mb.id, mb.user_id, u.name, u.email, mb.role, mb.status, mb.access_source, mb.created_at as joined_at,
+    select mb.id, mb.user_id, u.name, u.email, mb.role, mb.status, mb.access_source, mb.created_at as joined_at, mb.department,
            c.code as joined_with_code, c.label as code_label, u.birth_year, u.needs_guardian_consent, u.guardian_consent_at,
            (select max(day) from institution_activity a where a.institution_id = mb.institution_id and a.user_id = mb.user_id) as last_active
     from memberships mb join users u on u.id = mb.user_id
@@ -32,6 +41,7 @@ export const GET = route(async (req) => {
     where mb.institution_id = ${m.institutionId}
       and (${p.group} = 'all' or (${p.group} = 'students' and mb.role = 'student') or (${p.group} = 'staff' and mb.role <> 'student'))
       and (${seeStudents} or mb.role <> 'student')
+      and (mb.role <> 'student' or ${studentIds}::uuid[] is null or mb.user_id = any(${studentIds}::uuid[]))
       and (${seeStaff} or mb.role = 'student')
       and (${p.status} = 'any' or mb.status = ${p.status})
       and (${like}::text is null or u.name ilike ${like} or u.email ilike ${like})
@@ -48,6 +58,8 @@ const body = z.object({
   emails: z.array(z.string().trim().toLowerCase().email().max(160)).min(1).max(200),
   role: z.enum(INSTITUTION_ROLES as [string, ...string[]]),
   courseId: z.string().uuid().nullable().optional(),
+  /** For a head of department (coordinator): the department they lead. Empty: the whole institution. */
+  department: z.string().trim().max(DEPARTMENT_MAX).nullable().optional(),
 });
 
 /** Invites one or many people. Each address is handled on its own; the response says what happened to each. */
@@ -58,13 +70,15 @@ export const POST = route(async (req) => {
   const results: { email: string; ok: boolean; error?: string }[] = [];
   for (const email of [...new Set(input.emails)]) {
     try {
-      await invite(user, m.institutionId, { email, role: input.role as never, courseId: input.courseId ?? null });
+      await invite(user, m.institutionId, { email, role: input.role as never, courseId: input.courseId ?? null, department: input.department ?? null });
       results.push({ email, ok: true });
     } catch (err) {
-      const e = err as { status?: number; message: string };
+      const e = err as { status?: number; code?: string; message: string };
       if (!e.status || e.status >= 500) throw err;
       results.push({ email, ok: false, error: e.message });
-      if (e.status === 403) break; // role not allowed: same answer for every address
+      // Role not allowed, or the day's invitation limit reached: the same answer for every address. A refusal of the
+      // course alone is too, since every address here goes to the same course.
+      if (e.status === 403 || e.status === 429) break;
     }
   }
   return Response.json({ results });

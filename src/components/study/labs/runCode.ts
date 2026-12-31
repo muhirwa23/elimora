@@ -249,7 +249,7 @@ class PythonLoadError extends Error {}
  * One of Pyodide's files, from the phone's own store when it has it (so 13 MB is downloaded once, not every lesson),
  * else downloaded with progress. A download that stops sending bytes for 30 seconds fails; a slow one keeps going.
  */
-async function pyFile(name: PyFile, onBytes: (n: number) => void): Promise<ArrayBuffer> {
+async function pyFile(name: PyFile, onBytes: (n: number) => void, signal?: AbortSignal): Promise<ArrayBuffer> {
   const href = `/pyodide/${name}`;
   let store: Cache | null = null;
   try {
@@ -265,6 +265,9 @@ async function pyFile(name: PyFile, onBytes: (n: number) => void): Promise<Array
   }
   const ctrl = new AbortController();
   let stall = setTimeout(() => ctrl.abort(), STALL_MS);
+  // Another file failed: this one stops too (its message isn't shown, the first failure's is).
+  if (signal?.aborted) ctrl.abort();
+  signal?.addEventListener("abort", () => ctrl.abort(), { once: true });
   try {
     const res = await fetch(href, { signal: ctrl.signal });
     if (!res.ok || !res.body) throw new PythonLoadError(`Python couldn't download (error ${res.status}). Press Run to try again.`);
@@ -305,10 +308,49 @@ let pyFrame: HTMLIFrameElement | null = null;
 let pyState: Promise<void> | null = null;
 const pyListeners = new Set<(p: PythonProgress | null) => void>();
 let pyProgress: PythonProgress | null = null;
+// Download progress arrives in many small pieces; on a slow phone redrawing the lab for each one (hundreds a second)
+// slowed the download itself to minutes. The page hears about it at most every 300 ms, plus every change of phase.
+const PROGRESS_EVERY_MS = 300;
+let toldAt = 0;
+let toldPhase: PythonProgress["phase"] | null = null;
+let pendingTell: ReturnType<typeof setTimeout> | null = null;
+const tellNow = (p: PythonProgress | null) => {
+  if (pendingTell) clearTimeout(pendingTell);
+  pendingTell = null;
+  toldAt = Date.now();
+  toldPhase = p?.phase ?? null;
+  pyListeners.forEach((f) => f(pyProgress));
+};
 const tell = (p: PythonProgress | null) => {
   pyProgress = p;
-  pyListeners.forEach((f) => f(p));
+  if (!p || p.phase !== toldPhase || p.loaded >= p.total || Date.now() - toldAt >= PROGRESS_EVERY_MS) tellNow(p);
+  else if (!pendingTell) pendingTell = setTimeout(() => tellNow(pyProgress), PROGRESS_EVERY_MS - (Date.now() - toldAt));
 };
+
+/**
+ * Downloads all of Python's files at once. The first failure stops the others, and from then on (or once `live()`
+ * is false, Python having been started again) their progress is no longer counted, so a "Getting Python ready"
+ * line can't come back after the failure was shown.
+ */
+export function downloadAll<N extends string>(
+  names: N[],
+  get: (name: N, onBytes: (n: number) => void, signal: AbortSignal) => Promise<ArrayBuffer>,
+  onBytes: (n: number) => void,
+  live: () => boolean,
+): Promise<(readonly [N, ArrayBuffer])[]> {
+  const stop = new AbortController();
+  return Promise.all(
+    names.map(async (name) => {
+      try {
+        const buf = await get(name, (n) => !stop.signal.aborted && live() && onBytes(n), stop.signal);
+        return [name, buf] as const;
+      } catch (err) {
+        stop.abort();
+        throw err;
+      }
+    }),
+  );
+}
 
 /** Follows Python's download and start (for a progress line). Returns a function that stops following. */
 export function watchPython(f: (p: PythonProgress | null) => void): () => void {
@@ -335,14 +377,14 @@ function pythonBox(onLoading?: () => void): Promise<HTMLIFrameElement> {
   }
   let loaded = 0;
   tell({ phase: "download", loaded: 0, total: PY_TOTAL });
-  const files = Promise.all(
-    (Object.keys(PY_FILES) as PyFile[]).map(async (name) => {
-      const buf = await pyFile(name, (n) => {
-        loaded += n;
-        tell({ phase: "download", loaded, total: Math.max(PY_TOTAL, loaded) });
-      });
-      return [name, buf] as const;
-    }),
+  const files = downloadAll(
+    Object.keys(PY_FILES) as PyFile[],
+    pyFile,
+    (n) => {
+      loaded += n;
+      tell({ phase: "download", loaded, total: Math.max(PY_TOTAL, loaded) });
+    },
+    () => pyFrame === frame,
   );
   const boxReady = new Promise<void>((resolve) => {
     const onReady = (e: MessageEvent) => {

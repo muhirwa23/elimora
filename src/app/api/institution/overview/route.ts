@@ -3,16 +3,20 @@ import { can, requireStaffInstitution, requireUser } from "@/lib/auth";
 import { route } from "@/lib/http";
 import { seatStatus } from "@/lib/tenancy";
 import { ROLE_LABELS } from "@/lib/identity/permissions";
+import { departmentOf, headLabel } from "@/lib/department-scope";
 
 /** The institution the portal is on, the viewer's role and what they may do there. */
 export const GET = route(async () => {
   const user = await requireUser();
   const m = requireStaffInstitution(user);
   const [inst] = await db()`select id, name, kind, slug, status, created_at from institutions where id = ${m.institutionId}`;
+  const department = await departmentOf(m);
   return Response.json({
     institution: inst,
     role: m.role,
-    roleLabel: ROLE_LABELS[m.role],
+    roleLabel: headLabel(ROLE_LABELS[m.role], department),
+    /** A head of department's department: their courses, students and reports are limited to it. Null: no limit. */
+    department,
     permissions: {
       manageStaff: can(m, { staff: ["invite"] }),
       manageStudents: can(m, { student: ["invite"] }),

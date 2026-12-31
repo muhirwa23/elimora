@@ -2,8 +2,39 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { RotateCw } from "lucide-react";
 import { Badge, Pages, Spinner, cn } from "@/components/ui";
-import { InlineText } from "./views/shared";
 import { comesBackThisSession, formatWhen, type ReviewGrade } from "./flashcardQueue";
+import { useOutboxSync } from "@/lib/client/offline";
+
+// The maths renderer (markdown + KaTeX, ~115 kB gzipped) loads after the first card shows, so the review page opens
+// fast on 4G; until then the card shows its plain words.
+type InlineComp = typeof import("./views/shared").InlineText;
+let inlineText: InlineComp | null = null;
+let inlineLoading: Promise<InlineComp> | null = null;
+function loadInlineText(): Promise<InlineComp> {
+  inlineLoading ??= import("./views/shared").then((m) => (inlineText = m.InlineText));
+  inlineLoading.catch(() => {
+    inlineLoading = null; // offline: try again next time
+  });
+  return inlineLoading;
+}
+
+function CardText({ text }: { text: string }) {
+  const [Inline, setInline] = useState<InlineComp | null>(() => inlineText);
+  useEffect(() => {
+    if (Inline) return;
+    let live = true;
+    loadInlineText()
+      .then((c) => live && setInline(() => c))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [Inline]);
+  return Inline ? <Inline text={text} /> : <span>{text}</span>;
+}
+
+/** What saving one rating gave: the next due date, or "kept on this device" when the connection was gone. */
+export type GradeOutcome = { due: string } | { queued: true };
 
 export interface ReviewItem {
   /** unique per card, e.g. `${setId}:${cardNo}` */
@@ -69,7 +100,7 @@ export function FlashcardCard({
         <Face hidden={flipped} className="bg-paper">
           <FaceTop label={label} side="Question" />
           <div className="flex flex-1 items-center justify-center py-4 text-center font-display text-[18px] font-bold leading-snug sm:text-[19px]">
-            <InlineText text={front} />
+            <CardText text={front} />
           </div>
           <p className="flex items-center justify-center gap-1.5 text-[12px] text-muted">
             <RotateCw className="size-3.5" aria-hidden /> Tap to show the answer
@@ -78,7 +109,7 @@ export function FlashcardCard({
         <Face hidden={!flipped} className="rotate-y-180 bg-cream">
           <FaceTop label={label} side="Answer" />
           <div className="flex flex-1 items-center justify-center py-4 text-center text-[16px] leading-relaxed">
-            <InlineText text={back} />
+            <CardText text={back} />
           </div>
           {(concept || pages?.length) && (
             <div className="flex flex-wrap items-center justify-center gap-1" onClick={(e) => e.stopPropagation()}>
@@ -181,7 +212,7 @@ export function ReviewSession({
   renderDone,
 }: {
   items: ReviewItem[];
-  onGrade: (item: ReviewItem, grade: ReviewGrade) => Promise<{ due: string }>;
+  onGrade: (item: ReviewItem, grade: ReviewGrade) => Promise<GradeOutcome>;
   renderDone: (stats: SessionStats) => ReactNode;
 }) {
   const [queue, setQueue] = useState<ReviewItem[]>(items);
@@ -191,6 +222,8 @@ export function ReviewSession({
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean } | null>(null);
   const repeats = useRef(new Map<string, number>());
   const current = queue[0];
+  // Ratings kept on this device while offline are sent once the connection is back.
+  useOutboxSync();
 
   const grade = useCallback(
     (g: ReviewGrade) => {
@@ -200,7 +233,12 @@ export function ReviewSession({
       setStats((s) => ({ ...s, reviewed: s.reviewed + 1, [g]: s[g] + 1 }));
       setPending((n) => n + 1);
       onGrade(current, g)
-        .then(({ due }) => {
+        .then((out) => {
+          if (!("due" in out)) {
+            setFeedback({ text: `${GRADE_LABEL[g]}: saved on this device. It will be sent when you're back online.` });
+            return;
+          }
+          const { due } = out;
           setFeedback({ text: `${GRADE_LABEL[g]}: you'll see it again ${formatWhen(due)}.` });
           const seen = repeats.current.get(current.key) ?? 0;
           if (comesBackThisSession(due) && seen < MAX_REPEATS) {

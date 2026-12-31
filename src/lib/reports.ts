@@ -1,13 +1,20 @@
 import { db } from "./db";
 import { can, type Membership, type Viewer } from "./auth";
+import { departmentOf, departmentStudentIds, wideCourseIds } from "./department-scope";
+
+/** "institution": every course; "department": a head's department; "my_courses": the courses they teach. */
+export type ReportScope = "institution" | "department" | "my_courses";
 
 /**
  * Which students a staff member may see in reports: everyone in the institution for roles with report:view_all,
- * otherwise only students enrolled in courses they are assigned to.
+ * the students enrolled in their department's courses for a head of department, otherwise only students enrolled
+ * in courses they are assigned to (a head also sees the students of courses they teach outside it). `all` is true
+ * only for the whole institution.
  */
 export async function studentScope(user: Viewer, m: Membership): Promise<{ all: boolean; ids: string[] }> {
   const sql = db();
-  if (can(m, { report: ["view_all"] })) {
+  const dept = can(m, { report: ["view_all"] }) ? await departmentStudentIds(m) : null;
+  if (can(m, { report: ["view_all"] }) && !dept) {
     const rows = await sql<{ userId: string }[]>`select user_id from memberships where institution_id = ${m.institutionId} and role = 'student'`;
     return { all: true, ids: rows.map((r) => r.userId) };
   }
@@ -16,17 +23,25 @@ export async function studentScope(user: Viewer, m: Membership): Promise<{ all: 
     join spaces sp on sp.id = t.space_id and sp.institution_id = ${m.institutionId}
     join space_members s on s.space_id = t.space_id and s.role = 'student'
     where t.user_id = ${user.id} and t.role = 'lecturer'`;
-  return { all: false, ids: rows.map((r) => r.userId) };
+  return { all: false, ids: [...new Set([...(dept ?? []), ...rows.map((r) => r.userId)])] };
 }
 
-/** Courses a staff member reports on: all institution courses, or the ones they are assigned to. */
+/**
+ * Courses a staff member reports on: all institution courses (a head: their department's), plus, for everyone,
+ * the ones they are assigned to teach.
+ */
 export async function courseScope(user: Viewer, m: Membership): Promise<string[]> {
   const sql = db();
-  const rows = can(m, { report: ["view_all"] }) || can(m, { course: ["manage_any"] })
-    ? await sql<{ id: string }[]>`select id from spaces where institution_id = ${m.institutionId} and kind = 'class'`
-    : await sql<{ id: string }[]>`select sp.id from spaces sp join space_members t on t.space_id = sp.id and t.user_id = ${user.id} and t.role = 'lecturer'
-        where sp.institution_id = ${m.institutionId}`;
-  return rows.map((r) => r.id);
+  const wide = await wideCourseIds(m, "report");
+  const taught = await sql<{ id: string }[]>`select sp.id from spaces sp join space_members t on t.space_id = sp.id and t.user_id = ${user.id} and t.role = 'lecturer'
+    where sp.institution_id = ${m.institutionId}`;
+  return [...new Set([...(wide ?? []), ...taught.map((r) => r.id)])];
+}
+
+/** The scope word the portal shows for this membership. */
+export async function reportScope(m: Membership): Promise<ReportScope> {
+  if (!can(m, { report: ["view_all"] })) return "my_courses";
+  return (await departmentOf(m)) ? "department" : "institution";
 }
 
 export async function institutionDashboard(user: Viewer, m: Membership) {
@@ -101,7 +116,8 @@ export async function institutionDashboard(user: Viewer, m: Membership) {
     : null;
 
   return {
-    scope: scope.all ? "institution" : "my_courses",
+    scope: await reportScope(m),
+    department: await departmentOf(m),
     students,
     staff: staff ? { total: staff.reduce((a, r) => a + r.n, 0), byRole: Object.fromEntries(staff.map((r) => [r.role, r.n])) } : null,
     courses: { total: courses.length },

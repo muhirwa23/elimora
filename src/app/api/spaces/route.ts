@@ -4,6 +4,7 @@ import { activeMemberships, can, isStaff, requirePermission, requireUser } from 
 import { badRequest, readJson, route } from "@/lib/http";
 import { listSpaces } from "@/lib/views";
 import { rotateCourseCode } from "@/lib/tenancy";
+import { departmentOf } from "@/lib/department-scope";
 
 export const GET = route(async () => Response.json({ spaces: await listSpaces(await requireUser()) }));
 
@@ -27,10 +28,12 @@ export const POST = route(async (req) => {
   const staff = activeMemberships(user).filter((m) => isStaff(m) && can(m, { course: ["create"] }));
   const institutionId = input.institutionId ?? (staff.find((m) => m.institutionId === user.activeInstitutionId) ?? staff[0])?.institutionId;
   if (!institutionId) throw badRequest("Courses are created by institution staff. Create a personal space instead.");
-  requirePermission(user, institutionId, { course: ["create"] });
+  const m = requirePermission(user, institutionId, { course: ["create"] });
+  // A head of department's new course goes in their department, as on the institution's Courses page.
+  const department = await departmentOf(m);
   const [space] = await sql<{ id: string }[]>`
-    insert into spaces (institution_id, kind, name, subject, level, owner_id)
-    values (${institutionId}, 'class', ${input.name}, ${input.subject ?? null}, ${input.level ?? null}, ${user.id}) returning id`;
+    insert into spaces (institution_id, kind, name, subject, level, owner_id, department)
+    values (${institutionId}, 'class', ${input.name}, ${input.subject ?? null}, ${input.level ?? null}, ${user.id}, ${department}) returning id`;
   await sql`insert into space_members (space_id, user_id, role) values (${space.id}, ${user.id}, 'lecturer')`;
   await rotateCourseCode(user, { id: space.id, name: input.name, institutionId });
   return Response.json({ id: space.id });

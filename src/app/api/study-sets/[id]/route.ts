@@ -32,7 +32,8 @@ async function nudgeIfDue(setId: string): Promise<void> {
   nudge.algojuaStudySetNudge = true;
   after(async () => {
     try {
-      await runJobs(Math.min(INLINE_BUDGET_MS, Number(process.env.ELIMORA_INLINE_JOB_BUDGET_MS) || INLINE_BUDGET_MS), { waitForFuture: false });
+      // Study sets and exams only: reading a document can outlast this short run (kickJobs runs those).
+      await runJobs(Math.min(INLINE_BUDGET_MS, Number(process.env.ELIMORA_INLINE_JOB_BUDGET_MS) || INLINE_BUDGET_MS), { waitForFuture: false, kinds: ["study_set", "exam"] });
     } catch (err) {
       console.error("inline job runner failed", err);
     } finally {

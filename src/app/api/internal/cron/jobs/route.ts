@@ -1,11 +1,15 @@
 import { timingSafeEqual } from "node:crypto";
-import { runJobs } from "@/lib/jobs";
+import { runJobs, type JobKind } from "@/lib/jobs";
 import { runDailyUpkeep } from "@/lib/background";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 const JOB_BUDGET_MS = 50_000;
+/** Vercel stops this route at maxDuration; nothing is started that can't finish before then. */
+const STOP_AFTER_MS = 55_000;
+/** Reading a document can take minutes, longer than this route lives, so it is left to the longer runs. */
+const CRON_JOB_KINDS: JobKind[] = ["study_set", "exam"];
 
 function isAuthorized(authHeader: string | null, secret: string): boolean {
   if (!authHeader || !authHeader.startsWith("Bearer ")) return false;
@@ -38,7 +42,7 @@ export async function GET(req: Request) {
 
   const started = Date.now();
   try {
-    const processed = await runJobs(JOB_BUDGET_MS);
+    const processed = await runJobs(JOB_BUDGET_MS, { kinds: CRON_JOB_KINDS, stopAt: started + STOP_AFTER_MS });
     await runDailyUpkeep();
     return Response.json(
       { ok: true, processed, durationMs: Date.now() - started },

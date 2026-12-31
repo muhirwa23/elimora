@@ -175,7 +175,9 @@ const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
     const dock = document.querySelector("[data-wb-dock]")?.getBoundingClientRect();
     const sheets = [...document.querySelectorAll("[data-wb-sheet]")];
     const track = sheets[0]?.parentElement?.getBoundingClientRect();
-    const shown = sheets.find((el) => { const r = el.getBoundingClientRect(); return r.left >= (track?.left ?? 0) - 2 && r.right <= (track?.right ?? 0) + 2; });
+    // The board nearest the middle of the screen (the one the student is looking at).
+    const mid = (track?.left ?? 0) + (track?.width ?? 0) / 2;
+    const shown = sheets.slice().sort((a, b) => { const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect(); return Math.abs(ra.left + ra.width / 2 - mid) - Math.abs(rb.left + rb.width / 2 - mid); })[0];
     const col = shown?.querySelector("[data-wb-col]");
     const writing = shown ? [...shown.querySelectorAll("[data-wb-block] .wb-el, [data-wb-block] [data-wb-math], [data-wb-block] svg")].map((n) => n.getBoundingClientRect()).filter((r) => r.width > 0) : [];
     const overlap = dock ? writing.filter((r) => r.right > dock.left + 1 && r.bottom > dock.top + 1 && r.top < dock.bottom - 1).length : -1;

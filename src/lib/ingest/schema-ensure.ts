@@ -12,9 +12,10 @@ export function ensureVideoKind(): Promise<void> {
     const [row] = await sql<{ def: string }[]>`
       select pg_get_constraintdef(oid) as def from pg_constraint where conrelid = 'documents'::regclass and conname = 'documents_kind_check'`;
     if (row && /'video'/.test(row.def)) return;
+    // Keeps photos (migration 0020) allowed too, so the two runtime changes never undo each other.
     await sql.begin(async (tx) => {
       await tx`alter table documents drop constraint if exists documents_kind_check`;
-      await tx`alter table documents add constraint documents_kind_check check (kind in ('pdf','docx','pptx','text','web','video'))`;
+      await tx`alter table documents add constraint documents_kind_check check (kind in ('pdf','docx','pptx','text','web','video','image'))`;
     });
   })().catch((err) => {
     videoKind = null;

@@ -14,11 +14,83 @@ function remember(key: string, value: unknown) {
 }
 
 /**
+ * Counts "Restart lesson"s. A run started before one belongs to the lesson that was left: its result is not kept
+ * or shown when it ends.
+ */
+let generation = 0;
+
+/** The lesson the labs are in now; compare it after a run with sameLesson(). */
+export const labGeneration = () => generation;
+export const sameLesson = (gen: number) => gen === generation;
+
+/**
  * Forgets all work done in labs: called when a lesson starts again from the beginning ("Restart lesson"), so the
- * labs come back empty instead of showing the last run's cells, code and answers.
+ * labs come back empty instead of showing the last run's cells, code and answers. A run still going is forgotten
+ * too, so its result doesn't come back when it ends.
  */
 export function forgetLabWork() {
+  generation++;
   store.clear();
+  flights.clear();
+}
+
+/** What is kept for `key`, if anything. */
+export function kept<T>(key: string): T | undefined {
+  return store.get(key) as T | undefined;
+}
+
+/** Keeps a value for `key` straight away, also when the component that asked for it is no longer on the page. */
+export function keep(key: string, value: unknown) {
+  remember(key, value);
+}
+
+const flights = new Map<string, Promise<unknown>>();
+
+/**
+ * Runs `job` once for `key` and keeps its result in the store under `resultKey` when it ends, even if the lab was
+ * drawn again meanwhile (the board redraws when the screen changes size): the lab drawn again picks the run up with
+ * runningFor() and shows its result, instead of a run that never answers.
+ */
+export function startRun<T>(key: string, resultKey: string, job: () => Promise<T>): Promise<T> {
+  const gen = generation;
+  const p = job().then((r) => {
+    if (sameLesson(gen)) remember(resultKey, r);
+    return r;
+  });
+  flights.set(key, p);
+  const done = () => {
+    if (flights.get(key) === p) flights.delete(key);
+  };
+  p.then(done, done);
+  return p;
+}
+
+/** The run still going for `key`, if a lab drawn earlier started one. */
+export function runningFor<T>(key: string): Promise<T> | null {
+  return (flights.get(key) as Promise<T> | undefined) ?? null;
+}
+
+/**
+ * For a lab drawn again: follows the run that a drawing before it started for `key`. `onResult` gets the result if
+ * the run ends well in the same lesson (not after "Restart lesson") while it is followed; `onSettled` comes at the
+ * end either way. Returns null when no run is going, else a function that stops following.
+ */
+export function followRun<T>(key: string, onResult: (r: T) => void, onSettled: () => void): (() => void) | null {
+  const going = runningFor<T>(key);
+  if (!going) return null;
+  const gen = generation;
+  let live = true;
+  going
+    .then(
+      (r) => {
+        if (live && sameLesson(gen)) onResult(r);
+      },
+      () => {},
+    )
+    .finally(() => live && onSettled());
+  return () => {
+    live = false;
+  };
 }
 
 /** The lab's identity: the same lab in the same lesson gets the same key, wherever it is drawn. */

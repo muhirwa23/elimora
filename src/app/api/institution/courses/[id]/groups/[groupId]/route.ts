@@ -2,7 +2,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { notFound, readJson, route } from "@/lib/http";
-import { requireCourseManage } from "@/lib/courses";
+import { requireInstitutionCourseManage as requireCourseManage } from "@/app/api/institution/courses/[id]/course-access";
 
 async function group(courseId: string, groupId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(groupId)) throw notFound("Group not found.");

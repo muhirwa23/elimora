@@ -2,21 +2,16 @@
 import { useState } from "react";
 import { UserPlus } from "lucide-react";
 import { api, useApi } from "@/lib/client/api";
-import { ago, fmtDate, ROLE_LABELS, useOverview } from "@/lib/client/institution";
+import { ago, fmtDate, ROLE_HELP, ROLE_LABELS, useOverview } from "@/lib/client/institution";
 import { PageHeader } from "@/components/institution/Shell";
 import { InviteModal } from "@/components/institution/InviteModal";
 import { MemberActions, StatusBadge, type MemberRow } from "@/components/institution/members";
 import { Button, Card, EmptyState, ErrorNote, Spinner } from "@/components/ui";
+import { DepartmentEditor } from "./DepartmentEditor";
+
+type StaffRow = MemberRow & { department?: string | null };
 
 const STAFF_ROLES = ["admin", "coordinator", "course_admin", "teacher", "contributor"];
-const ROLE_HELP: Record<string, string> = {
-  owner: "Everything, including ownership and deleting the institution.",
-  admin: "People, courses, codes, licence view, settings and the activity log.",
-  coordinator: "Students, codes, all courses and reports.",
-  course_admin: "Creates and manages all courses, codes and materials.",
-  teacher: "Teaches the courses they are assigned to.",
-  contributor: "Adds material to assigned courses; can't publish.",
-};
 
 function RoleSelect({ m, canAdmin, onChange }: { m: MemberRow; canAdmin: boolean; onChange: () => void }) {
   const [err, setErr] = useState<string | null>(null);
@@ -48,7 +43,7 @@ function RoleSelect({ m, canAdmin, onChange }: { m: MemberRow; canAdmin: boolean
 
 export default function StaffPage() {
   const { data: ov } = useOverview();
-  const { data, error, mutate } = useApi<{ members: MemberRow[] }>("/api/institution/members?group=staff&sort=name");
+  const { data, error, mutate } = useApi<{ members: StaffRow[] }>("/api/institution/members?group=staff&sort=name");
   const { data: me } = useApi<{ user: { id: string } }>("/api/me");
   const [invite, setInvite] = useState(false);
   if (!ov) return <Spinner />;
@@ -57,7 +52,7 @@ export default function StaffPage() {
     <div className="animate-fade-in">
       <PageHeader
         title="Staff"
-        description="Staff accounts are created only by invitation. Each person's role decides what they can see and change."
+        description="Staff accounts are created only by invitation. Each person's role decides what they can see and change. Give a head of department their department to limit them to its courses and students."
         actions={ov.permissions.manageStaff && <Button icon={<UserPlus className="size-4" />} onClick={() => setInvite(true)}>Invite staff</Button>}
       />
       <Card className="overflow-hidden">
@@ -76,7 +71,7 @@ export default function StaffPage() {
                   return (
                     <tr key={m.id}>
                       <td className="max-w-0 px-4 py-2.5"><span className="block truncate font-semibold">{m.name}{self && <span className="ml-1 text-[12px] font-normal text-muted">(you)</span>}</span><span className="block truncate text-[12px] text-muted">{m.email}</span></td>
-                      <td className="px-3 py-2.5">{locked ? <span className="text-[14px]">{ROLE_LABELS[m.role]}</span> : <RoleSelect m={m} canAdmin={isOwner} onChange={() => void mutate()} />}<span className="block max-w-64 text-[12px] text-muted">{ROLE_HELP[m.role]}</span></td>
+                      <td className="px-3 py-2.5">{locked ? <span className="text-[14px]">{ROLE_LABELS[m.role]}</span> : <RoleSelect m={m} canAdmin={isOwner} onChange={() => void mutate()} />}<span className="block max-w-64 text-[12px] text-muted">{ROLE_HELP[m.role]}</span>{m.role === "coordinator" && <DepartmentEditor memberId={m.id} name={m.name} department={m.department ?? null} canEdit={!self && ov.permissions.manageStaff} onChange={() => void mutate()} />}</td>
                       <td className="px-3 py-2.5 text-[13px]">{fmtDate(m.joinedAt)}<span className="block text-[12px] text-muted">Active {ago(m.lastActive).toLowerCase()}</span></td>
                       <td className="px-3 py-2.5"><StatusBadge status={m.status} /></td>
                       <td className="px-4 py-2.5 text-right">{!locked && ov.permissions.manageStaff && <MemberActions m={m} onChange={() => void mutate()} />}</td>

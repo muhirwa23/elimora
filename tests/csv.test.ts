@@ -16,7 +16,19 @@ describe("csvCell", () => {
     expect(csvCell("=SUM(A1)")).toBe("'=SUM(A1)");
     expect(csvCell("+1")).toBe("'+1");
     expect(csvCell("@cmd")).toBe("'@cmd");
-    expect(csvCell("\tx")).toBe("'\tx");
+    expect(csvCell("\tx")).toBe("\"'\tx\"");
+  });
+  it("guards a formula hidden behind leading spaces or line breaks", () => {
+    expect(csvCell("  =HYPERLINK(1)")).toBe("'  =HYPERLINK(1)");
+    expect(csvCell(" -2+3")).toBe("' -2+3");
+    expect(csvCell("\u00a0@cmd")).toBe("'\u00a0@cmd");
+    expect(csvCell("\n=1+1")).toBe("\"'\n=1+1\"");
+    expect(csvCell("plain text")).toBe("plain text");
+    expect(csvCell("a = b")).toBe("a = b");
+  });
+  it("quotes semicolons and tabs, so French-locale Excel keeps the cell whole", () => {
+    expect(csvCell("Kigali; Rwanda")).toBe('"Kigali; Rwanda"');
+    expect(csvCell("a\tb")).toBe('"a\tb"');
   });
   it("quotes commas, quotes and line breaks", () => {
     expect(csvCell('a, "b"')).toBe('"a, ""b"""');

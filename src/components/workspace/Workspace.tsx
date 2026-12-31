@@ -28,7 +28,7 @@ function writeStored(key: string, value: string) {
     /* storage unavailable */
   }
 }
-const KIND_NAME: Record<string, string> = { pdf: "PDF", docx: "Word", pptx: "Slides", text: "Text", web: "Web page" };
+const KIND_NAME: Record<string, string> = { pdf: "PDF", docx: "Word", pptx: "Slides", text: "Text", web: "Web page", image: "Photo" };
 const SPEECH_LANG: Record<string, string> = { en: "en-GB", fr: "fr-FR", rw: "rw-RW", sw: "sw-KE" };
 
 /** The document workspace: the document on one side, the Learn panel (chats + study tools) on the other. */

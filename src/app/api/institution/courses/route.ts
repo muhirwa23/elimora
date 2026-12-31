@@ -4,9 +4,13 @@ import { can, requirePermission, requireStaffInstitution, requireUser } from "@/
 import { audit } from "@/lib/access";
 import { badRequest, readJson, route } from "@/lib/http";
 import { courseScope } from "@/lib/reports";
+import { departmentOf, normaliseDepartment, sameDepartment } from "@/lib/department-scope";
 import { rotateCourseCode } from "@/lib/tenancy";
 
-/** Courses of the active institution: all of them for course administrators, the assigned ones for teachers. */
+/**
+ * Courses of the active institution: all of them for course administrators, a head of department's department for
+ * them, the assigned ones for teachers.
+ */
 export const GET = route(async () => {
   const user = await requireUser();
   const m = requireStaffInstitution(user);
@@ -28,7 +32,7 @@ export const GET = route(async () => {
   const teachers = !canCreate ? [] : await db()`select u.id as user_id, u.name, mb.role from memberships mb join users u on u.id = mb.user_id
     where mb.institution_id = ${m.institutionId} and mb.role in ('owner','admin','coordinator','course_admin','teacher') and mb.status = 'active'
     order by lower(u.name)`;
-  return Response.json({ courses: rows, canCreate, teachers });
+  return Response.json({ courses: rows, canCreate, teachers, department: await departmentOf(m) });
 });
 
 const text = (max: number) => z.string().trim().max(max).optional().transform((v) => (v ? v : null));
@@ -48,6 +52,10 @@ export const POST = route(async (req) => {
   const m = requireStaffInstitution(user);
   requirePermission(user, m.institutionId, { course: ["create"] });
   const input = body.parse(await readJson(req));
+  // A head of department creates courses in their own department.
+  const head = await departmentOf(m);
+  if (head && input.department && !sameDepartment(input.department, head)) throw badRequest(`Courses you create go in ${head}.`);
+  const department = head ?? normaliseDepartment(input.department);
   const sql = db();
   if (input.teacherIds.length) {
     const ok = await sql`select user_id from memberships where institution_id = ${m.institutionId} and user_id = any(${input.teacherIds}::uuid[])
@@ -57,7 +65,7 @@ export const POST = route(async (req) => {
   const id = await sql.begin(async (tx) => {
     const [c] = await tx<{ id: string }[]>`
       insert into spaces (institution_id, kind, name, course_code, department, programme, subject, level, description, owner_id)
-      values (${m.institutionId}, 'class', ${input.name}, ${input.courseCode}, ${input.department}, ${input.programme}, ${input.subject},
+      values (${m.institutionId}, 'class', ${input.name}, ${input.courseCode}, ${department}, ${input.programme}, ${input.subject},
               ${input.level}, ${input.description}, ${user.id}) returning id`;
     for (const t of new Set(input.teacherIds)) {
       await tx`insert into space_members (space_id, user_id, role, added_by) values (${c.id}, ${t}, 'lecturer', ${user.id})`;

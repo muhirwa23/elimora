@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stripImageMetadata } from "@/lib/ingest/image-meta";
 import { db } from "@/lib/db";
 import { aiAllowed, requireUser } from "@/lib/auth";
 import { spaceAccess, recordActivity, audit } from "@/lib/access";
@@ -15,6 +16,8 @@ import { ensureVideoKind } from "@/lib/ingest/schema-ensure";
 import { VIDEO_DEFAULT_TITLE } from "@/lib/ingest/youtube";
 import { VIDEO_CONSENT_MESSAGE } from "@/lib/ingest";
 import { parsePrepareFlag, requestPrepare, shouldPrepareOnUpload } from "@/lib/setup";
+import { imageMimeOf, MAX_VISION_BYTES, NO_VISION_PHOTO, PHOTO_CONSENT_MESSAGE, visionTarget } from "@/lib/ingest/vision";
+import { ensureImageDocumentsSchema } from "@/lib/schema-0020";
 
 const DEFAULT_MAX_UPLOAD_MB = process.env.VERCEL === "1" ? 4 : 50;
 const parsedMaxUploadMb = Number(process.env.MAX_UPLOAD_MB);
@@ -23,7 +26,18 @@ const MAX_MB =
     ? parsedMaxUploadMb
     : DEFAULT_MAX_UPLOAD_MB;
 
-const KIND_BY_EXT: Record<string, "pdf" | "docx" | "pptx" | "text"> = { pdf: "pdf", docx: "docx", pptx: "pptx", txt: "text", md: "text" };
+const KIND_BY_EXT: Record<string, "pdf" | "docx" | "pptx" | "text" | "image"> = {
+  pdf: "pdf",
+  docx: "docx",
+  pptx: "pptx",
+  txt: "text",
+  md: "text",
+  // Photos of notes: one photo is one page, read by a model that can see.
+  jpg: "image",
+  jpeg: "image",
+  png: "image",
+  webp: "image",
+};
 const MIME: Record<string, string> = {
   pdf: "application/pdf",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -39,6 +53,7 @@ const videoBody = z.object({ kind: z.literal("video"), url: z.string().trim().mi
 function looksLike(kind: string, bytes: Uint8Array): boolean {
   if (kind === "pdf") return bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46; // %PDF
   if (kind === "docx" || kind === "pptx") return bytes[0] === 0x50 && bytes[1] === 0x4b; // zip
+  if (kind === "image") return imageMimeOf(bytes) !== null;
   return true;
 }
 
@@ -64,7 +79,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/docume
     if (!(file instanceof File)) throw badRequest("Choose a file to upload.");
     const ext = file.name.split(".").pop()?.toLowerCase() || "";
     const kind = KIND_BY_EXT[ext];
-    if (!kind) throw badRequest("Upload a PDF, Word (.docx), PowerPoint (.pptx) or text file.");
+    if (!kind) throw badRequest("Upload a PDF, Word (.docx), PowerPoint (.pptx) or text file, or a photo of notes (JPEG, PNG or WebP).");
     if (file.size > MAX_MB * 1024 * 1024) {
       throw badRequest(
         process.env.VERCEL === "1" && !process.env.MAX_UPLOAD_MB
@@ -74,6 +89,14 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/docume
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (!looksLike(kind, bytes)) throw badRequest("That file doesn't look like a real " + ext.toUpperCase() + " file.");
+    // A photo is read by the AI straight away, so check now what would stop that, instead of failing later.
+    const mime = kind === "image" ? imageMimeOf(bytes)! : MIME[kind];
+    if (kind === "image") {
+      if (!aiAllowed(user)) throw badRequest(PHOTO_CONSENT_MESSAGE);
+      if (bytes.byteLength > MAX_VISION_BYTES) throw badRequest(`Photos can be up to ${Math.round(MAX_VISION_BYTES / 1024 / 1024)} MB. Take it again at a lower size, or crop it.`);
+      if (!(await visionTarget(space.institutionId))) throw badRequest(NO_VISION_PHOTO);
+      await ensureImageDocumentsSchema();
+    }
     const p = purpose.parse(form.get("purpose") || "material");
     prepareAsked = parsePrepareFlag(form.get("prepare"));
     docPurpose = p;
@@ -83,7 +106,8 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/docume
         insert into documents (space_id, title, kind, purpose, uploaded_by, byte_size, visibility, published_at, published_by)
         values (${spaceId}, ${title}, ${kind}, ${p}, ${user.id}, ${file.size}, ${visibility},
                 ${visibility === "published" ? new Date() : null}, ${visibility === "published" ? user.id : null}) returning id`;
-      await tx`insert into document_files (document_id, mime, bytes) values (${doc.id}, ${MIME[kind]}, ${Buffer.from(bytes)})`;
+      // Photos are stored without their metadata (camera, GPS location): a pupil's photo of notes can say where they live.
+      await tx`insert into document_files (document_id, mime, bytes) values (${doc.id}, ${mime}, ${Buffer.from(kind === "image" ? stripImageMetadata(bytes) : bytes)})`;
       return doc.id;
     });
   } else {

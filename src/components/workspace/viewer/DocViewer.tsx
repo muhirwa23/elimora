@@ -551,6 +551,11 @@ export function DocViewer({ doc, pages, chunks, highlights, refreshHighlights, j
         ) : (
           <div className="flex flex-col gap-4 px-3 py-4 sm:px-6 sm:py-6">
             {doc.kind === "web" && doc.sourceUrl && <WebSourceBar url={doc.sourceUrl} />}
+            {/* A photo of notes: the photo itself above the text read from it. */}
+            {doc.kind === "image" && (
+              // eslint-disable-next-line @next/next/no-img-element -- a private file served by our own API, sized by the browser
+              <img src={`/api/documents/${doc.id}/file`} alt={`Photo: ${doc.title}`} className="mx-auto max-h-[70vh] w-auto max-w-full rounded-xl border border-line object-contain" />
+            )}
             {videoId && doc.sourceUrl && <VideoPlayer ref={player} videoId={videoId} title={doc.title} sourceUrl={doc.sourceUrl} meta={videoMeta} onTime={setVideoNow} />}
             {textGroups.length === 0 && <p className="p-8 text-center text-sm text-muted">We found no text in this document.</p>}
             {textGroups.map((g) => (

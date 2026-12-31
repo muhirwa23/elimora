@@ -1,5 +1,6 @@
 import { db } from "./db";
-import { can, membershipIn, isStaff, type Viewer } from "./auth";
+import { canManageAnyCourse } from "./department-scope";
+import { membershipIn, isStaff, type Viewer } from "./auth";
 import { forbidden, notFound } from "./http";
 import { APP_TIME_ZONE } from "./timezone";
 
@@ -31,7 +32,8 @@ export async function spaceAccess(user: Viewer, spaceId: string): Promise<{ spac
   }
   const m = membershipIn(user, space.institutionId);
   if (!m) throw notFound("Space not found.");
-  if (can(m, { course: ["manage_any"] })) return { space, access: "manage" };
+  // Heads of department manage every course in their own department only (department-scope.ts).
+  if (await canManageAnyCourse(m, space)) return { space, access: "manage" };
   const [member] = await db()<{ role: string }[]>`
     select role from space_members where space_id = ${spaceId} and user_id = ${user.id}`;
   if (!member) throw forbidden(isStaff(m) ? "You aren't assigned to this course." : "Join this course with its code first.");
