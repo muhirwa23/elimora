@@ -19,9 +19,15 @@ export interface ProviderConfig {
   embeddingModel: string | null;
   /** Google Gemini through its OpenAI-compatible endpoint: adds a thinking level and tolerates JSON mode being refused. */
   gemini?: boolean;
-  reasoningEffort?: "minimal" | "low" | "medium" | "high";
+  /** DeepSeek's own API: thinking is switched by reasoning_effort ("none" turns it off). */
+  deepseek?: boolean;
+  reasoningEffort?: "none" | "minimal" | "low" | "medium" | "high";
   /** Tried in order when the chosen model is busy, overloaded or too slow. */
   fallbackModels?: string[];
+  /** Another provider tried when this one fails (its key is refused, it is down or too slow). */
+  fallback?: ProviderConfig;
+  /** Provider that makes embeddings when this one has none (DeepSeek has no embeddings model). */
+  embedWith?: ProviderConfig;
 }
 
 /** Options for one AI call. deadlineMs bounds the whole call, fallbacks included; speed "fast" thinks as little as possible. */
@@ -47,8 +53,12 @@ export const GEMINI_DEFAULT_MODEL = "gemini-3.8-flash";
 export const GEMINI_DEFAULT_EMBEDDING = "gemini-embedding-001";
 /** A lighter model with its own capacity, used when the main one is busy. Override with GEMINI_FALLBACK_MODEL ("none" turns it off). */
 export const GEMINI_DEFAULT_FALLBACK = "gemini-3.5-flash-lite";
+export const DEEPSEEK_BASE_URL = "https://api.deepseek.com";
+/** DeepSeek's low-cost model (DeepSeek's Models & Pricing page, Dec 2026). Override with DEEPSEEK_MODEL. */
+export const DEEPSEEK_DEFAULT_MODEL = "deepseek-flash";
 type Env = Record<string, string | undefined>;
 const EFFORTS = ["minimal", "low", "medium", "high"] as const;
+const DEEPSEEK_EFFORTS = ["none", "low", "medium", "high"] as const;
 
 export function isGeminiUrl(baseUrl: string): boolean {
   try {
@@ -86,8 +96,43 @@ export function geminiProvider(env: Env = process.env): ProviderConfig | null {
   };
 }
 
+/**
+ * Server-wide DeepSeek model for text work (answers, quizzes, lessons, exams, adaptive steps), read from server
+ * settings only: DEEPSEEK_API (or DEEPSEEK_API_KEY) required, DEEPSEEK_MODEL optional (comma list, first is the
+ * default), DEEPSEEK_REASONING_EFFORT optional ("none" by default: thinking off, so answers start quickly).
+ * DeepSeek has no embeddings model, so search embeddings stay with Gemini.
+ */
+export function deepseekProvider(env: Env = process.env): ProviderConfig | null {
+  const apiKey = (env.DEEPSEEK_API || env.DEEPSEEK_API_KEY)?.trim();
+  if (!apiKey) return null;
+  const models = (env.DEEPSEEK_MODEL || DEEPSEEK_DEFAULT_MODEL).split(",").map((m) => m.trim()).filter(Boolean);
+  const effort = (env.DEEPSEEK_REASONING_EFFORT ?? "none").trim().toLowerCase();
+  return {
+    source: "environment",
+    name: "DeepSeek",
+    baseUrl: env.DEEPSEEK_BASE_URL?.trim() || DEEPSEEK_BASE_URL,
+    apiKey,
+    models: models.map((id) => ({ id, label: id })),
+    defaultModel: models[0] ?? DEEPSEEK_DEFAULT_MODEL,
+    embeddingModel: null,
+    deepseek: true,
+    reasoningEffort: (DEEPSEEK_EFFORTS as readonly string[]).includes(effort) ? (effort as ProviderConfig["reasoningEffort"]) : "none",
+    fallbackModels: [],
+  };
+}
+
+/**
+ * The server default. DeepSeek answers text requests when its key is set, with Gemini behind it: Gemini takes
+ * over when DeepSeek fails, and keeps making search embeddings. Voice, YouTube and images use Gemini directly.
+ */
 export function envProvider(env: Env = process.env): ProviderConfig | null {
   const gemini = geminiProvider(env);
+  const deepseek = deepseekProvider(env);
+  if (deepseek) {
+    return gemini
+      ? { ...deepseek, embeddingModel: gemini.embeddingModel, embedWith: gemini, fallback: gemini }
+      : deepseek;
+  }
   if (gemini) return gemini;
   return genericEnvProvider(env);
 }
@@ -180,6 +225,7 @@ async function logUsage(meta: CallMeta, model: string, usage?: { prompt_tokens?:
 
 /** Extra request fields per provider. Gemini 3 models always think; a low level keeps answers quick and cheap. */
 function extras(p: ProviderConfig, speed?: CallOptions["speed"]): Record<string, unknown> {
+  if (p.deepseek) return { reasoning_effort: p.reasoningEffort ?? "none" };
   if (!p.gemini || !p.reasoningEffort) return {};
   return { reasoning_effort: speed === "fast" ? "minimal" : p.reasoningEffort };
 }
@@ -283,7 +329,44 @@ function jsonModeRefused(err: unknown): boolean {
   return statusOf(err) === 400 && /response_format|json_object|json mode|response_mime_type/i.test(err instanceof Error ? err.message : String(err));
 }
 
+/** Share of the time budget the first provider gets when another stands behind it. */
+const PRIMARY_SHARE = 0.6;
+
+function logProviderFallback(p: ProviderConfig, err: unknown) {
+  // Never the prompt, the answer or the key.
+  console.warn(JSON.stringify({ ai: "provider-fallback", from: p.name, to: p.fallback?.name, status: statusOf(err) ?? (err as { constructor?: { name?: string } })?.constructor?.name ?? "error" }));
+}
+
+/**
+ * Streams an answer from the provider, or from its fallback provider when the first one fails before any words
+ * arrive (a refused key, an outage, a timeout). Once words flow, the answer comes from that provider to the end.
+ */
 export async function* streamChat(
+  p: ProviderConfig,
+  meta: CallMeta,
+  messages: ChatMessage[],
+  opts: CallOptions = {},
+): AsyncGenerator<string> {
+  if (!p.fallback) {
+    yield* streamChatOnce(p, meta, messages, opts);
+    return;
+  }
+  const deadline = opts.deadlineMs ?? 45_000;
+  const first = streamChatOnce(p, meta, messages, { ...opts, deadlineMs: Math.round(deadline * PRIMARY_SHARE) });
+  let head: IteratorResult<string>;
+  try {
+    head = await first.next();
+  } catch (err) {
+    logProviderFallback(p, err);
+    yield* streamChatOnce(p.fallback, meta, messages, { ...opts, model: null, deadlineMs: deadline });
+    return;
+  }
+  if (head.done) return;
+  yield head.value;
+  yield* first;
+}
+
+async function* streamChatOnce(
   p: ProviderConfig,
   meta: CallMeta,
   messages: ChatMessage[],
@@ -321,6 +404,22 @@ export async function* streamChat(
 }
 
 export async function complete(
+  p: ProviderConfig,
+  meta: CallMeta,
+  messages: ChatMessage[],
+  opts: CallOptions & { json?: boolean } = {},
+): Promise<string> {
+  if (!p.fallback) return completeOnce(p, meta, messages, opts);
+  const deadline = opts.deadlineMs ?? 90_000;
+  try {
+    return await completeOnce(p, meta, messages, { ...opts, deadlineMs: Math.round(deadline * PRIMARY_SHARE) });
+  } catch (err) {
+    logProviderFallback(p, err);
+    return completeOnce(p.fallback, meta, messages, { ...opts, model: null, deadlineMs: deadline });
+  }
+}
+
+async function completeOnce(
   p: ProviderConfig,
   meta: CallMeta,
   messages: ChatMessage[],
@@ -394,7 +493,8 @@ export async function completeJson<T>(
   throw new Error(`The AI model returned an unexpected format (${lastErr.slice(0, 200)})`);
 }
 
-export async function embed(p: ProviderConfig, meta: CallMeta, texts: string[]): Promise<number[][] | null> {
+export async function embed(provider: ProviderConfig, meta: CallMeta, texts: string[]): Promise<number[][] | null> {
+  const p = provider.embedWith ?? provider;
   if (!p.embeddingModel || !texts.length) return null;
   const res = await clientFor(p).embeddings.create({ model: p.embeddingModel, input: texts }, { timeout: 20_000, maxRetries: 1 });
   await logUsage(meta, p.embeddingModel, { prompt_tokens: res.usage?.prompt_tokens, completion_tokens: 0 });
