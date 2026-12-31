@@ -1,5 +1,5 @@
 import type { Question } from "./schemas";
-import { gradeFree, gradeObjective, type Answer, type QuestionResult } from "./exam";
+import { gradeFree, gradeObjective, marksOf, type Answer, type QuestionResult } from "./exam";
 import { updateMastery } from "../learning";
 
 export interface GradedAttempt {
@@ -45,7 +45,11 @@ export async function gradeAttempt(
   };
 }
 
-/** Removes answers and explanations so a question can be shown during a test. */
+/**
+ * Removes answers, explanations and the lecturer's review tick so a question can be shown during a test.
+ * Kept for students: the prompt, options, type, concept, difficulty, marks and the topic tag (the syllabus unit says
+ * what is examined, not the answer).
+ */
 export function redactQuestion(q: Question) {
   const { explanation: _e, pages: _p, ...rest } = q as Question & Record<string, unknown>;
   void _e;
@@ -56,5 +60,92 @@ export function redactQuestion(q: Question) {
   delete out.accept;
   delete out.modelAnswer;
   delete out.keyPoints;
+  delete out.reviewed;
   return out;
+}
+
+/** A question with only the lecturer's review tick removed: what a student sees once their feedback is open. */
+export function withoutReviewTick(q: Question): Question {
+  const out = { ...q } as Question & { reviewed?: boolean };
+  delete out.reviewed;
+  return out;
+}
+
+export interface MarkSchemeRow {
+  number: number;
+  type: Question["type"];
+  prompt: string;
+  topic?: string;
+  concept: string;
+  marks: number;
+  /** The correct answer in words: the option(s), True/False, or the expected word(s). Written answers: the model answer. */
+  answer: string;
+  /** Other answers accepted (fill in the blank). */
+  accepted: string[];
+  /** Points a full written answer makes. */
+  keyPoints: string[];
+  explanation: string;
+}
+
+const LETTERS = "ABCDEFG";
+
+/** The mark scheme of an exam: every question with its answer, accepted answers, key points and marks, and the total. */
+export function markScheme(questions: Question[]): { rows: MarkSchemeRow[]; total: number } {
+  const rows = questions.map((q, i): MarkSchemeRow => {
+    const base = { number: i + 1, type: q.type, prompt: q.prompt, concept: q.concept, marks: marksOf(q), explanation: q.explanation, accepted: [] as string[], keyPoints: [] as string[], ...(q.topic ? { topic: q.topic } : {}) };
+    switch (q.type) {
+      case "mcq":
+        return { ...base, answer: q.options[q.answer] !== undefined ? `${LETTERS[q.answer]}. ${q.options[q.answer]}` : "" };
+      case "multi":
+        return { ...base, answer: q.answers.filter((a) => q.options[a] !== undefined).map((a) => `${LETTERS[a]}. ${q.options[a]}`).join("; ") };
+      case "tf":
+        return { ...base, answer: q.answer ? "True" : "False" };
+      case "fill":
+        return { ...base, answer: q.answer, accepted: q.accept.filter((a) => a.trim() && a.trim().toLowerCase() !== q.answer.trim().toLowerCase()) };
+      case "free":
+        return { ...base, answer: q.modelAnswer, keyPoints: q.keyPoints };
+    }
+  });
+  return { rows, total: rows.reduce((n, r) => n + r.marks, 0) };
+}
+
+export interface TopicResult {
+  topic: string;
+  /** Average score as a share of the marks, 0..100. */
+  percent: number;
+  /** Marked answers counted. */
+  answers: number;
+}
+
+/**
+ * The class's average per topic tag over handed-in attempts. Answers still held for the teacher are left out, and
+ * questions without a topic aren't counted. Attempts whose results don't line up with the questions are skipped.
+ */
+export function topicAverages(questions: Question[], attempts: { results: { results?: { score: number; max: number; pending?: boolean }[] } | null }[]): TopicResult[] {
+  const by = new Map<string, { score: number; max: number; n: number }>();
+  for (const a of attempts) {
+    const rs = a.results?.results;
+    if (!rs || rs.length !== questions.length) continue;
+    rs.forEach((r, i) => {
+      const topic = questions[i]?.topic;
+      if (!topic || r.pending || !(r.max > 0)) return;
+      const t = by.get(topic) ?? { score: 0, max: 0, n: 0 };
+      t.score += r.score;
+      t.max += r.max;
+      t.n += 1;
+      by.set(topic, t);
+    });
+  }
+  return [...by.entries()]
+    .map(([topic, t]) => ({ topic, percent: Math.round((t.score / t.max) * 100), answers: t.n }))
+    .sort((x, y) => x.percent - y.percent || x.topic.localeCompare(y.topic));
+}
+
+/**
+ * A mock attempt's results while its time is still running: the total stays, but per-question results, feedback and
+ * weak topics are removed until feedbackAt.
+ */
+export function hideMockResults<R extends { results?: unknown[]; weakConcepts?: unknown[] }>(results: R | null, feedbackAt: string | null): (Omit<R, "results" | "weakConcepts"> & { results: []; weakConcepts: []; feedbackHidden: true; feedbackAt: string | null }) | null {
+  if (!results) return null;
+  return { ...results, results: [], weakConcepts: [], feedbackHidden: true, feedbackAt };
 }

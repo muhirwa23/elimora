@@ -36,6 +36,8 @@ import type { z } from "zod";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { estimateSpeechMs, speechSupported, splitForSpeech, stopAll, unlockSpeech } from "@/lib/client/speech";
+import { forgetLabWork } from "../labs/labWork";
+import { HeightHold } from "./steadyHeight";
 import { onVoiceStatus, prepareVoiceAhead, speakWithVoice, testVoice, unlockVoice, voiceStatus, type VoiceStatus } from "@/lib/client/voice";
 import { whiteboardStepSchema, type CheckQuestion, type whiteboardSchema } from "@/lib/study/schemas";
 import { Button, cn, ErrorNote, Pages } from "@/components/ui";
@@ -52,7 +54,21 @@ const SPEEDS = [0.75, 1, 1.25, 1.5] as const;
 
 // The tutor's voice: the server's voice (Gemini) when set up, otherwise the device's own voice.
 const narrator: Narrator = {
-  speak: (text, o) => speakWithVoice(text, { rate: o.rate, muted: o.muted, full: o.full, from: o.from, onBoundary: o.onBoundary, onStart: o.onStart, onEnd: o.onEnd }),
+  speak: (text, o) =>
+    speakWithVoice(text, {
+      rate: o.rate,
+      muted: o.muted,
+      full: o.full,
+      from: o.from,
+      onBoundary: o.onBoundary,
+      onStart: o.onStart,
+      onEnd: o.onEnd,
+      onPlaying: o.onPlaying,
+      onWaiting: o.onWaiting,
+      onDuration: o.onDuration,
+      onBlocked: o.onBlocked,
+      onPaused: o.onPaused,
+    }),
   estimate: (text, rate) => estimateSpeechMs(text, rate),
 };
 
@@ -101,6 +117,53 @@ function useSize<T extends HTMLElement>() {
     return () => ro.disconnect();
   }, []);
   return [ref, size] as const;
+}
+
+const NOT_TYPED = new Set(["button", "checkbox", "radio", "range", "submit", "reset", "file", "color", "image"]);
+const isTextField = (el: EventTarget | Element | null) =>
+  el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !NOT_TYPED.has(el.type)) || (el instanceof HTMLElement && el.isContentEditable);
+
+/**
+ * The board's height, held still while the student types in a lab (see steadyHeight.ts for when the hold ends:
+ * after typing, when Android's Back closes the keyboard, and at once when the phone is turned).
+ */
+function useSteadyHeight(height: number, width: number): number {
+  const [steady, setSteady] = useState(height);
+  const [hold] = useState(
+    () =>
+      new HeightHold({
+        take: setSteady,
+        viewport: () => ({ visible: window.visualViewport?.height ?? window.innerHeight, inner: window.innerHeight }),
+      }),
+  );
+  useEffect(() => {
+    hold.measured(height, width);
+  }, [hold, height, width]);
+  useEffect(() => {
+    const onIn = (e: FocusEvent) => {
+      if (isTextField(e.target)) hold.hold();
+    };
+    // Tapping a field that still has the focus (after Back closed the keyboard) brings the keyboard up again with no
+    // focus event: hold the height before it comes.
+    const onDown = (e: PointerEvent) => {
+      if (isTextField(e.target) && e.target === document.activeElement) hold.hold();
+    };
+    const onOut = () => hold.focusOut(() => isTextField(document.activeElement));
+    const onViewport = () => hold.viewportChanged();
+    const vv = window.visualViewport;
+    document.addEventListener("focusin", onIn);
+    document.addEventListener("focusout", onOut);
+    document.addEventListener("pointerdown", onDown, true);
+    vv?.addEventListener("resize", onViewport);
+    return () => {
+      hold.dispose();
+      document.removeEventListener("focusin", onIn);
+      document.removeEventListener("focusout", onOut);
+      document.removeEventListener("pointerdown", onDown, true);
+      vv?.removeEventListener("resize", onViewport);
+    };
+  }, [hold]);
+  return steady;
 }
 
 interface RecognitionLike {
@@ -159,6 +222,8 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
             keepalive: true,
           }).then((r) => r.text()).catch(() => undefined);
         },
+        // A fresh run of the lesson (Start, Restart lesson): the labs come back empty, not with the last run's work.
+        onNewRun: forgetLabWork,
         onCheckAnswer: ({ step, choice }) => {
           void fetch(`/api/study-sets/${set.id}/check`, {
             method: "POST",
@@ -233,8 +298,12 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
     if (upcoming) prepareVoiceAhead(upcoming.split("\u0000"));
   }, [upcoming]);
   useEffect(() => {
+    // Leaving the tab pauses the lesson; coming back plays it on from the sentence it stopped in.
     const onHide = () => {
-      if (document.visibilityState === "hidden") engine.pause();
+      if (document.visibilityState === "hidden") {
+        engine.hide();
+        stopAll();
+      } else engine.show();
     };
     document.addEventListener("visibilitychange", onHide);
     return () => {
@@ -388,8 +457,10 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
       className={cn(
         "relative flex flex-col overflow-hidden bg-cream text-ink outline-none",
         focus ? "fixed inset-0 z-[80]" : "h-full min-h-[min(64svh,460px)] rounded-2xl border border-line shadow-[var(--shadow-soft)]",
-        st.status === "paused" && "wb-paused",
+        // Writing waits while paused, and while the step's voice hasn't started yet or is buffering.
+        (st.status === "paused" || !st.inkRunning) && "wb-paused",
       )}
+      data-wb-ink={st.inkRunning ? "running" : "held"}
       aria-label={`Whiteboard lesson: ${content.title}`}
       role="region"
     >
@@ -605,7 +676,11 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
         {started && (
           <div ref={dockStackRef} data-wb-dock-stack className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2 px-3 sm:bottom-4">
             <div className="pointer-events-auto w-full max-w-[560px]">
-              <VoiceNotice sound={st.sound} captions={captions} onCaptions={() => setCaptions(true)} />
+              {st.blocked && st.status === "paused" ? (
+                <TapToContinue onTap={toggle} />
+              ) : (
+                <VoiceNotice sound={st.sound} captions={captions} onCaptions={() => setCaptions(true)} />
+              )}
             </div>
 
             {/* "Follow tutor" pill: only while the student has moved away from the tutor's board */}
@@ -1064,6 +1139,7 @@ function Board({
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [stageRef, stage] = useSize<HTMLDivElement>();
+  const steadyHeight = useSteadyHeight(stage.height, stage.width);
   const width = stage.width;
   const narrow = width > 0 && width < 560;
   const done = st.status === "done";
@@ -1116,7 +1192,7 @@ function Board({
   // out again every time the captions change length.
   const [dockRoom, setDockRoom] = useState(150);
   if (bottomInset + 20 > dockRoom) setDockRoom(bottomInset + 36);
-  const writeHeight = stage.height - dockRoom;
+  const writeHeight = steadyHeight - dockRoom;
   const sig = `${cols}:${Math.round(width / 8)}:${Math.round(writeHeight / 16)}`;
   const placed = useMemo(() => (layout.sig === sig ? layout.map : new Map<string, Slot>()), [layout, sig]);
   const blocks = useMemo<BoardBlock[]>(() => {
@@ -1952,7 +2028,7 @@ function BottomDock({
   return (
     <div className="pointer-events-auto w-full max-w-[560px] rounded-2xl border border-line/90 bg-paper/95 p-2 shadow-[var(--shadow-lift)] backdrop-blur-xl" data-wb-dock data-wb-voice-mode={voiceMode ? "on" : "off"}>
       {captions && (
-        <div className="flex items-start justify-between gap-2.5 px-2 pb-2 pt-0.5" data-wb-caption>
+        <div className="flex items-start justify-between gap-2.5 px-2 pb-2 pt-0.5" data-wb-caption data-wb-char={st.charIndex}>
           <p className={cn("min-w-0 flex-1 text-[13px] leading-[1.45] text-ink-2", !expandedCaption && "line-clamp-2")}>
             {captionBody}
           </p>
@@ -2290,6 +2366,21 @@ function OptionsPopover({
 
 function useVoiceStatus(): VoiceStatus {
   return useSyncExternalStore(onVoiceStatus, voiceStatus, voiceStatus);
+}
+
+/** The browser wouldn't play the voice without a tap (back from another app, say): one tap carries on. */
+function TapToContinue({ onTap }: { onTap: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onTap}
+      data-wb-tap-to-continue
+      className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-moss/40 bg-lime px-3 py-2 text-[14px] font-semibold text-ink shadow-[var(--shadow-soft)] hover:bg-lime-2"
+    >
+      <Play className="size-4 fill-current" strokeWidth={1.75} />
+      Tap to continue the lesson
+    </button>
+  );
 }
 
 /** Says plainly when no voice can play (captions carry the lesson), and when the device voice stands in. */

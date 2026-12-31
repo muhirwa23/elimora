@@ -110,6 +110,9 @@ await step("setup via API", async () => {
   });
   examId = (await json(req, "POST", `/api/spaces/${spaceId}/exams`, { title: "Cells mock exam", sourceDocumentIds: [docId], settings: { count: 6, types: ["mcq", "fill", "tf"], timeLimitMinutes: 20 } })).id;
   await waitFor(async () => (await json(req, "GET", `/api/exams/${examId}`)).exam.status === "ready");
+  // A class exam can only be shared once the lecturer has checked every question (Phase 1).
+  const ready = (await json(req, "GET", `/api/exams/${examId}`)).exam;
+  await json(req, "POST", `/api/exams/${examId}/check-all`, { count: ready.questions.length });
   await json(req, "PATCH", `/api/exams/${examId}`, { published: true });
   log("space", spaceId, "doc", docId, "code", joinCode);
 });

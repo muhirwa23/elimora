@@ -11,6 +11,7 @@ import { kickJobs } from "@/lib/background";
 export const maxDuration = 300;
 import { KIND_LABEL, STUDY_KINDS } from "@/lib/study/schemas";
 import { assertStudyToolsAllowed } from "@/lib/integrity";
+import { claimDefaultSet } from "@/lib/setup";
 
 const body = z.object({
   kind: z.enum(STUDY_KINDS),
@@ -44,8 +45,12 @@ export const POST = route(async (req, ctx: RouteContext<"/api/documents/[id]/stu
   const [doc] = await sql<{ status: string; title: string }[]>`select status, title from documents where id = ${id}`;
   if (doc.status !== "ready") throw badRequest("This document is still being read. Try again in a moment.");
   const hasOptions = Object.keys(input.options).length > 0;
+  // A student in a class course reuses only a checked set or one of their own, never a classmate's unchecked one.
+  const learnerUserId = space.kind === "class" && access === "learn" ? user.id : undefined;
   if (!input.fresh && !hasOptions) {
-    const [existing] = await sql`select id from study_sets where document_id = ${id} and kind = ${input.kind} and status <> 'failed' order by created_at desc limit 1`;
+    const [existing] = await sql`select id from study_sets where document_id = ${id} and kind = ${input.kind} and status <> 'failed'
+      and (${!learnerUserId} or approved_at is not null or created_by = ${learnerUserId ?? null})
+      order by created_at desc limit 1`;
     if (existing) return Response.json({ id: existing.id, existing: true });
   }
   await rateLimit(`ai-study-set:${user.id}`, 10, 10 * 60_000);
@@ -53,11 +58,22 @@ export const POST = route(async (req, ctx: RouteContext<"/api/documents/[id]/stu
     const [n] = await sql`select count(*)::int as n from study_sets where document_id = ${id} and created_by = ${user.id} and created_at > now() - interval '1 day'`;
     if (n.n >= 12) throw forbidden("You've made a lot of study sets today. Use the ones already made, or try again tomorrow.");
   }
+  const approve = space.kind === "personal" || access === "manage";
+  if (!input.fresh && !hasOptions) {
+    // The shared default set: made under a lock, so a click while the lecturer's preparation queues the same
+    // set (or two clicks at once) reuses one set instead of making two.
+    const set = await claimDefaultSet({ spaceId: space.id, documentId: id, kind: input.kind, userId: user.id, approveNew: approve, anyOptions: true, learnerUserId });
+    if (!set.created) return Response.json({ id: set.id, existing: true });
+    await enqueue("study_set", { setId: set.id });
+    kickJobs();
+    await recordActivity(user.id, space.id);
+    return Response.json({ id: set.id, existing: false });
+  }
   const title = `${KIND_LABEL[input.kind]}${input.options.focus ? `: ${input.options.focus}` : ""}`;
   const [set] = await sql`
     insert into study_sets (space_id, document_id, kind, title, options, created_by, approved_at, approved_by)
     values (${space.id}, ${id}, ${input.kind}, ${title}, ${sql.json(input.options as never)}, ${user.id},
-            ${space.kind === "personal" || access === "manage" ? new Date() : null}, ${space.kind === "personal" || access === "manage" ? user.id : null})
+            ${approve ? new Date() : null}, ${approve ? user.id : null})
     returning id`;
   await enqueue("study_set", { setId: set.id });
   kickJobs();

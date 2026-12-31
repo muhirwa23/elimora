@@ -336,3 +336,43 @@ describe("autonomous lab selection, difficulty and closed-loop tracking", () => 
     await teacher.client.req("PATCH", `/api/spaces/${course}/adaptive`, { focus: [] });
   });
 });
+
+describe("unchecked sets stay with their maker", () => {
+  it("a classmate's unchecked lesson or flashcards never become another student's step, nor the lecturer's catalog", async () => {
+    const B = await newInstitution("university", "Unchecked Sets University");
+    const tB = await addPerson(B.owner, "teacher");
+    const maker = await addPerson(B.owner, "student");
+    const other = await addPerson(B.owner, "student");
+    const c = await B.owner.post("/api/institution/courses", { name: "Physics", courseCode: "PHY1", teacherIds: [await uid(tB)] });
+    const cid = c.body.id as string;
+    await tB.client.post(`/api/institution/courses/${cid}/students`, { userIds: [await uid(maker), await uid(other)] });
+    const d = await tB.client.req("POST", `/api/spaces/${cid}/documents`, { kind: "text", title: "Motion", text: "Speed is distance over time. ".repeat(20) });
+    for (let i = 0; i < 40 && (await tB.client.get(`/api/documents/${d.body.id}`)).body?.document?.status !== "ready"; i++) await new Promise((x) => setTimeout(x, 300));
+    const t = await uid(tB);
+    const m = await uid(maker);
+    const [{ id: checked }] = await sql<{ id: string }[]>`insert into study_sets (space_id, document_id, kind, title, status, content, created_by, approved_at, approved_by, created_at)
+      values (${cid}, ${d.body.id}, 'whiteboard', 'Lesson', 'ready', ${sql.json({ title: "Motion", sections: [{ title: "Speed", steps: [{ say: "Speed.", board: [], pages: [1] }] }] })}, ${t}, now(), ${t}, now() - interval '1 hour') returning id`;
+    const [{ id: unchecked }] = await sql<{ id: string }[]>`insert into study_sets (space_id, document_id, kind, title, status, content, created_by)
+      values (${cid}, ${d.body.id}, 'whiteboard', 'My lesson', 'ready', ${sql.json({ title: "Mine", sections: [{ title: "Secret idea", steps: [{ say: "Mine.", board: [], pages: [1] }] }] })}, ${m}) returning id`;
+    await sql`insert into study_sets (space_id, document_id, kind, title, status, content, created_by)
+      values (${cid}, ${d.body.id}, 'flashcards', 'My cards', 'ready', ${sql.json({ cards: [{ front: "Q", back: "A", concept: "Card only idea" }] })}, ${m})`;
+
+    const r = await other.client.get(`/api/spaces/${cid}/next`);
+    expect(r.status).toBe(200);
+    const all = [r.body.chosen, ...r.body.alternatives];
+    expect(all.some((st: { action?: { setId?: string } }) => st.action?.setId === unchecked)).toBe(false);
+    expect(r.body.chosen.action).toMatchObject({ type: "lesson", setId: checked });
+    expect(JSON.stringify(r.body)).not.toMatch(/Secret idea|Card only idea/);
+
+    const lecturer = await tB.client.get(`/api/spaces/${cid}/adaptive`);
+    expect(lecturer.status).toBe(200);
+    const keys = lecturer.body.concepts.map((x: { key: string }) => x.key);
+    expect(keys).toContain("speed");
+    expect(JSON.stringify(lecturer.body.concepts)).not.toMatch(/Secret idea|Card only idea/i);
+
+    // The maker still gets their own lesson.
+    const mine = await maker.client.get(`/api/spaces/${cid}/next`);
+    expect(mine.status).toBe(200);
+    expect(JSON.stringify(mine.body)).toMatch(/Secret idea|Card only idea/);
+  });
+});

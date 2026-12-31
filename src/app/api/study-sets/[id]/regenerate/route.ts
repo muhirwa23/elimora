@@ -16,7 +16,7 @@ export const POST = route(async (_req, ctx: RouteContext<"/api/study-sets/[id]/r
   const [set] = await db()<{ spaceId: string; documentId: string | null; createdBy: string; status: string; hasContent: boolean }[]>`
     select space_id, document_id, created_by, status, content is not null as has_content from study_sets where id = ${id}`;
   if (!set) throw notFound();
-  const { access } = await studySetAccess(user, set);
+  const { access } = await studySetAccess(user, set, id);
   if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent before you can use AI study tools.");
   await assertStudyToolsAllowed(user, set.spaceId);
   if (access !== "manage" && set.createdBy !== user.id) throw forbidden("Ask your lecturer to remake shared study sets.");

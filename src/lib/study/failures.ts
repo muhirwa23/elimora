@@ -1,4 +1,5 @@
 import { db } from "../db";
+import { ensureSetupSchema } from "../schema-0019";
 
 export async function markFailed(kind: string, payload: Record<string, unknown>, message: string) {
   const msg = message.slice(0, 500);
@@ -21,7 +22,8 @@ export async function expireIfStuck(setId: string): Promise<boolean> {
     where id = ${setId} and status in ('queued', 'running') and updated_at < now() - (${STUCK_AFTER_MINUTES} || ' minutes')::interval
     returning id`;
   if (!rows.length) return false;
-  await sql`update jobs set status = 'failed', last_error = 'expired: took too long'
+  await ensureSetupSchema(); // jobs.finished_at (migration 0019)
+  await sql`update jobs set status = 'failed', finished_at = now(), last_error = 'expired: took too long'
     where kind = 'study_set' and payload->>'setId' = ${setId} and status in ('queued', 'running')`;
   return true;
 }
@@ -47,7 +49,8 @@ export async function remakeState(setId: string): Promise<RemakeState | null> {
   if (job.status === "failed") return { status: "failed", error: job.lastError, jobId: Number(job.id) };
   if (job.stale) {
     const msg = "Making the new version took too long. Please try again.";
-    await sql`update jobs set status = 'failed', last_error = ${msg} where id = ${job.id} and status in ('queued', 'running')`;
+    await ensureSetupSchema(); // jobs.finished_at (migration 0019)
+    await sql`update jobs set status = 'failed', finished_at = now(), last_error = ${msg} where id = ${job.id} and status in ('queued', 'running')`;
     return { status: "failed", error: msg, jobId: Number(job.id) };
   }
   return { status: "making", error: null, jobId: Number(job.id) };

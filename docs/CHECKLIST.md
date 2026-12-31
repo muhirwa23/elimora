@@ -170,3 +170,13 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [x] The board gives diagrams and equations the column width on their first drawing, so a step is placed at its final height.
 - [x] Lesson writer told a quick question must make the student think, not repeat the card just written (prompt rule; not checkable by a test).
 - Board browser test now also runs a 500px phone and checks equations, diagram labels and diagram text size.
+
+## Phase 1: pilot-ready (Dec 31)
+- [x] Class view "This week": 5 most misunderstood ideas (vs last week), students who need help with reasons (one rule, src/lib/classview.ts HELP_RULE), AI use in the course; CSV; dean/coordinator "This week" page across courses with department filter. Lecturer views only show mistake texts the app wrote (safeMistakeText), never students' own words.
+- [x] Exam questions: lecturer checks, edits, deletes or replaces each question; a class exam can't be shared until every question is checked; REB topic tags for school courses (from the syllabus if uploaded); marks per question and a printable mark scheme; timed mock mode (tutor off, feedback and mark scheme after the time, answers kept out of memory until then).
+- [x] Unchecked study sets in a class are visible only to their maker and lecturers (lists, direct links, adaptive picks, flashcard review).
+- [x] Course set-up: "Get it ready for students" on upload makes a lesson, quiz and flashcards; readiness checklist on the course and teach pages; time to ready recorded (migration 0019) with a 30-day median API for the team console.
+- [x] Voice sync: drawing starts when the voice really starts, re-planned to the real audio length, pauses while audio buffers, captions follow the audio clock, lesson resumes after leaving the app, "Tap to continue" when the phone pauses audio, fallback to the device voice when audio never starts.
+- [x] Labs on phones (Muhirwa's report): typing kept when the keyboard opens, Python download with progress and a stall limit instead of 90 s, cached once; lab specs from DeepSeek read correctly; checks exact for whole-number sheets, no wrong answers accepted by loose matching.
+- [ ] Real Android phone check of labs, voice sync and the new screens (simulated only so far).
+- [ ] Pilot test: one university and two schools for a term; lecturers report time saved.

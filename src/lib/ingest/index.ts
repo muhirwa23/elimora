@@ -147,6 +147,10 @@ export async function runIngest(documentId: string): Promise<void> {
     await tx`update documents set status = 'ready', page_count = ${parsed.pages.length}, title = ${betterTitle} where id = ${documentId}`;
   });
 
+  // Course set-up: notes when it was read, and queues the lesson, quiz and flashcards a lecturer asked for.
+  const { afterIngestReady } = await import("../setup");
+  await afterIngestReady(documentId, aiOk);
+
   // Embeddings are optional; keyword search works without them. A minor's upload waits for consent: its chunks
   // stay without embeddings (that is the mark) and embedAfterConsent fills them in once consent is recorded.
   if (aiOk) await embedDocument(documentId);

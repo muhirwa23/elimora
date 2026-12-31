@@ -14,6 +14,7 @@ import { canWatchVideos, parsePastedTranscript, watchUrl, youTubeId } from "@/li
 import { ensureVideoKind } from "@/lib/ingest/schema-ensure";
 import { VIDEO_DEFAULT_TITLE } from "@/lib/ingest/youtube";
 import { VIDEO_CONSENT_MESSAGE } from "@/lib/ingest";
+import { parsePrepareFlag, requestPrepare, shouldPrepareOnUpload } from "@/lib/setup";
 
 const DEFAULT_MAX_UPLOAD_MB = process.env.VERCEL === "1" ? 4 : 50;
 const parsedMaxUploadMb = Number(process.env.MAX_UPLOAD_MB);
@@ -53,6 +54,9 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/docume
   const sql = db();
   const type = req.headers.get("content-type") || "";
   let documentId: string;
+  // "Get it ready for students": the lecturer's choice, sent with the upload (only acted on for course material).
+  let prepareAsked = false;
+  let docPurpose: "material" | "past_paper" | "syllabus" = "material";
 
   if (type.includes("multipart/form-data")) {
     const form = await req.formData();
@@ -71,6 +75,8 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/docume
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (!looksLike(kind, bytes)) throw badRequest("That file doesn't look like a real " + ext.toUpperCase() + " file.");
     const p = purpose.parse(form.get("purpose") || "material");
+    prepareAsked = parsePrepareFlag(form.get("prepare"));
+    docPurpose = p;
     const title = String(form.get("title") || file.name).slice(0, 160);
     documentId = await sql.begin(async (tx) => {
       const [doc] = await tx<{ id: string }[]>`
@@ -82,8 +88,10 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/docume
     });
   } else {
     const json = await req.json().catch(() => null);
+    prepareAsked = parsePrepareFlag(json?.prepare);
     if (json?.kind === "video") {
       const input = videoBody.parse(json);
+      docPurpose = input.purpose;
       const id = youTubeId(input.url);
       if (!id) throw badRequest("Paste a YouTube video link, like https://www.youtube.com/watch?v=… or https://youtu.be/…");
       const pasted = input.transcript?.trim() ? parsePastedTranscript(input.transcript) : [];
@@ -102,6 +110,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/docume
       });
     } else if (json?.kind === "web") {
       const input = webBody.parse(json);
+      docPurpose = input.purpose;
       try {
         await assertPublicUrl(input.url);
       } catch (err) {
@@ -114,6 +123,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/docume
       documentId = doc.id;
     } else {
       const input = textBody.parse(json);
+      docPurpose = input.purpose;
       const bytes = Buffer.from(input.text, "utf8");
       documentId = await sql.begin(async (tx) => {
         const [doc] = await tx<{ id: string }[]>`
@@ -125,9 +135,12 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/docume
       });
     }
   }
+  // Never for a student's upload, a personal library, a syllabus or past paper, or a minor without consent.
+  const prepare = shouldPrepareOnUpload({ spaceKind: space.kind, access, purpose: docPurpose, aiAllowed: aiAllowed(user), requested: prepareAsked });
+  if (prepare) await requestPrepare(documentId, user.id, true);
   await enqueue("ingest", { documentId });
   kickJobs();
   await recordActivity(user.id, spaceId);
-  await audit(user, "document.add", { documentId, spaceId, visibility }, space.institutionId);
-  return Response.json({ id: documentId });
+  await audit(user, "document.add", { documentId, spaceId, visibility, prepare }, space.institutionId);
+  return Response.json({ id: documentId, prepare });
 });

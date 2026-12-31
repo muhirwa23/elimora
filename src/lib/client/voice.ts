@@ -18,18 +18,39 @@ export interface VoiceOptions {
   /** With from: the whole text. A resumed step restarts at the beginning of its sentence, using the same audio. */
   full?: string;
   from?: number;
+  /** The audio plays again after buffering (onStart is the first time it really plays). */
+  onPlaying?: () => void;
+  /** The audio stopped to buffer: drawing and captions wait for it. */
+  onWaiting?: () => void;
+  /** How long the voice will really speak from now (ms), once the audio's real length is known. */
+  onDuration?: (ms: number) => void;
+  /**
+   * The browser won't play without a tap (after coming back to the tab, say). When given, the step stops and waits
+   * for a tap instead of going on with the device voice, which the browser would block too.
+   */
+  onBlocked?: () => void;
+  /**
+   * The phone paused the audio itself mid-step (another app took the sound, headphones came out) while the page is
+   * on screen. When given, the step stops there and waits for a tap; without it, onBlocked is told instead.
+   */
+  onPaused?: () => void;
 }
 
 type Mode = "unknown" | "server" | "device";
 let mode: Mode = "unknown";
 /** Per step text: its signed address, and whether its audio is ready (resolves when prepare answers). */
-const prepared = new Map<string, { path: string | null; ready: Promise<boolean> }>();
+const prepared = new Map<string, { path: string | null; ready: Promise<boolean>; settled?: boolean }>();
 const audioCache = new Map<string, Promise<string>>();
 const MAX_CACHED = 60;
 /** Steps prepared together in one request (the server speaks them in one provider call). */
 const GROUP = 3;
 /** If a step's voice isn't ready by then, the device voice says that step, so the lesson never stalls. */
 const WAIT_FOR_AUDIO_MS = 6000;
+/**
+ * Audio that is ready but hasn't started playing this long after play() (play() never answers, or it stalls before
+ * its first sound without an error): the device voice says the step instead.
+ */
+export const START_PLAYING_MS = 6000;
 /** Until then the provider asked us to wait: the device voice speaks. */
 let restUntil = 0;
 let player: HTMLAudioElement | null = null;
@@ -154,7 +175,7 @@ function prepare(texts: string[]) {
     })
     .catch(() => null);
   list.forEach((t, i) => {
-    const entry: { path: string | null; ready: Promise<boolean> } = { path: null, ready: Promise.resolve(false) };
+    const entry: { path: string | null; ready: Promise<boolean>; settled?: boolean } = { path: null, ready: Promise.resolve(false) };
     entry.ready = answer.then((data): boolean => {
         if (!data) return false;
         if (data.enabled === false) {
@@ -170,6 +191,7 @@ function prepare(texts: string[]) {
     prepared.set(t, entry);
     // A step that couldn't be made is asked for again later (after any rest).
     void entry.ready.then((ok) => {
+      entry.settled = true;
       if (!ok && prepared.get(t) === entry) prepared.delete(t);
       else if (entry.path) void fetchAudio(entry.path).catch(() => undefined);
     });
@@ -184,6 +206,13 @@ export function prepareVoiceAhead(upcoming: string[]) {
   if (mode === "device") return;
   const steps = upcoming.map(clean).filter(Boolean);
   if (!steps.slice(0, GROUP).some((t) => !prepared.has(t))) return;
+  // The step needed first is asked for alone (the first step is, while the lesson waits for Start). Until its audio
+  // is in, the next steps wait, so on a slow network they don't hold it up; then they are asked for together.
+  const first = steps[0] ? prepared.get(steps[0]) : undefined;
+  if (first && !first.settled) {
+    void first.ready.then(() => prepareVoiceAhead(upcoming));
+    return;
+  }
   prepare(steps.filter((t) => !prepared.has(t)).slice(0, GROUP));
 }
 
@@ -214,6 +243,42 @@ function fetchAudio(path: string): Promise<string> {
     }
   }
   return p;
+}
+
+/**
+ * Which word is being said at `mediaMs` into the audio: the index of the last word whose (stretched) start time has
+ * been reached, or -1 before the first. `words` are in order of time.
+ */
+export function wordAtTime(words: { at: number }[], mediaMs: number): number {
+  let lo = 0;
+  let hi = words.length - 1;
+  let ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (words[mid].at <= mediaMs) {
+      ans = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  return ans;
+}
+
+/** Calls `f` on every frame while the page is visible (a short timer where there are no frames, as in tests). */
+function everyFrame(f: () => void): () => void {
+  let stopped = false;
+  const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : null;
+  let id: unknown = null;
+  const loop = () => {
+    if (stopped) return;
+    f();
+    id = raf ? raf(loop) : setTimeout(loop, 50);
+  };
+  id = raf ? raf(loop) : setTimeout(loop, 50);
+  return () => {
+    stopped = true;
+    if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(id as number);
+    else clearTimeout(id as ReturnType<typeof setTimeout>);
+  };
 }
 
 /** Where to start speaking: from `from`, or from the beginning of the sentence it falls in when full text is given. */
@@ -259,8 +324,11 @@ export function speakWithVoice(text: string, o: VoiceOptions): { cancel(): void 
     detach = null;
   };
   let why: VoiceStatus["why"] = "not-ready";
+  /** The device voice took over: nothing from the audio counts any more. */
+  let fellBack = false;
   const toDevice = () => {
-    if (cancelled) return;
+    if (cancelled || fellBack) return;
+    fellBack = true;
     clear();
     if (!said.trim()) return o.onEnd();
     fallback = device(said, shift, voiceResting() ? "resting" : mode === "device" ? "no-server-voice" : why);
@@ -283,19 +351,94 @@ export function speakWithVoice(text: string, o: VoiceOptions): { cancel(): void 
     const full = o.full ?? text;
     const plan = planTimedWords(full, 1);
     const startAt = offset > 0 ? (plan.words.find((w) => w.charIndex >= offset)?.at ?? 0) : 0;
+    // The real length of the audio once known; until then the estimate.
+    const durationMs = () => (Number.isFinite(p.duration) && p.duration > 0 ? p.duration * 1000 : plan.total);
+    const scale = () => (plan.total > 0 ? durationMs() / plan.total : 1);
+    const rate = Math.min(2, Math.max(0.5, o.rate));
+    const words = plan.words.filter((w) => w.charIndex >= offset);
+    let started = false;
+    let ended = false;
+    let lastWord = -2;
+    let stopFrames: (() => void) | null = null;
+    // Captions follow the audio's own clock (currentTime), so they hold while it buffers and never run ahead.
+    const tick = () => {
+      if (cancelled || !started) return;
+      const s = scale();
+      const i = wordAtTime(words.map((w) => ({ at: w.at * s })), p.currentTime * 1000);
+      if (i >= 0 && i !== lastWord) {
+        lastWord = i;
+        o.onBoundary(shift + words[i].charIndex - offset);
+      }
+    };
+    let lastDuration = 0;
+    const tellDuration = () => {
+      if (cancelled || !(Number.isFinite(p.duration) && p.duration > 0)) return;
+      const remaining = Math.max(0, p.duration * 1000 - Math.max(p.currentTime * 1000, started ? 0 : startAt * scale())) / rate;
+      if (Math.abs(remaining - lastDuration) < 60) return;
+      lastDuration = remaining;
+      o.onDuration?.(remaining);
+    };
+    const onPlaying = () => {
+      if (cancelled) return;
+      if (!started) {
+        started = true;
+        setStatus({ path: "server", provider: serverProvider || "server" });
+        o.onStart();
+        stopFrames = everyFrame(tick);
+      } else o.onPlaying?.();
+      tick();
+    };
+    const onWaiting = () => {
+      if (cancelled || !started || ended) return;
+      o.onWaiting?.();
+    };
+    // "stalled" only means the download is slow; playback stops only when there's too little audio left to play.
+    const onStalled = () => {
+      if (p.readyState < 3) onWaiting();
+    };
     const onEnded = () => {
+      if (ended) return;
+      ended = true;
       clear();
       o.onEnd();
     };
+    const onError = () => {
+      if (started) return onEnded(); // a broken end of a step that played: the lesson moves on
+      toDevice();
+    };
+    // A pause nobody here asked for (our own pause comes with cancel, which stops listening first). The pause that
+    // comes just before "ended" is the audio finishing, and a hidden page is paused by the lesson itself.
+    const onPause = () => {
+      if (cancelled || fellBack || !started || ended || p.ended) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (Number.isFinite(p.duration) && p.duration > 0 && p.currentTime >= p.duration - 0.05) return;
+      clear();
+      (o.onPaused ?? o.onBlocked)?.();
+    };
+    p.addEventListener("playing", onPlaying);
+    p.addEventListener("waiting", onWaiting);
+    p.addEventListener("stalled", onStalled);
+    p.addEventListener("timeupdate", tick);
+    p.addEventListener("loadedmetadata", tellDuration);
+    p.addEventListener("durationchange", tellDuration);
     p.addEventListener("ended", onEnded);
-    p.addEventListener("error", toDevice);
+    p.addEventListener("error", onError);
+    p.addEventListener("pause", onPause);
     detach = () => {
+      stopFrames?.();
+      stopFrames = null;
+      p.removeEventListener("playing", onPlaying);
+      p.removeEventListener("waiting", onWaiting);
+      p.removeEventListener("stalled", onStalled);
+      p.removeEventListener("timeupdate", tick);
+      p.removeEventListener("loadedmetadata", tellDuration);
+      p.removeEventListener("durationchange", tellDuration);
       p.removeEventListener("ended", onEnded);
-      p.removeEventListener("error", toDevice);
+      p.removeEventListener("error", onError);
+      p.removeEventListener("pause", onPause);
     };
     p.src = src;
-    p.playbackRate = Math.min(2, Math.max(0.5, o.rate));
-    const durationMs = () => (Number.isFinite(p.duration) && p.duration > 0 ? p.duration * 1000 : plan.total);
+    p.playbackRate = rate;
     try {
       if (startAt > 0) {
         await new Promise<void>((resolve) => {
@@ -303,25 +446,39 @@ export function speakWithVoice(text: string, o: VoiceOptions): { cancel(): void 
           p.addEventListener("loadedmetadata", () => resolve(), { once: true });
           timers.push(setTimeout(resolve, 1500));
         });
-        const scale = plan.total > 0 ? durationMs() / plan.total : 1;
-        p.currentTime = (startAt * scale) / 1000;
+        if (cancelled) return;
+        p.currentTime = (startAt * scale()) / 1000;
       }
+      tellDuration();
+      // Audio that never starts (play() left waiting, or stuck before its first sound with no error) mustn't hold
+      // the lesson: after a few seconds the device voice says this step.
+      timers.push(
+        setTimeout(() => {
+          if (cancelled || started || fellBack) return;
+          why = "not-ready";
+          detach?.();
+          detach = null;
+          try {
+            p.pause();
+          } catch {
+            /* ignore */
+          }
+          toDevice();
+        }, START_PLAYING_MS),
+      );
       await p.play();
-    } catch {
+    } catch (e) {
+      if (cancelled || fellBack) return;
+      if ((e as { name?: string } | null)?.name === "NotAllowedError" && o.onBlocked) {
+        clear();
+        setStatus({ path: "server", provider: serverProvider || "server", why: "blocked" });
+        return o.onBlocked();
+      }
       why = "blocked";
-      return toDevice(); // autoplay blocked or the format isn't supported: the device voice takes over
+      return toDevice(); // the format isn't supported (or no tap to wait for): the device voice takes over
     }
-    if (cancelled) return;
-    setStatus({ path: "server", provider: serverProvider || "server" });
-    o.onStart();
-    // Captions: the words' estimated times, stretched to the real length of the audio.
-    const scale = plan.total > 0 ? durationMs() / plan.total : 1;
-    const rate = Math.max(0.25, o.rate);
-    for (const w of plan.words) {
-      if (w.charIndex < offset) continue;
-      const at = ((w.at - startAt) * scale) / rate;
-      timers.push(setTimeout(() => !cancelled && o.onBoundary(shift + w.charIndex - offset), Math.max(0, at)));
-    }
+    // Some browsers resolve play() without a "playing" event for audio that is already loaded.
+    if (!cancelled && !fellBack && !started && !p.paused) onPlaying();
   };
   void run();
 

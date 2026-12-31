@@ -85,3 +85,38 @@ export function boardElementGuide(): string {
    model3d: "model": one of ${modelMenu()}, and "text": a one-line caption. Use a 3D model only when seeing the shape in 3D helps (structures, molecules, 3D graphs); never invent other model names}`;
 }
 
+
+/**
+ * Exam questions only: how each question is tagged with its topic. For a school course (S4-S6) the tag is the REB
+ * syllabus unit or topic name, copied from the course's syllabus when one is uploaded; otherwise the topic name the
+ * material itself uses. Unit numbers are never invented (cleanTopic in exam.ts also strips any the syllabus lacks).
+ */
+export function examTopicRules(o: { school: boolean; syllabus?: string }): string {
+  if (!o.school) return "";
+  const lines = [
+    "",
+    'Add a "topic" field (a short string, at most 8 words) to every question: the REB syllabus unit or topic it belongs to.',
+  ];
+  if (o.syllabus?.trim()) {
+    lines.push(
+      "Take the unit or topic name from the SYLLABUS below, written the way the syllabus writes it. Include a unit number only if the syllabus itself shows that number next to that unit.",
+      "If no unit in the syllabus fits the question, use the topic name the class material uses.",
+      `SYLLABUS (for topic names only; do not write questions from it):\n${o.syllabus}`,
+    );
+  } else {
+    lines.push("There is no syllabus for this course, so use the topic name the class material itself uses. Never invent unit numbers or unit names.");
+  }
+  return lines.join("\n");
+}
+
+/** Exam questions only: the request for one new question that replaces a question the lecturer didn't want. */
+export function replaceQuestionRequest(o: { type: string; concept: string; topic?: string; difficulty: string; marks?: number; avoid: string[] }): string {
+  return [
+    `Write exactly 1 new question of type "${o.type}" on the concept "${o.concept}"${o.topic ? ` (topic: ${o.topic})` : ""}, difficulty ${o.difficulty}.`,
+    o.marks ? `It is worth ${o.marks} marks.` : "",
+    "It must test the same idea in a different way from the questions below, and must not repeat any of them:",
+    ...o.avoid.map((p) => `- ${p}`),
+  ]
+    .filter(Boolean)
+    .join("\n");
+}

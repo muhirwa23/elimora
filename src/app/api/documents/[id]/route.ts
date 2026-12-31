@@ -52,9 +52,13 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/documents/[id]">) 
   const { space, access } = await documentAccess(user, id);
   const sql = db();
   const [doc] = await sql`select id, space_id, title, kind, purpose, status, error, page_count, source_url, created_at from documents where id = ${id}`;
+  // In a class, a learner sees the sets their lecturer checked plus their own: a classmate's unchecked set stays hidden.
+  const learner = access === "learn" && space.kind === "class";
   const sets = await sql`
     select id, kind, title, status, error, approved_at, created_at, updated_at, options, (content->>'offline')::boolean as offline
-    from study_sets where document_id = ${id} order by created_at desc`;
+    from study_sets where document_id = ${id}
+      and (${!learner} or approved_at is not null or created_by = ${user.id})
+    order by created_at desc`;
   // The reader polls this route every 2.5 s while a document is being read, so a view (and the activity it
   // records) only counts once per 15 minutes per person and document.
   if (await recordDocumentView(user.id, id, access === "learn")) await recordActivity(user.id, space.id);

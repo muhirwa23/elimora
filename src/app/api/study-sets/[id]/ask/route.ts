@@ -26,7 +26,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/as
   const input = body.parse(await readJson(req));
   const [set] = await db()<{ spaceId: string; documentId: string; kind: string }[]>`select space_id, document_id, kind from study_sets where id = ${id}`;
   if (!set || set.kind !== "whiteboard") throw notFound();
-  const { space } = await studySetAccess(user, set);
+  const { space } = await studySetAccess(user, set, id);
   if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent first.");
   const tutor = await assertTutorAllowed(user, set.spaceId);
   await rateLimit(`ai-ask:${user.id}`, 30, 10 * 60_000);

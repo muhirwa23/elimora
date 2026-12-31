@@ -6,6 +6,8 @@ import { AlertTriangle, ArrowLeft, ArrowRight, Check, Clock, Flag, LayoutGrid, R
 import useSWR from "swr";
 import { api, ApiError } from "@/lib/client/api";
 import { HelpLevelBadge, HelpLevelBanner, isHelp, type HelpLevel } from "@/components/exams/HelpLevel";
+import { marksFor, TopicTag } from "@/components/exams/ExamReview";
+import { MarkSchemeTable, type MarkSchemeData } from "@/components/exams/MarkScheme";
 import { AUTO_HAND_IN_RETRY_MESSAGE, clockOffset, createHandInBackoff, isFreshFetch } from "@/components/exams/attempt-timing";
 import { Badge, Button, Card, cn, EmptyState, ErrorNote, Modal, Segmented, Spinner } from "@/components/ui";
 import {
@@ -33,6 +35,9 @@ interface Graded {
   /** Written answers waiting for the teacher to mark (no AI marking without a guardian's consent). */
   pendingCount?: number;
   helpLevel?: HelpLevel;
+  /** Mock exam whose time isn't up yet: only the total is shown until feedbackAt. */
+  feedbackHidden?: boolean;
+  feedbackAt?: string | null;
 }
 
 interface Attempt {
@@ -77,7 +82,8 @@ export default function AttemptPage() {
     revalidateOnMount: true,
     dedupingInterval: 0,
     // While a submitted attempt is still being marked, check back.
-    refreshInterval: (d) => (d?.attempt.submittedAt && !d.attempt.results ? 3000 : 0),
+    // A mock exam's feedback opens when its time is up: look again now and then.
+    refreshInterval: (d) => (d?.attempt.submittedAt && !d.attempt.results ? 3000 : d?.attempt.results?.feedbackHidden ? 30000 : 0),
   });
 
   if (error) {
@@ -574,9 +580,11 @@ function Results({ attempt }: { attempt: Attempt }) {
           <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-muted">Your result</p>
           <h1 className="mt-1 text-[24px] font-extrabold leading-tight">{attempt.title}</h1>
           <div className="mt-3 flex flex-wrap justify-center gap-2 sm:justify-start">
-            <Badge tone="sage">
-              <Check className="size-3" /> {right} of {g.results.length} fully right
-            </Badge>
+            {!g.feedbackHidden && (
+              <Badge tone="sage">
+                <Check className="size-3" /> {right} of {g.results.length} fully right
+              </Badge>
+            )}
             <Badge tone="sage">
               <Clock className="size-3" /> {formatDuration(taken)}
             </Badge>
@@ -588,17 +596,26 @@ function Results({ attempt }: { attempt: Attempt }) {
             )}
             {isHelp(g.helpLevel) && <HelpLevelBadge level={g.helpLevel} />}
           </div>
+          {g.feedbackHidden && (
+            <p className="mt-3 rounded-xl bg-sage px-3 py-2 text-[13px] text-ink-3">
+              Mock exam: the answers and feedback open when your time is up
+              {g.feedbackAt ? `, at ${new Date(g.feedbackAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}` : ""}. This page updates by itself.
+            </p>
+          )}
           {g.late && <p className="mt-3 text-[13px] text-muted">Time ran out before you handed in, so only the answers saved before the end were marked.</p>}
           {pending > 0 && (
             <p className="mt-3 rounded-xl bg-amber/20 px-3 py-2 text-[13px] text-[#7a4a1d]">
               {pending === 1 ? "1 written answer is" : `${pending} written answers are`} waiting for your teacher to mark. They count as 0 for now, so your score can go up.
             </p>
           )}
-          <div className="mt-4 flex flex-wrap justify-center gap-2 sm:justify-start">
-            <Button variant="outline" icon={<RotateCcw className="size-4" />} onClick={again} loading={retrying}>
-              Try again
-            </Button>
-          </div>
+          {/* A mock can be taken again only once this attempt's answers have opened. */}
+          {!g.feedbackHidden && (
+            <div className="mt-4 flex flex-wrap justify-center gap-2 sm:justify-start">
+              <Button variant="outline" icon={<RotateCcw className="size-4" />} onClick={again} loading={retrying}>
+                Try again
+              </Button>
+            </div>
+          )}
           <div className="mt-2">
             <ErrorNote>{error}</ErrorNote>
           </div>
@@ -635,6 +652,7 @@ function Results({ attempt }: { attempt: Attempt }) {
         </section>
       )}
 
+      {!g.feedbackHidden && (
       <section aria-labelledby="review-heading" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="review-heading" className="text-[16px] font-bold">
@@ -651,12 +669,62 @@ function Results({ attempt }: { attempt: Attempt }) {
         </div>
         {attempt.questions.map((q, i) =>
           filter === "wrong" && (g.results[i]?.correct || g.results[i]?.pending) ? null : (
-            <QuestionCard key={i} question={q} index={i} total={attempt.questions.length} value={attempt.answers?.[String(i)]} result={g.results[i] ?? null} />
+            <QuestionCard
+              key={i}
+              question={q}
+              index={i}
+              total={attempt.questions.length}
+              value={attempt.answers?.[String(i)]}
+              result={g.results[i] ?? null}
+              headerExtra={<QuestionTags topic={(q as { topic?: string }).topic} marks={g.results[i] || q.type === "free" ? undefined : marksFor(q)} />}
+            />
           ),
         )}
         {filter === "wrong" && g.results.every((r) => r.correct || r.pending) && <p className="text-sm text-muted">Nothing to fix. Every answer was right.</p>}
       </section>
+      )}
+
+      {!g.feedbackHidden && <MarkSchemeSection examId={attempt.examId} />}
     </div>
+  );
+}
+
+/** The topic tag and, when there is no mark shown yet, the marks a question is worth. */
+function QuestionTags({ topic, marks }: { topic?: string; marks?: number }) {
+  if (!topic && !marks) return null;
+  return (
+    <span className="flex flex-wrap items-center gap-1.5">
+      <TopicTag topic={topic} />
+      {marks ? <span>{marks === 1 ? "1 mark" : `${marks} marks`}</span> : null}
+    </span>
+  );
+}
+
+/** The exam's mark scheme under the result, opened on request (the server only gives it after hand-in). */
+function MarkSchemeSection({ examId }: { examId: string }) {
+  const [open, setOpen] = useState(false);
+  const { data, error } = useSWR<MarkSchemeData>(open ? `/api/exams/${examId}/mark-scheme` : null, (p: string) => api<MarkSchemeData>(p));
+  return (
+    <section aria-labelledby="scheme-heading" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="scheme-heading" className="text-[16px] font-bold">
+          Mark scheme
+        </h2>
+        <Button variant="soft" className="min-h-11" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+          {open ? "Hide the mark scheme" : "Show the mark scheme"}
+        </Button>
+      </div>
+      {open &&
+        (error ? (
+          <ErrorNote>{error.message}</ErrorNote>
+        ) : !data ? (
+          <div className="grid min-h-24 place-items-center">
+            <Spinner />
+          </div>
+        ) : (
+          <MarkSchemeTable data={data} />
+        ))}
+    </section>
   );
 }
 

@@ -71,6 +71,35 @@ export function describeMistake(q: Question, given: AnswerValue, feedback?: stri
   }
 }
 
+/**
+ * What a mock exam's wrong answer is remembered as until the attempt's feedback opens. It names no answer, so a
+ * student who hands in early can't read the answers off their memory or the tutor's recap and pass them on.
+ */
+export const MOCK_HIDDEN_MISTAKE = "Got this wrong in a mock exam. The details show when the exam time is up.";
+/** Used when a mock answer's details open but the question gives nothing more to say. */
+export const MOCK_REVEALED_FALLBACK = "Got this wrong in a mock exam.";
+
+/**
+ * The first mistake per idea in a marked attempt, keyed like the memory keys it (conceptKey of the idea's label):
+ * the same rule recordAttempt uses, so a mock's hidden mistakes can be filled in later with the same text.
+ */
+export function attemptMistakes(
+  questions: Question[],
+  answers: Record<string, unknown>,
+  results: { score: number; max: number; feedback?: string; concept?: string }[],
+): Map<string, string> {
+  const out = new Map<string, string>();
+  results.forEach((r, i) => {
+    const q = questions[i];
+    if (!q) return;
+    const key = conceptKey(cleanLabel(r.concept || q.concept));
+    if (out.has(key) || !r.max || r.score / r.max >= RIGHT) return;
+    const text = describeMistake(q, answers[String(i)] as AnswerValue, r.feedback);
+    if (text) out.set(key, scrub(text, 240));
+  });
+  return out;
+}
+
 /** A quick question in a lesson: the wrong option picked, and the lesson's own reason it is wrong when it has one. */
 export function describeCheckMistake(options: string[], answer: number, picked: number, whyNot?: string[]): string {
   const reason = whyNot?.[picked] ? ` ${scrub(whyNot[picked], 140)}` : "";

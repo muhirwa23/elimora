@@ -3,6 +3,8 @@
 // reason; the best one is the recommendation and two others are offered as alternatives.
 import { abilityNow, calibrateDifficulty, isMastered, sigmoid, type DifficultyChoice, type DifficultyInput } from "./model";
 import { isDueForRefresh, type FsrsRefreshStatus, type FsrsState } from "./fsrs";
+import { MOCK_HIDDEN_MISTAKE } from "../memory/core";
+import { safeMistakeText } from "../memory/safe-text";
 
 export const POLICY_VERSION = "policy-2";
 
@@ -166,6 +168,8 @@ const KIND_PRIORITY: Record<StepKind, number> = {
 export function canRecommendFixMistake(st: ConceptState, now: Date = new Date()): boolean {
   if (st.attempts < 1) return false;
   if (!st.misconception || !st.misconception.trim()) return false;
+  // A mock exam's mistake stays a placeholder until its feedback opens: nothing to build an exercise on yet.
+  if (st.misconception.trim() === MOCK_HIDDEN_MISTAKE) return false;
   if (st.misconceptionAt && now.getTime() - st.misconceptionAt.getTime() > 21 * DAY) return false;
   return true;
 }
@@ -181,8 +185,11 @@ function firstSentence(m: string): string {
 }
 
 /** A stored mistake in the third person, for the lecturer: 'chose "Red" instead of "Green"'. */
+/** A student's mistake as the lecturer's line shows it: only text the app wrote itself, never the student's own words. */
 export function mistakeClause(m: string): string {
-  const t = firstSentence(m.trim());
+  const safe = safeMistakeText(m);
+  if (!safe) return "after a recent mistake";
+  const t = firstSentence(safe.trim());
   if (/^(Chose|Said|Wrote|Got|Left|Missed|Also picked|Code passed) /.test(t)) return `${t[0].toLowerCase()}${t.slice(1)}`;
   return `feedback said "${t}"`;
 }
@@ -288,7 +295,7 @@ export function decide(input: { catalog: CatalogConcept[]; states: ConceptState[
 
   // 1. A recent mistake: reteach the exact point, switch to hands-on lab when available, or re-ask once if it looks like a slip.
   const hasMistake = (st: ConceptState) =>
-    Boolean(st.misconception?.trim()) && st.lastOutcome !== null && st.lastOutcome < RIGHT &&
+    Boolean(st.misconception?.trim()) && st.misconception!.trim() !== MOCK_HIDDEN_MISTAKE && st.lastOutcome !== null && st.lastOutcome < RIGHT &&
     (!st.misconceptionAt || now.getTime() - st.misconceptionAt.getTime() < 7 * DAY);
   for (const st of states) {
     if (!hasMistake(st)) continue;

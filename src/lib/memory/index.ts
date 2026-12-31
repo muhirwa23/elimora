@@ -5,10 +5,13 @@ import type { Question } from "../study/schemas";
 import { ensureMemorySchema } from "./schema";
 import {
   applyOutcome,
+  attemptMistakes,
   cleanLabel,
   conceptKey,
   describeMistake,
   learnerBlock,
+  MOCK_HIDDEN_MISTAKE,
+  MOCK_REVEALED_FALLBACK,
   recallNow,
   relevance,
   RIGHT,
@@ -24,6 +27,11 @@ import {
   type TurnConcept,
 } from "./core";
 import { predictFor, type PoolItem } from "../adaptive";
+import type { AttemptTimes, ExamSettings } from "../study/exam";
+import { safeMistakeText } from "./safe-text";
+
+/** The exam helpers, loaded only when a mock exam is involved (the exam module pulls in the AI and prompt code). */
+const examHelpers = () => import("../study/exam");
 import { scheduleFsrsReview, scoreToFsrsRating, type FsrsRating } from "../adaptive/fsrs";
 import {
   abilityNow,
@@ -387,7 +395,8 @@ export async function recordAttempt(
   answers: Record<string, unknown>,
   results: GradedQuestion[],
   source: { type: string; id: string },
-  opts: { refs?: string[]; clientId?: string } = {},
+  /** hideMistakes: a mock handed in before its time is up keeps only MOCK_HIDDEN_MISTAKE (see revealMockMistakes). */
+  opts: { refs?: string[]; clientId?: string; hideMistakes?: boolean } = {},
 ): Promise<boolean> {
   const by = new Map<string, { label: string; score: number; max: number; n: number; mistake: string | null; question: string | null; items: ItemObservation[] }>();
   results.forEach((r, i) => {
@@ -410,7 +419,7 @@ export async function recordAttempt(
       difficulty: q.difficulty,
     });
     if (!c.mistake && r.max && mark < RIGHT) {
-      c.mistake = describeMistake(q, answers[String(i)] as AnswerValue, r.feedback);
+      c.mistake = opts.hideMistakes ? MOCK_HIDDEN_MISTAKE : describeMistake(q, answers[String(i)] as AnswerValue, r.feedback);
       c.question = scrub(q.prompt, 160);
     }
     by.set(key, c);
@@ -434,6 +443,9 @@ export async function recordAttempt(
 
 interface ConceptRow {
   conceptKey: string;
+  /** Where the remembered mistake came from (its event's source), for mock exams whose answers are still closed. */
+  mistakeSourceType?: string | null;
+  mistakeSourceId?: string | null;
   label: string;
   mastery: number;
   attempts: number;
@@ -453,11 +465,99 @@ interface ConceptRow {
 
 async function concepts(userId: string, spaceId: string, limit = 120): Promise<ConceptRow[]> {
   return db()<ConceptRow[]>`
-    select concept_key, label, mastery, attempts, correct, wrong, repeat_wrong, last_outcome, last_seen_at, interval_days, next_review_at,
-      misconception, misconception_event_id, misconception_at, helped, asked
-    from learner_concepts where user_id = ${userId} and space_id = ${spaceId}
-    order by updated_at desc limit ${limit}`;
+    select c.concept_key, c.label, c.mastery, c.attempts, c.correct, c.wrong, c.repeat_wrong, c.last_outcome, c.last_seen_at, c.interval_days,
+      c.next_review_at, c.misconception, c.misconception_event_id, c.misconception_at, c.helped, c.asked,
+      e.source_type as mistake_source_type, e.source_id as mistake_source_id
+    from learner_concepts c left join learner_events e on e.id = c.misconception_event_id
+    where c.user_id = ${userId} and c.space_id = ${spaceId}
+    order by c.updated_at desc limit ${limit}`;
 }
+
+/* ------------------------------------------------------------------ */
+/* Mock exams: mistakes stay vague until the attempt's answers open      */
+/* ------------------------------------------------------------------ */
+
+const UUID = /^[0-9a-f-]{36}$/i;
+
+/**
+ * Fills in the real mistakes of one handed-in mock attempt, once its answers are open: each memory kept as
+ * MOCK_HIDDEN_MISTAKE at hand-in gets the same text a normal exam would have kept. Safe to call again (it only touches
+ * rows still holding the hidden text). Returns idea key -> the text now kept.
+ */
+export async function revealMockMistakes(userId: string, attemptId: string): Promise<Map<string, string>> {
+  const done = new Map<string, string>();
+  if (!UUID.test(attemptId)) return done;
+  const sql = db();
+  const [a] = await sql<{ answers: Record<string, unknown> | null; results: { results?: unknown } | null; questions: Question[] | null }[]>`
+    select a.answers, a.results, e.questions from attempts a join exams e on e.id = a.exam_id
+    where a.id = ${attemptId} and a.user_id = ${userId} and a.submitted_at is not null`;
+  const list = a?.results?.results;
+  if (!a || !a.questions || !Array.isArray(list)) return done;
+  const hidden = await sql<{ id: string; conceptKey: string }[]>`
+    select id, concept_key from learner_events
+    where user_id = ${userId} and source_type = 'attempt' and source_id = ${attemptId} and detail->>'mistake' = ${MOCK_HIDDEN_MISTAKE}`;
+  if (!hidden.length) return done;
+  const { withoutHeld } = await examHelpers();
+  const kept = withoutHeld(a.questions, a.answers ?? {}, list as { score: number; max: number; feedback: string; concept: string; pending?: boolean }[]);
+  const texts = attemptMistakes(kept.questions, kept.answers, kept.results);
+  for (const ev of hidden) {
+    const text = texts.get(ev.conceptKey) ?? MOCK_REVEALED_FALLBACK;
+    await sql`update learner_events set detail = jsonb_set(detail, '{mistake}', to_jsonb(${text}::text))
+      where id = ${ev.id} and detail->>'mistake' = ${MOCK_HIDDEN_MISTAKE}`;
+    await sql`update learner_concepts set misconception = ${text}
+      where user_id = ${userId} and misconception_event_id = ${ev.id} and misconception = ${MOCK_HIDDEN_MISTAKE}`;
+    done.set(ev.conceptKey, text);
+  }
+  return done;
+}
+
+/**
+ * Before remembered mistakes are shown (memory page, recap, tutor): a mistake from a mock attempt whose answers are
+ * still closed (its time isn't up, or another attempt on that mock is being taken) shows only MOCK_HIDDEN_MISTAKE, and
+ * one whose answers have opened is filled in (revealMockMistakes).
+ */
+async function settleMockMistakes<T extends { conceptKey: string; misconception: string | null }>(
+  userId: string,
+  rows: T[],
+  sourceOf: (r: T) => { type: string | null | undefined; id: string | null | undefined },
+): Promise<T[]> {
+  const ids = [...new Set(rows.flatMap((r) => {
+    const src = sourceOf(r);
+    return r.misconception && src.type === "attempt" && src.id && UUID.test(src.id) ? [src.id] : [];
+  }))];
+  if (!ids.length) return rows;
+  const sql = db();
+  const mocks = await sql<(AttemptTimes & { examId: string; settings: ExamSettings; dbNow: string })[]>`
+    select a.id, a.exam_id, a.started_at, a.submitted_at, e.settings, now() as db_now
+    from attempts a join exams e on e.id = a.exam_id
+    where a.user_id = ${userId} and e.settings->>'mock' = 'true'
+      and a.exam_id in (select exam_id from attempts where user_id = ${userId} and id = any(${ids}::uuid[]) and exam_id is not null)`;
+  if (!mocks.length) return rows;
+  const { mockFeedbackState } = await examHelpers();
+  const closed = new Set<string>();
+  const open = new Set<string>();
+  for (const m of mocks) {
+    if (!m.submittedAt) continue;
+    const same = mocks.filter((x) => x.examId === m.examId);
+    if (mockFeedbackState(m.settings, m, same, new Date(m.dbNow).getTime()).hidden) closed.add(m.id);
+    else open.add(m.id);
+  }
+  const revealed = new Map<string, Map<string, string>>();
+  for (const id of ids) {
+    if (!open.has(id)) continue;
+    if (!rows.some((r) => r.misconception === MOCK_HIDDEN_MISTAKE && sourceOf(r).id === id)) continue;
+    revealed.set(id, await revealMockMistakes(userId, id));
+  }
+  return rows.map((r) => {
+    const id = sourceOf(r).type === "attempt" ? sourceOf(r).id : null;
+    if (!id || !r.misconception) return r;
+    if (closed.has(id)) return { ...r, misconception: MOCK_HIDDEN_MISTAKE };
+    const text = r.misconception === MOCK_HIDDEN_MISTAKE ? revealed.get(id)?.get(r.conceptKey) : undefined;
+    return text ? { ...r, misconception: text } : r;
+  });
+}
+
+const conceptSource = (c: ConceptRow) => ({ type: c.mistakeSourceType, id: c.mistakeSourceId });
 
 const isDue = (c: ConceptRow, now = new Date()) => c.attempts > 0 && c.nextReviewAt !== null && new Date(c.nextReviewAt) <= now;
 
@@ -481,6 +581,9 @@ export async function memoryForTurn(userId: string, spaceId: string, question: s
     .filter((x) => x.r >= 0.34)
     .sort((a, b) => b.r - a.r || a.c.mastery - b.c.mastery)
     .slice(0, 3);
+  // A mock's answers stay out of the tutor's note until they open for the student.
+  const settled = await settleMockMistakes(userId, scored.map((x) => x.c), conceptSource);
+  scored.forEach((x, i) => (x.c = settled[i]));
   const holdout = HOLDOUT();
   const touched: TurnMemory["touched"] = [];
   const shown: TurnConcept[] = [];
@@ -530,7 +633,7 @@ export interface Recap {
 export async function recap(userId: string, spaceId: string): Promise<Recap> {
   const { allowed, profile } = await memoryState(userId);
   if (!allowed) return { due: [], mistake: null, strong: 0, total: 0, paused: profile.paused };
-  const all = await concepts(userId, spaceId);
+  const all = await settleMockMistakes(userId, await concepts(userId, spaceId), conceptSource);
   const now = new Date();
   const due = all
     .filter((c) => isDue(c, now))
@@ -572,7 +675,7 @@ export interface StudentConcept {
 export async function studentMemory(userId: string): Promise<{ profile: Profile; allowed: boolean; spaces: { id: string; name: string; concepts: StudentConcept[] }[] }> {
   const { allowed, profile } = await memoryState(userId);
   const sql = db();
-  const rows = await sql<(ConceptRow & { spaceId: string; spaceName: string; evKind: string | null; evSourceType: string | null; evSourceId: string | null; evAt: Date | null })[]>`
+  const raw = await sql<(ConceptRow & { spaceId: string; spaceName: string; evKind: string | null; evSourceType: string | null; evSourceId: string | null; evAt: Date | null })[]>`
     select c.*, s.name as space_name, e.kind as ev_kind, e.source_type as ev_source_type, e.source_id as ev_source_id, e.created_at as ev_at
     from learner_concepts c join spaces s on s.id = c.space_id
     left join lateral (
@@ -582,6 +685,12 @@ export async function studentMemory(userId: string): Promise<{ profile: Profile;
       order by (e.id = c.misconception_event_id) desc, e.created_at desc limit 1) e on true
     where c.user_id = ${userId}
     order by s.name, c.mastery asc, c.label`;
+  const rows = await settleMockMistakes(
+    userId,
+    raw,
+    // The lateral join picks the mistake's own event when there is one; only then is the source the mistake's.
+    (r) => (r.misconceptionEventId ? { type: r.evSourceType, id: r.evSourceId } : { type: null, id: null }),
+  );
   const titles = await sourceTitles(rows.map((r) => ({ type: r.evSourceType, id: r.evSourceId })));
   const now = new Date();
   const spaces = new Map<string, { id: string; name: string; concepts: StudentConcept[] }>();
@@ -785,10 +894,16 @@ export async function classMemory(spaceId: string) {
     from learner_concepts c join space_members m on m.space_id = c.space_id and m.user_id = c.user_id and m.role = 'student'
     where c.space_id = ${spaceId} and c.misconception is not null and c.last_outcome < ${WRONG}
     group by c.concept_key, c.misconception order by count(*) desc limit 200`;
+  // Only mistake texts the app wrote itself reach the lecturer; texts holding a student's own words are made safe or
+  // left out (safeMistakeText), and texts that read the same once made safe are added together.
   const byKey = new Map<string, { text: string; students: number }[]>();
   for (const m of mistakes) {
+    const text = safeMistakeText(m.text);
+    if (!text) continue;
     const list = byKey.get(m.conceptKey) ?? [];
-    if (list.length < 3) list.push({ text: m.text, students: m.n });
+    const same = list.find((x) => x.text === text);
+    if (same) same.students += m.n;
+    else if (list.length < 3) list.push({ text, students: m.n });
     byKey.set(m.conceptKey, list);
   }
   return {

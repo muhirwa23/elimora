@@ -93,7 +93,15 @@ export async function audit(actor: { id: string } | null, action: string, detail
 }
 
 /** Access to a study set: through its document (so unpublished material stays hidden from learners), else its space. */
-export async function studySetAccess(user: Viewer, set: { spaceId: string; documentId: string | null }) {
-  if (set.documentId) return documentAccess(user, set.documentId);
-  return spaceAccess(user, set.spaceId);
+/**
+ * Access to a study set. With the set's id, a student in a class course also can't open a classmate's set that the
+ * lecturer hasn't checked yet (it answers as not found, like any set they can't see).
+ */
+export async function studySetAccess(user: Viewer, set: { spaceId: string; documentId: string | null }, setId?: string) {
+  const out = set.documentId ? await documentAccess(user, set.documentId) : await spaceAccess(user, set.spaceId);
+  if (setId && out.access === "learn" && out.space.kind === "class") {
+    const [row] = await db()<{ approvedAt: Date | null; createdBy: string | null }[]>`select approved_at, created_by from study_sets where id = ${setId}`;
+    if (row && !row.approvedAt && row.createdBy !== user.id) throw notFound("Study set not found.");
+  }
+  return out;
 }

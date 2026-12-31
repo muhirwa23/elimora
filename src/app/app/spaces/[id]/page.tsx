@@ -26,6 +26,7 @@ import { api, useApi, useMe } from "@/lib/client/api";
 import { AddMaterial, type MaterialPurpose } from "@/components/AddMaterial";
 import { ExamBuilder, type ExamBuilderDoc } from "@/components/exams/ExamBuilder";
 import { NextStepCard } from "@/components/adaptive/NextStepCard";
+import { CourseReadiness } from "@/components/setup/CourseReadiness";
 import { cardHelpLevel, HelpLevelBadge, HelpLevelPicker, type HelpLevel } from "@/components/exams/HelpLevel";
 import { Badge, Button, Card, cn, EmptyState, ErrorNote, Input, Label, Spinner } from "@/components/ui";
 
@@ -353,9 +354,9 @@ function SettingsForm({ data, onSaved, onDeleted }: { data: SpaceData; onSaved: 
   );
 }
 
-function Section({ title, hint, action, children }: { title: string; hint?: string; action?: ReactNode; children: ReactNode }) {
+function Section({ id, title, hint, action, children }: { id?: string; title: string; hint?: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className="mt-9">
+    <section id={id} className="mt-9 scroll-mt-20">
       <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-[18px] font-extrabold">{title}</h2>
@@ -385,6 +386,15 @@ export default function SpacePage() {
   const [adding, setAdding] = useState<MaterialPurpose | null>(null);
   const [examOpen, setExamOpen] = useState(false);
   const [consentNote, setConsentNote] = useState(false);
+  // "Make an exam" from the teach page links here with ?newExam=1: the builder opens for a lecturer (never for a
+  // student), and the param is dropped so a reload or a shared link doesn't open it again.
+  const [newExamAsked, setNewExamAsked] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("newExam") === "1");
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("newExam")) return;
+    url.searchParams.delete("newExam");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }, []);
 
   if (error) {
     return (
@@ -471,6 +481,7 @@ export default function SpacePage() {
 
       {manage && isClass && (
         <div className="mt-6">
+          <CourseReadiness spaceId={space.id} onMakeExam={() => setExamOpen(true)} onAddMaterial={() => setAdding("material")} className="mb-4" />
           <JoinCodeCard spaceId={space.id} code={space.joinCode} onChange={() => void mutate()} />
         </div>
       )}
@@ -556,6 +567,7 @@ export default function SpacePage() {
       )}
 
       <Section
+        id="exams"
         title="Exams"
         hint={isClass && !manage ? "Exams from your lecturer, and practice exams you make yourself." : "Timed practice built from this space's material."}
         action={
@@ -615,16 +627,21 @@ export default function SpacePage() {
           setAdding(null);
           void mutate();
           void globalMutate("/api/home");
+          void globalMutate(`/api/spaces/${space.id}/readiness`);
         }}
       />
       <ExamBuilder
         spaceId={space.id}
-        open={examOpen}
-        onClose={() => setExamOpen(false)}
+        open={examOpen || (newExamAsked && manage)}
+        onClose={() => {
+          setExamOpen(false);
+          setNewExamAsked(false);
+        }}
         documents={examDocs}
         helpChoice={manage && space.kind === "class" ? { courseLevel: cardHelpLevel(null, space.settings) } : undefined}
         onCreated={(examId) => {
           setExamOpen(false);
+          setNewExamAsked(false);
           router.push(`/app/exams/${examId}`);
         }}
       />

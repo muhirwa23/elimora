@@ -23,7 +23,13 @@ export interface ClassAttempt {
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-export function ClassAttempts({ attempts, onChanged }: { attempts: ClassAttempt[]; onChanged: () => void }) {
+export interface TopicResult {
+  topic: string;
+  percent: number;
+  answers: number;
+}
+
+export function ClassAttempts({ attempts, onChanged, topics }: { attempts: ClassAttempt[]; onChanged: () => void; topics?: TopicResult[] }) {
   const [marking, setMarking] = useState<ClassAttempt | null>(null);
   const waiting = attempts.filter((a) => a.pendingCount > 0).length;
   return (
@@ -67,6 +73,7 @@ export function ClassAttempts({ attempts, onChanged }: { attempts: ClassAttempt[
           ))}
         </ul>
       )}
+      {topics && topics.length > 0 && <TopicAverages topics={topics} />}
       {marking && (
         <MarkDialog
           attempt={marking}
@@ -78,6 +85,35 @@ export function ClassAttempts({ attempts, onChanged }: { attempts: ClassAttempt[
         />
       )}
     </section>
+  );
+}
+
+/** The class's average per topic tag, weakest first (handed-in attempts; answers still to mark left out). */
+function TopicAverages({ topics }: { topics: TopicResult[] }) {
+  return (
+    <Card className="mt-1 grid gap-3 p-4">
+      <div>
+        <h3 className="text-[14px] font-bold">Class average by topic</h3>
+        <p className="text-[12px] text-muted">From handed-in attempts. Weakest topics first.</p>
+      </div>
+      <ul className="grid gap-2.5">
+        {topics.map((t) => (
+          <li key={t.topic} className="grid gap-1">
+            <div className="flex items-center gap-2 text-[13px]">
+              <span className="min-w-0 flex-1 truncate font-semibold" title={t.topic}>
+                {t.topic}
+              </span>
+              <span className="tabular-nums text-muted">
+                {t.percent}% · {t.answers} {t.answers === 1 ? "answer" : "answers"}
+              </span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-sage">
+              <div className={t.percent < 40 ? "h-full rounded-full bg-coral" : t.percent < 70 ? "h-full rounded-full bg-amber" : "h-full rounded-full bg-moss"} style={{ width: `${Math.max(3, t.percent)}%` }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 

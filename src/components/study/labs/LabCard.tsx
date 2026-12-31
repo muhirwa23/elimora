@@ -1,7 +1,7 @@
 "use client";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { Check, CheckCircle2, LineChart, Table2, Terminal, X } from "lucide-react";
-import { checkLabAnswer, type Lab } from "@/lib/study/lab";
+import { checkLabAnswer, labAnswerText, type Lab } from "@/lib/study/lab";
 import { formatNumber } from "@/lib/study/expr";
 import type { LabOutcome } from "@/components/study/whiteboard/lesson";
 import { Button, cn } from "@/components/ui";
@@ -9,6 +9,7 @@ import { GraphLab, type GraphWork } from "./GraphLab";
 import { SheetLab } from "./SheetLab";
 import { CodeLab } from "./CodeLab";
 import type { RunResult } from "./runCode";
+import { labKey, useKeptFocus, useKeptState } from "./labWork";
 
 /**
  * A lab on the whiteboard. While the tutor waits on it ("live"), the student works in it and answers its task;
@@ -19,9 +20,13 @@ export default function LabCard({ lab, live, outcome, onFinish }: { lab: Lab; li
   const task = lab.kind === "code" ? null : (lab.task ?? null);
   const prompt = lab.task?.prompt;
   const explain = lab.task?.explain;
-  const [answer, setAnswer] = useState("");
-  const [lastRun, setLastRun] = useState<RunResult | null>(null);
-  const work = useRef("");
+  // Kept outside the card: the board may draw the lab again (a phone keyboard resizing the screen) mid-answer.
+  const key = labKey(lab);
+  const [answer, setAnswer] = useKeptState(`${key}::answer`, () => "");
+  const [lastRun, setLastRun] = useKeptState<RunResult | null>(`${key}::run`, () => null);
+  const [workText, setWork] = useKeptState(`${key}::work`, () => "");
+  const footer = useRef<HTMLDivElement>(null);
+  useKeptFocus(`${key}::card`, footer);
   const sheetCell = lab.kind === "sheet" && lab.task?.cell ? lab.task.cell : null;
   const hasAnswer = lab.kind !== "code" && task?.answer !== undefined;
   const finished = !!outcome;
@@ -29,12 +34,12 @@ export default function LabCard({ lab, live, outcome, onFinish }: { lab: Lab; li
   const submit = () => {
     if (!task || task.answer === undefined || lab.kind === "code") return;
     const ok = checkLabAnswer(task, answer);
-    onFinish({ status: ok ? "right" : "wrong", value: answer.slice(0, 40), work: work.current.slice(0, 300) });
+    onFinish({ status: ok ? "right" : "wrong", value: answer.slice(0, 40), work: workText.slice(0, 300) });
   };
   const finishCode = () => {
     const passed = lastRun?.tests.filter((t) => t.pass).length ?? 0;
     const total = lab.kind === "code" ? lab.tests.length : 0;
-    onFinish({ status: total && passed === total ? "right" : total ? "wrong" : "done", passed, total, work: work.current.slice(0, 300) });
+    onFinish({ status: total && passed === total ? "right" : total ? "wrong" : "done", passed, total, work: workText.slice(0, 300) });
   };
 
   const kindLabel = lab.kind === "graph" ? "Graph lab" : lab.kind === "sheet" ? "Sheet lab" : "Code lab";
@@ -81,7 +86,7 @@ export default function LabCard({ lab, live, outcome, onFinish }: { lab: Lab; li
           <GraphLab
             lab={lab}
             onChange={(w: GraphWork) => {
-              work.current = `${w.exprs.join("; ")}${Object.keys(w.params).length ? ` with ${Object.entries(w.params).map(([k, v]) => `${k}=${formatNumber(v)}`).join(", ")}` : ""}`;
+              setWork(`${w.exprs.join("; ")}${Object.keys(w.params).length ? ` with ${Object.entries(w.params).map(([k, v]) => `${k}=${formatNumber(v)}`).join(", ")}` : ""}`);
             }}
           />
         )}
@@ -91,10 +96,10 @@ export default function LabCard({ lab, live, outcome, onFinish }: { lab: Lab; li
             locked={finished}
             onChange={(cells, values) => {
               if (sheetCell) {
-                work.current = `${sheetCell}: ${cells[sheetCell] ?? ""}`;
+                setWork(`${sheetCell}: ${cells[sheetCell] ?? ""}`);
                 const v = values[sheetCell];
                 setAnswer(typeof v === "number" ? String(v) : "");
-              } else work.current = Object.entries(cells).slice(0, 12).map(([k, v]) => `${k}=${v}`).join(", ");
+              } else setWork(Object.entries(cells).slice(0, 12).map(([k, v]) => `${k}=${v}`).join(", "));
             }}
           />
         )}
@@ -102,7 +107,7 @@ export default function LabCard({ lab, live, outcome, onFinish }: { lab: Lab; li
           <CodeLab
             lab={lab}
             onRun={(code, r) => {
-              work.current = code;
+              setWork(code);
               setLastRun(r);
             }}
           />
@@ -110,7 +115,7 @@ export default function LabCard({ lab, live, outcome, onFinish }: { lab: Lab; li
       </div>
 
       {live && !finished && (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div ref={footer} className="mt-3 flex flex-wrap items-center gap-2">
           {hasAnswer && (
             <>
               <label className="flex items-center gap-2 text-[13.5px] font-medium text-ink-2">
@@ -120,27 +125,28 @@ export default function LabCard({ lab, live, outcome, onFinish }: { lab: Lab; li
                   onChange={(e) => setAnswer(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && answer.trim() && submit()}
                   inputMode="decimal"
+                  data-field="answer"
                   aria-label="Your answer"
-                  className="h-10 w-32 rounded-xl border border-line bg-cream/70 px-3 font-mono text-ink outline-none focus:border-moss focus:bg-paper"
+                  className="h-11 w-32 rounded-xl text-[16px] sm:h-10 sm:text-[14px] border border-line bg-cream/70 px-3 font-mono text-ink outline-none focus:border-moss focus:bg-paper"
                 />
                 {task?.unit && <span className="text-muted">{task.unit}</span>}
               </label>
-              <Button variant="primary" onClick={submit} disabled={!answer.trim()}>
+              <Button variant="primary" onClick={submit} disabled={!answer.trim()} className="h-11 sm:h-10">
                 Check
               </Button>
             </>
           )}
           {lab.kind === "code" && (
-            <Button variant="primary" onClick={finishCode} disabled={!lastRun && lab.tests.length > 0}>
+            <Button variant="primary" onClick={finishCode} disabled={!lastRun && lab.tests.length > 0} className="h-11 sm:h-10">
               {lastRun && lab.tests.length && lastRun.tests.every((t) => t.pass) ? "Done, carry on" : "Move on"}
             </Button>
           )}
           {!hasAnswer && lab.kind !== "code" && (
-            <Button variant="primary" onClick={() => onFinish({ status: "done", work: work.current.slice(0, 300) })}>
+            <Button variant="primary" onClick={() => onFinish({ status: "done", work: workText.slice(0, 300) })} className="h-11 sm:h-10">
               Done, carry on
             </Button>
           )}
-          <Button variant="ghost" onClick={() => onFinish({ status: "skipped" })}>
+          <Button variant="ghost" onClick={() => onFinish({ status: "skipped" })} className="h-11 sm:h-10">
             Skip
           </Button>
           {lab.kind === "code" && !lastRun && lab.tests.length > 0 && <span className="w-full text-[12px] text-muted">Press Run to check your code against the tests.</span>}
@@ -154,8 +160,8 @@ export default function LabCard({ lab, live, outcome, onFinish }: { lab: Lab; li
             {lab.kind === "code"
               ? `${outcome.passed ?? 0} of ${outcome.total ?? 0} tests passed.`
               : outcome.status === "right"
-                ? `Right: ${formatNumber(task!.answer!)}${task?.unit ? ` ${task.unit}` : ""}.`
-                : `You said ${outcome.value || "nothing"}; the answer is ${formatNumber(task!.answer!)}${task?.unit ? ` ${task.unit}` : ""}.`}{" "}
+                ? `Right: ${labAnswerText(task!)}.`
+                : `You said ${outcome.value || "nothing"}; the answer is ${labAnswerText(task!)}.`}{" "}
             {explain}
           </p>
         </div>

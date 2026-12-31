@@ -4,7 +4,7 @@
  * It has no React in it so it can be tested in node; the view subscribes with useSyncExternalStore.
  */
 import type { BoardElement, CheckQuestion, WhiteboardStep } from "@/lib/study/schemas";
-import type { Lab } from "@/lib/study/lab";
+import { labAnswerText, normaliseLab, type Lab } from "@/lib/study/lab";
 import { isKnownModel } from "@/lib/models3d/catalog";
 
 export interface WhiteboardContent {
@@ -84,6 +84,14 @@ export interface LessonState {
   waiting: Waiting | null;
   /** Option picked for each check, by beat key. */
   answers: Record<string, number>;
+  /**
+   * The writing on the board is moving. False while a step waits for its voice to really start playing, and while
+   * the voice is buffering, so the drawing never runs ahead of what the student hears. The view pauses the writing
+   * animations while it is false.
+   */
+  inkRunning: boolean;
+  /** The browser stopped the voice from playing without a tap (after coming back to the tab, say): "Tap to continue". */
+  blocked: boolean;
   /** How each lab ended, by the key of the step it belongs to. */
   labs: Record<string, LabOutcome>;
 }
@@ -125,7 +133,9 @@ export function buildBeats(content: WhiteboardContent): Beat[] {
         mark: st.mark ? { target: String(st.mark.target), style: st.mark.style === "circle" ? "circle" : "underline" } : null,
         pages: st.pages ?? [],
         check: st.check ?? null,
-        lab: st.lab ?? null,
+        // The lab exactly as the server checks it (the lab route runs the stored lab through normaliseLab too), so
+        // a lesson made before a fix to the labs shows the same answer the server marks against.
+        lab: st.lab ? normaliseLab(st.lab) : null,
       });
     });
   });
@@ -189,6 +199,49 @@ export function planBeat(beat: Pick<Beat, "board" | "mark">, narrationMs: number
   const writingEnd = beat.board.length ? t - GAP : 0;
   const mark = beat.mark ? { delay: Math.round(beat.board.length ? writingEnd + 150 : lead + Math.min(900, narrationMs * 0.3)), duration: 750 } : null;
   const total = Math.round(mark ? mark.delay + mark.duration : writingEnd);
+  return { elements, mark, total };
+}
+
+/**
+ * Times the rest of a beat's writing once the voice's real length is known (the plan was made from an estimate).
+ * `elapsedMs` is how long the writing has run; `speechMs` how long the voice still speaks from now. Elements that
+ * have started keep their timing (what is drawn stays drawn, and nothing jumps); the ones still to come are spread
+ * over the speech that is left, at about 82% of it, the same rule as planBeat.
+ */
+export function replanRest(beat: Pick<Beat, "board" | "mark">, plan: BeatPlan, elapsedMs: number, speechMs: number, rate = 1, reducedMotion = false, lead = 0): BeatPlan {
+  if (reducedMotion) return plan;
+  if (elapsedMs <= 0) return planBeat(beat, speechMs, rate, false, lead);
+  const r = Math.max(0.5, rate);
+  const byKey = new Map(plan.elements.map((e) => [e.key, e]));
+  const started = beat.board.filter((e) => (byKey.get(e.key)?.delay ?? 0) <= elapsedMs);
+  const rest = beat.board.filter((e) => (byKey.get(e.key)?.delay ?? 0) > elapsedMs);
+  let cursor = elapsedMs;
+  for (const e of started) {
+    const t = byKey.get(e.key);
+    if (t && t.delay + t.duration > elapsedMs) cursor = Math.max(cursor, t.delay + t.duration + GAP);
+  }
+  const natural = rest.map((e) => (inkWeight(e) * MS_PER_INK) / r);
+  const sum = natural.reduce((a, b) => a + b, 0);
+  const gaps = Math.max(0, rest.length - 1) * GAP;
+  const left = speechMs * 0.82 - (cursor - elapsedMs) - gaps;
+  const budget = speechMs > 0 ? Math.max(rest.length ? 450 * rest.length : 0, left) : sum;
+  const k = sum > 0 ? Math.min(1.25, budget / sum) : 1;
+  const timed = new Map<string, ElementTiming>();
+  let t = cursor;
+  rest.forEach((e, i) => {
+    const min = e.type === "diagram" || e.type === "table" || e.type === "model3d" ? 1200 : 450;
+    const duration = Math.round(Math.min(9000, Math.max(min, natural[i] * k)));
+    timed.set(e.key, { key: e.key, delay: Math.round(t), duration });
+    t += duration + GAP;
+  });
+  const elements = beat.board.map((e) => timed.get(e.key) ?? byKey.get(e.key) ?? { key: e.key, delay: 0, duration: 0 });
+  const writingEnd = elements.reduce((m, e) => Math.max(m, e.delay + e.duration), 0);
+  let mark = plan.mark;
+  if (beat.mark && (!mark || mark.delay > elapsedMs)) {
+    const at = beat.board.length ? writingEnd + 150 : Math.max(elapsedMs, lead + Math.min(900, speechMs * 0.3));
+    mark = { delay: Math.round(Math.max(at, elapsedMs)), duration: 750 };
+  }
+  const total = Math.round(mark ? Math.max(writingEnd, mark.delay + mark.duration) : writingEnd);
   return { elements, mark, total };
 }
 
@@ -344,6 +397,16 @@ export interface Narrator {
       /** The step's whole line and where `text` starts in it, so a voice may restart a cut-off sentence from its beginning. */
       full?: string;
       from?: number;
+      /** The voice is really playing again after buffering (onStart is the first time it plays). */
+      onPlaying?: () => void;
+      /** The voice stopped to buffer: the writing waits for it. */
+      onWaiting?: () => void;
+      /** How long the voice will really speak from now, in ms, once the audio's length is known. */
+      onDuration?: (ms: number) => void;
+      /** The browser won't play the voice without a tap. */
+      onBlocked?: () => void;
+      /** The phone paused the voice itself (another app took the sound, headphones came out): wait for a tap. */
+      onPaused?: () => void;
     },
   ): { cancel(): void };
   estimate(text: string, rate: number): number;
@@ -360,10 +423,18 @@ export interface EngineDeps {
   onCheckAnswer?: (info: { step: string; choice: number }) => void;
   /** Told how a lab from the lesson itself ended, so the tutor can remember it. */
   onLabResult?: (info: { step: string; outcome: LabOutcome }) => void;
+  /** The lesson starts again from the beginning (Start, Restart lesson): work kept from the last run is forgotten. */
+  onNewRun?: () => void;
   now?: () => number;
   setTimer?: (f: () => void, ms: number) => unknown;
   clearTimer?: (t: unknown) => void;
 }
+
+/**
+ * Longest a step's writing waits for its voice to start. The voice falls back to the device's own voice after 6 s,
+ * so this only matters when nothing at all can speak; then the board must still move on.
+ */
+export const INK_WAIT_MAX_MS = 8000;
 
 /** Pause after the teacher stops talking, before the next step. */
 export const STEP_GAP_MS = 650;
@@ -396,7 +467,7 @@ export function labFeedback(lab: Lab, o: LabOutcome): string {
   }
   const t = lab.task;
   if (!t || t.answer === undefined) return "";
-  const ans = `${formatAnswer(t.answer)}${t.unit ? ` ${t.unit}` : ""}`;
+  const ans = labAnswerText(t, formatAnswer);
   const why = t.explain ? ` ${sentence(t.explain, false)}` : "";
   return o.status === "right" ? `That's right: ${ans}.${why}` : `Not quite. The answer is ${ans}.${why}`;
 }
@@ -420,6 +491,17 @@ export class LessonEngine {
   /** Where a question stopped the lesson: the rest of the sentence, or a check question still to answer. */
   private interrupted: { section: number; rest: string; check: CheckQuestion | null; checkKey?: string; labKey?: string } | null = null;
   private askSeq = 0;
+  /** Counts narrations, so a callback from a voice that was stopped can't touch the step that followed. */
+  private narrationSeq = 0;
+  /** Safety timer: starts the writing if the voice never starts. */
+  private inkTimer: unknown = null;
+  /** Speech length the current plan was made for, and the lead before the first element (section title). */
+  private planSpeechMs = 0;
+  private lead = 0;
+  /** The lesson was playing when the page was hidden: it plays again when the student comes back. */
+  private resumeOnShow = false;
+  /** The page is hidden (between hide() and show()). */
+  private hidden = false;
   private readonly now: () => number;
   private readonly setTimer: (f: () => void, ms: number) => unknown;
   private readonly clearTimer: (t: unknown) => void;
@@ -446,6 +528,8 @@ export class LessonEngine {
       waiting: null,
       answers: {},
       labs: {},
+      inkRunning: true,
+      blocked: false,
     };
   }
 
@@ -466,10 +550,45 @@ export class LessonEngine {
 
   /* internals */
   private stopNarration() {
+    this.narrationSeq++;
     if (this.handle) this.handle.cancel();
     this.handle = null;
     if (this.timer != null) this.clearTimer(this.timer);
     this.timer = null;
+    if (this.inkTimer != null) this.clearTimer(this.inkTimer);
+    this.inkTimer = null;
+  }
+
+  /** Writing time so far for the beat being written. */
+  private writeElapsedNow() {
+    return this.writeElapsed + (this.writeStartedAt ? this.now() - this.writeStartedAt : 0);
+  }
+
+  /** The voice is really playing: the writing (and its clock) runs. */
+  private startInk() {
+    if (this.inkTimer != null) this.clearTimer(this.inkTimer);
+    this.inkTimer = null;
+    if (!this.writeStartedAt) this.writeStartedAt = this.now();
+    if (!this.state.inkRunning) this.set({ inkRunning: true });
+  }
+
+  /** The voice stopped to buffer: the writing waits with it. */
+  private holdInk() {
+    this.pauseWriteClock();
+    if (this.state.inkRunning) this.set({ inkRunning: false });
+  }
+
+  /** The voice's real length is known: the writing still to come is fitted to it. */
+  private fitToSpeech(ms: number) {
+    const { plan, animIdx, idx, beats } = this.state;
+    if (!plan || animIdx !== idx || !(ms > 0)) return;
+    const elapsed = this.writeElapsedNow();
+    // The plan already fits (or nothing is left to draw).
+    if (elapsed <= 0 && Math.abs(ms - this.planSpeechMs) < 120) return;
+    if (elapsed > 0 && elapsed >= plan.total) return;
+    const next = replanRest(beats[idx], plan, elapsed, ms, this.state.rate, this.state.reducedMotion, this.lead);
+    this.planSpeechMs = elapsed + ms;
+    this.set({ plan: next });
   }
 
   private pauseWriteClock() {
@@ -480,8 +599,7 @@ export class LessonEngine {
   private writeRemaining() {
     const plan = this.state.animIdx === this.state.idx ? this.state.plan : null;
     if (!plan) return 0;
-    const elapsed = this.writeElapsed + (this.writeStartedAt ? this.now() - this.writeStartedAt : 0);
-    return Math.max(0, plan.total - elapsed);
+    return Math.max(0, plan.total - this.writeElapsedNow());
   }
 
   private narrate() {
@@ -490,26 +608,86 @@ export class LessonEngine {
     if (!beat) return;
     this.narrated = false;
     this.pauseWriteClock();
-    this.writeStartedAt = this.now();
     const from = this.resumeChar;
     const text = beat.say.slice(from);
+    const silent = !this.state.sound || !text.trim();
+    // The writing starts when the voice really starts playing (onStart below), so the two stay together. With the
+    // voice off (captions only), or nothing to say, it starts at once.
+    if (silent) this.startInk();
+    else {
+      if (this.state.inkRunning || this.state.blocked) this.set({ inkRunning: false, blocked: false });
+      this.inkTimer = this.setTimer(() => {
+        this.inkTimer = null;
+        if (this.state.status !== "playing") return;
+        this.startInk();
+        // No voice has started at all (the audio never played and no other voice took over): the lesson goes on
+        // without it, after about the time the step would take to say, and the usual pause.
+        const seq = this.narrationSeq;
+        const speakMs = this.deps.narrator.estimate(text, this.state.rate);
+        this.timer = this.setTimer(() => {
+          this.timer = null;
+          if (seq !== this.narrationSeq || this.state.status !== "playing" || this.narrated) return;
+          this.handle?.cancel();
+          this.handle = null;
+          this.narrationSeq++; // a voice that starts this late is ignored
+          this.narrated = true;
+          this.resumeChar = beat.say.length;
+          this.set({ speaking: false, charIndex: beat.say.length });
+          if (this.waitIfNeeded()) return;
+          if (this.state.idx < this.state.beats.length - 1) this.go(this.state.idx + 1, true);
+          else this.finish();
+        }, Math.max(speakMs, this.writeRemaining()) + gapAfter(this.state.beats, this.state.idx, this.state.rate));
+      }, INK_WAIT_MAX_MS);
+    }
     if (!text.trim()) {
       this.narrated = true;
       if (!this.waitIfNeeded()) this.scheduleAdvance(Math.max(400, this.writeRemaining() + 300));
       return;
     }
+    const seq = this.narrationSeq;
+    const live = () => seq === this.narrationSeq && this.state.status === "playing";
     this.handle = this.deps.narrator.speak(text, {
       rate: this.state.rate,
       muted: !this.state.sound,
       full: beat.say,
       from,
       onBoundary: (c) => {
+        if (seq !== this.narrationSeq) return;
         const at = Math.max(0, from + c);
         this.resumeChar = at;
         this.set({ charIndex: at });
       },
-      onStart: () => this.set({ speaking: true }),
+      onStart: () => {
+        if (!live()) return;
+        // A voice that starts after the writing gave up waiting: it speaks the step, and its end moves on.
+        if (this.timer != null && !this.narrated) {
+          this.clearTimer(this.timer);
+          this.timer = null;
+        }
+        this.startInk();
+        this.set({ speaking: true });
+      },
+      onPlaying: () => live() && this.startInk(),
+      onWaiting: () => live() && this.holdInk(),
+      onDuration: (ms) => live() && this.fitToSpeech(ms),
+      onBlocked: () => {
+        if (!live()) return;
+        // Nothing can play until the student taps: stop here, and the view shows "Tap to continue".
+        this.stopNarration();
+        this.pauseWriteClock();
+        this.set({ status: "paused", speaking: false, blocked: true, inkRunning: true });
+      },
+      onPaused: () => {
+        if (!live()) return;
+        // The phone paused the voice (a call, another app's sound, headphones out): the lesson pauses with it,
+        // instead of showing "playing" while nothing plays. "Tap to continue" picks it up from that sentence.
+        this.stopNarration();
+        this.pauseWriteClock();
+        this.set({ status: "paused", speaking: false, blocked: true, inkRunning: true });
+      },
       onEnd: () => {
+        if (seq !== this.narrationSeq) return;
+        this.startInk();
         this.handle = null;
         this.narrated = true;
         this.resumeChar = beat.say.length;
@@ -555,7 +733,7 @@ export class LessonEngine {
   private finish() {
     this.stopNarration();
     this.pauseWriteClock();
-    this.set({ status: "done", speaking: false });
+    this.set({ status: "done", speaking: false, inkRunning: true });
   }
 
   /** Moves to beat i; when `animate`, its elements are written as it plays. */
@@ -569,7 +747,9 @@ export class LessonEngine {
     this.writeStartedAt = 0;
     const beat = beats[idx];
     const lead = startsSection(beats, idx) && beat.board[0]?.type !== "heading" ? SECTION_TITLE_MS : 0;
-    const plan = animate ? planBeat(beat, this.deps.narrator.estimate(beat.say, this.state.rate), this.state.rate, this.state.reducedMotion, this.state.reducedMotion ? 0 : lead) : null;
+    this.lead = this.state.reducedMotion ? 0 : lead;
+    this.planSpeechMs = this.deps.narrator.estimate(beat.say, this.state.rate);
+    const plan = animate ? planBeat(beat, this.planSpeechMs, this.state.rate, this.state.reducedMotion, this.lead) : null;
     this.set({
       idx,
       animIdx: animate ? idx : -1,
@@ -578,6 +758,7 @@ export class LessonEngine {
       charIndex: 0,
       speaking: false,
       waiting: null,
+      inkRunning: true,
     });
     if (this.state.status === "playing") this.narrate();
   }
@@ -591,6 +772,11 @@ export class LessonEngine {
   /** Starts the lesson, from part `section` or a specific beat `stepKey` (e.g. a lab linked from "Your next step"). */
   start(section = 0, stepKey?: string) {
     this.interrupted = null;
+    try {
+      this.deps.onNewRun?.();
+    } catch {
+      /* forgetting old work never stops the lesson */
+    }
     const beats = buildBeats(this.content);
     this.set({ status: "playing", answers: {}, labs: {}, waiting: null, beats });
     const byStep = stepKey ? beats.findIndex((b) => b.key === stepKey) : -1;
@@ -599,21 +785,45 @@ export class LessonEngine {
   }
 
   play() {
+    this.resumeOnShow = false;
     const st = this.state.status;
     if (st === "intro" || st === "done") return this.start();
     if (st !== "paused") return;
-    this.set({ status: "playing" });
+    this.set({ status: "playing", blocked: false });
     if (this.narrated) {
-      this.writeStartedAt = this.now();
+      this.startInk();
       this.scheduleAdvance(Math.max(gapAfter(this.state.beats, this.state.idx, this.state.rate), this.writeRemaining() + 250));
     } else this.narrate();
   }
 
   pause() {
+    this.resumeOnShow = false;
     if (this.state.status !== "playing") return;
     this.stopNarration();
     this.pauseWriteClock();
-    this.set({ status: "paused", speaking: false });
+    this.set({ status: "paused", speaking: false, inkRunning: true });
+  }
+
+  /**
+   * The page was hidden (another app or tab): the lesson pauses, and remembers it was playing. A question being
+   * answered counts as playing: its answer waits for the student to come back.
+   */
+  hide() {
+    this.hidden = true;
+    const playing = this.state.status === "playing" || this.state.status === "asking";
+    this.pause();
+    this.resumeOnShow = playing;
+  }
+
+  /**
+   * The student came back: a lesson that was playing when they left plays on, from the start of the sentence it
+   * stopped in. If the browser then won't play the voice without a tap, the view shows "Tap to continue".
+   */
+  show() {
+    this.hidden = false;
+    if (!this.resumeOnShow) return;
+    this.resumeOnShow = false;
+    if (this.state.status === "paused") this.play();
   }
 
   toggle() {
@@ -805,6 +1015,8 @@ export class LessonEngine {
       animRun: this.state.animRun + 1,
       charIndex: 0,
       speaking: false,
+      inkRunning: true,
+      blocked: false,
     });
     const ctrl = new AbortController();
     this.askAbort = ctrl;
@@ -831,6 +1043,13 @@ export class LessonEngine {
       const qi = b2.findIndex((b) => b.key === qBeat.key);
       b2.splice(qi + 1, 0, ...answers);
       this.askAbort = null;
+      if (this.hidden) {
+        // The answer came while the student was away: it waits, and plays when they come back.
+        this.set({ beats: b2, status: "paused" });
+        this.go(qi + 1, true);
+        this.resumeOnShow = true;
+        return true;
+      }
       this.set({ beats: b2, status: "playing" });
       this.go(qi + 1, true);
       return true;
@@ -860,7 +1079,7 @@ export class LessonEngine {
     const beats = this.state.beats.filter((b) => b.key !== key);
     this.resumeChar = 0;
     this.narrated = false;
-    this.set({ beats, idx: Math.max(0, Math.min(beats.length - 1, idx)), status, waiting: null, animIdx: -1, plan: null, animRun: this.state.animRun + 1, charIndex: 0, speaking: false });
+    this.set({ beats, idx: Math.max(0, Math.min(beats.length - 1, idx)), status, waiting: null, animIdx: -1, plan: null, animRun: this.state.animRun + 1, charIndex: 0, speaking: false, inkRunning: true });
   }
 
   /** Stops sound and timers (on unmount). Safe to call more than once; the engine can be used again. */
@@ -870,7 +1089,7 @@ export class LessonEngine {
     if (this.state.status === "asking") this.cancelAsk();
     if (this.state.status === "playing") {
       this.pauseWriteClock();
-      this.set({ status: "paused", speaking: false });
+      this.set({ status: "paused", speaking: false, inkRunning: true });
     }
   }
 }

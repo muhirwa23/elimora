@@ -2,7 +2,9 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { HttpError, notFound, readJson, route } from "@/lib/http";
-import { redactQuestion } from "@/lib/study/grading";
+import { hideMockResults, redactQuestion, withoutReviewTick } from "@/lib/study/grading";
+import { mockFeedbackState, type AttemptTimes } from "@/lib/study/exam";
+import { revealMockMistakes, safely } from "@/lib/memory";
 import type { Question } from "@/lib/study/schemas";
 import { deadlineOf, GRACE_MS, resolveHelpLevel, TIME_UP_MESSAGE, timePhase } from "@/lib/integrity";
 
@@ -19,7 +21,7 @@ async function load(userId: string, id: string) {
       score: number | null;
       maxScore: number | null;
       title: string;
-      settings: { timeLimitMinutes: number | null; helpLevel?: unknown };
+      settings: { timeLimitMinutes: number | null; helpLevel?: unknown; mock?: boolean };
       questions: Question[];
       spaceId: string;
       createdBy: string | null;
@@ -41,10 +43,21 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/attempts/[id]">) =
   const done = !!a.submittedAt;
   const end = deadlineOf(a.startedAt, a.settings.timeLimitMinutes);
   const helpLevel = resolveHelpLevel({ exam: a.settings.helpLevel, course: spaceSettings?.helpLevel, personalSpace: spaceKind === "personal", learnerOwn: createdBy === user.id });
+  // A mock exam keeps its answers and feedback hidden until the attempt's own time is over, even after an early hand-in,
+  // and while the student is taking another attempt on it.
+  let feedback = { hidden: false, at: null as string | null };
+  if (done && a.settings.mock === true) {
+    const mine = await db()<AttemptTimes[]>`select id, started_at, submitted_at from attempts where exam_id = ${a.examId} and user_id = ${user.id}`;
+    feedback = mockFeedbackState(a.settings, a, mine, new Date(dbNow).getTime());
+    // Open now: the student's memory gets this attempt's real mistakes (kept vague since hand-in).
+    if (!feedback.hidden) await safely("exam", () => revealMockMistakes(user.id, a.id));
+  }
+  const hidden = feedback.hidden;
   return Response.json({
     attempt: {
       ...a,
-      questions: done ? a.questions : a.questions.map(redactQuestion),
+      questions: done && !hidden ? a.questions.map(withoutReviewTick) : a.questions.map(redactQuestion),
+      results: hidden ? hideMockResults(a.results as never, feedback.at) : a.results,
       deadline: end === null ? null : new Date(end).toISOString(),
       // The server's clock, so the page's timer can follow the server even when the phone's clock is wrong.
       serverNow: new Date(dbNow).toISOString(),

@@ -19,6 +19,11 @@ interface SetRow {
   createdBy: string | null;
 }
 
+/** A set the catalog may use for this user: checked by the lecturer, or made by the user. */
+export function usableSet(s: { approvedAt: Date | string | null; createdBy: string | null }, userId: string): boolean {
+  return Boolean(s.approvedAt) || (Boolean(userId) && s.createdBy === userId);
+}
+
 /**
  * The class's ideas in course order: documents in the lecturer's order (else the order they were added), and inside
  * each, the lesson's parts, then quiz ideas, then flashcard ideas. Only material the student may see.
@@ -53,7 +58,9 @@ export async function buildCatalog(spaceId: string, userId: string, visibleDocs:
     return c;
   };
   for (const doc of visible) {
-    const mine = sets.filter((s) => s.documentId === doc.id);
+    // Only sets the lecturer has checked, or this student's own: a classmate's unchecked lesson or cards never
+    // become anyone else's recommended step.
+    const mine = sets.filter((s) => s.documentId === doc.id && usableSet(s, userId));
     // The newest ready lesson for the document (lessons are shared by the class).
     const lesson = mine.find((s) => s.kind === "whiteboard");
     (lesson?.content?.sections ?? []).forEach((sec, i, all) => {
@@ -75,7 +82,7 @@ export async function buildCatalog(spaceId: string, userId: string, visibleDocs:
         c.docTitle = doc.title;
       }
     });
-    for (const q of mine.filter((s) => s.kind === "quiz" && (s.approvedAt || s.createdBy === userId))) {
+    for (const q of mine.filter((s) => s.kind === "quiz")) {
       for (const question of q.content?.questions ?? []) add(question.concept || "General", doc).questions++;
     }
     for (const f of mine.filter((s) => s.kind === "flashcards")) for (const card of f.content?.cards ?? []) if (card.concept) add(card.concept, doc);

@@ -27,7 +27,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/attempts/[id]/subm
       startedAt: string;
       savedAnswers: Record<string, unknown>;
       questions: Question[];
-      settings: { timeLimitMinutes?: number | null; helpLevel?: unknown };
+      settings: { timeLimitMinutes?: number | null; helpLevel?: unknown; mock?: boolean };
       createdBy: string | null;
       spaceKind: "class" | "personal";
       spaceSettings: { helpLevel?: unknown } | null;
@@ -52,7 +52,12 @@ export const POST = route(async (req, ctx: RouteContext<"/api/attempts/[id]/subm
   await sql`update attempts set results = ${sql.json(results as never)}, score = ${graded.score}, max_score = ${graded.maxScore} where id = ${id}`;
   // Answers held for the teacher are not mistakes: leave them out of the student's memory until they are marked.
   const kept = withoutHeld(a.questions, final, graded.results);
-  await safely("exam", () => recordAttempt(user.id, a.spaceId, "exam", kept.questions, kept.answers, kept.results, { type: "attempt", id }));
+  // A mock's mistakes are kept without the answers until its feedback opens (memory fills them in then), so a student
+  // who hands in early can't read the answers off their memory or the tutor's recap.
+  const mock = a.settings.mock === true;
+  await safely("exam", () =>
+    recordAttempt(user.id, a.spaceId, "exam", kept.questions, kept.answers, kept.results, { type: "attempt", id }, { hideMistakes: mock }),
+  );
   await recordActivity(user.id, a.spaceId);
   return Response.json({ ok: true, late, pendingCount });
 });

@@ -54,7 +54,7 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/study-sets/[id]">)
   const user = await requireUser();
   const { id } = await ctx.params;
   let set = await load(user.id, id);
-  const { access } = await studySetAccess(user, set);
+  const { access } = await studySetAccess(user, set, id);
   if (set.status === "queued" || set.status === "running") {
     if (await expireIfStuck(id)) set = await load(user.id, id);
     else await nudgeIfDue(id);
@@ -75,7 +75,7 @@ export const PATCH = route(async (req, ctx: RouteContext<"/api/study-sets/[id]">
   const user = await requireUser();
   const { id } = await ctx.params;
   const set = await load(user.id, id);
-  const { access } = await studySetAccess(user, set);
+  const { access } = await studySetAccess(user, set, id);
   if (access !== "manage") throw forbidden("Only the lecturer can change shared study sets.");
   const input = patch.parse(await readJson(req));
   const sql = db();
@@ -87,7 +87,13 @@ export const PATCH = route(async (req, ctx: RouteContext<"/api/study-sets/[id]">
         // Review history is stored by card position: carry it over to wherever each card now sits.
         const before = ((set.content as { cards?: { front: string }[] } | null)?.cards ?? []).map((c) => c.front.trim());
         const after = (content as { cards: { front: string }[] }).cards.map((c) => c.front.trim());
-        const map = before.map((front, i) => [i, after.indexOf(front)] as const);
+        // Each old card maps to one new card: two old cards with the same front don't both land on the first match.
+        const used = new Set<number>();
+        const map = before.map((front, i) => {
+          const j = after.findIndex((f, k) => f === front && !used.has(k));
+          if (j >= 0) used.add(j);
+          return [i, j] as const;
+        });
         await tx`update card_reviews set card_no = -1 - card_no where set_id = ${id}`;
         for (const [oldNo, newNo] of map) {
           if (newNo >= 0) await tx`update card_reviews set card_no = ${newNo} where set_id = ${id} and card_no = ${-1 - oldNo}`;
@@ -107,7 +113,7 @@ export const DELETE = route(async (_req, ctx: RouteContext<"/api/study-sets/[id]
   const user = await requireUser();
   const { id } = await ctx.params;
   const set = await load(user.id, id);
-  const { access } = await studySetAccess(user, set);
+  const { access } = await studySetAccess(user, set, id);
   if (access !== "manage" && set.createdBy !== user.id) throw forbidden();
   await db()`delete from study_sets where id = ${id}`;
   return Response.json({ ok: true });

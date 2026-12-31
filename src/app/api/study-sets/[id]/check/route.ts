@@ -25,7 +25,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/ch
   const [set] = await db()<{ spaceId: string; documentId: string | null; kind: string; title: string; content: Content | null }[]>`
     select space_id, document_id, kind, title, content from study_sets where id = ${id}`;
   if (!set || set.kind !== "whiteboard") throw notFound();
-  await studySetAccess(user, set);
+  await studySetAccess(user, set, id);
   const [s, i] = input.step.slice(1).split("-").map(Number);
   const section = set.content?.sections?.[s];
   const check = section?.steps?.[i]?.check;

@@ -2,12 +2,15 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { AlertCircle, ArrowLeft, Check, Copy, FileText, MessageCircleQuestion, ShieldCheck, Sparkles, Users } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, Copy, FileText, MessageCircleQuestion, RefreshCw, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { KIND_LABEL, type StudyKind } from "@/lib/study/schemas";
 import { api, useApi } from "@/lib/client/api";
 import { Badge, Button, Card, cn, EmptyState, ErrorNote, Input, Label, Modal, Segmented, Spinner } from "@/components/ui";
 import { masteryTone, timeAgo } from "@/components/study/QuestionCard";
 import { AdaptivePath } from "@/components/adaptive/AdaptivePath";
+import { classWeekKey, ThisWeekCard } from "@/components/classview/ThisWeekCard";
+import { CourseReadiness } from "@/components/setup/CourseReadiness";
+import type { ClassWeek } from "@/lib/classview";
 
 type Num = number | string | null;
 
@@ -30,7 +33,6 @@ interface Dashboard {
   concepts: { concept: string; score: Num; students: number; evidence: number }[];
   questions: { content: string; createdAt: string; documentTitle: string | null }[];
   pending: { id: string; kind: StudyKind; title: string; createdAt: string; documentTitle: string; documentId: string }[];
-  behind: string[];
   usage: { promptTokens: Num; completionTokens: Num; calls: number } | null;
 }
 
@@ -53,6 +55,8 @@ const toneBar = { coral: "bg-coral", amber: "bg-amber", lime: "bg-moss" } as con
 export default function TeachPage() {
   const { id } = useParams<{ id: string }>();
   const { data, error, mutate } = useApi<Dashboard>(`/api/spaces/${id}/dashboard`);
+  // "Needs attention" uses the same one rule as the "This week" card, so a student is flagged for the same reasons everywhere.
+  const { data: week, error: weekError, mutate: mutateWeek } = useApi<ClassWeek>(classWeekKey(id));
   const [now] = useState(() => Date.now());
   const [filter, setFilter] = useState<"all" | "attention">("all");
   const [consentFor, setConsentFor] = useState<Student | null>(null);
@@ -87,7 +91,9 @@ export default function TeachPage() {
   }
 
   const { space, students, concepts, questions, pending } = data;
-  const behind = new Set(data.behind);
+  const behind = new Set(week?.help.students.map((s) => s.id) ?? []);
+  // Until the class week has loaded, nobody is known to need attention: show "…" (or the error), never a false 0.
+  const weekState = week ? "ready" : weekError ? "error" : "loading";
   const active7 = students.filter((s) => s.activeDays7 > 0).length;
   const masteries = students.map((s) => toNum(s.mastery)).filter((n): n is number => n !== null && Number.isFinite(n));
   const avgMastery = masteries.length ? masteries.reduce((a, b) => a + b, 0) / masteries.length : null;
@@ -147,8 +153,11 @@ export default function TeachPage() {
           </div>
         )}
       </header>
+      <CourseReadiness spaceId={space.id} className="mt-4" />
 
       <ErrorNote>{actionError}</ErrorNote>
+
+      <ThisWeekCard spaceId={space.id} />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         <StatCard label="Students" value={String(students.length)} note={waitingConsent ? `${waitingConsent} waiting for consent` : undefined} />
@@ -244,7 +253,7 @@ export default function TeachPage() {
               onChange={setFilter}
               options={[
                 { value: "all", label: `All (${students.length})` },
-                { value: "attention", label: `Needs attention (${behind.size})` },
+                { value: "attention", label: `Needs attention (${weekState === "ready" ? behind.size : weekState === "error" ? "?" : "…"})` },
               ]}
             />
           )}
@@ -254,6 +263,17 @@ export default function TeachPage() {
           <EmptyState icon={<Users className="size-5" />} title="No students yet">
             {space.joinCode ? `Share the join code ${space.joinCode} with your class so they can join.` : "Invite students to this class to see their progress here."}
           </EmptyState>
+        ) : filter === "attention" && weekState === "loading" ? (
+          <p className="flex items-center gap-2 rounded-xl bg-cream px-4 py-4 text-sm text-muted" aria-busy="true">
+            <Spinner /> Checking who needs attention…
+          </p>
+        ) : filter === "attention" && weekState === "error" ? (
+          <div className="flex flex-col gap-2">
+            <ErrorNote>{weekError?.message ? `We couldn't check who needs attention: ${weekError.message}` : "We couldn't check who needs attention."}</ErrorNote>
+            <Button variant="outline" className="h-11 self-start" onClick={() => void mutateWeek()} icon={<RefreshCw className="size-4" />}>
+              Try again
+            </Button>
+          </div>
         ) : !shown.length ? (
           <p className="rounded-xl bg-cream px-4 py-4 text-sm text-muted">Nobody needs attention right now.</p>
         ) : (

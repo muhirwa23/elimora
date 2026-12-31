@@ -47,6 +47,8 @@ export function ExamBuilder({
   // Untouched, the picker shows the course default. The level is stored on the exam either way, so a later change to
   // the course default doesn't change a test that is already set (an exam with no level counts as open).
   const [help, setHelp] = useState<HelpLevel | null>(null);
+  // Timed mock exam: needs a time limit, the tutor is off, and per-question feedback waits until the time is up.
+  const [mock, setMock] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -70,7 +72,9 @@ export function ExamBuilder({
               ? "Choose between 3 and 60 questions."
               : minutesBad
                 ? "The time limit should be between 5 and 300 minutes, or empty."
-                : "";
+                : mock && minutesNum === null
+                  ? "A mock exam needs a time limit."
+                  : "";
 
   function switchMode(m: Mode) {
     setMode(m);
@@ -99,7 +103,7 @@ export function ExamBuilder({
             timeLimitMinutes: minutesNum,
             difficulty: mode === "past_paper" ? "mixed" : difficulty,
             mode,
-            ...(helpChoice ? { helpLevel: help ?? helpChoice.courseLevel } : {}),
+            ...(mock ? { mock: true, helpLevel: "off" } : helpChoice ? { helpLevel: help ?? helpChoice.courseLevel } : {}),
           },
         },
       });
@@ -194,7 +198,25 @@ export function ExamBuilder({
           </div>
         )}
 
-        {helpChoice && (
+        <div className="rounded-xl border border-line bg-cream/60 p-3">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={mock}
+            onClick={() => setMock((m) => !m)}
+            className="flex min-h-11 w-full items-center gap-3 text-left"
+          >
+            <span className={cn("relative h-6 w-11 shrink-0 rounded-full transition", mock ? "bg-moss" : "bg-line")} aria-hidden>
+              <span className={cn("absolute top-0.5 size-5 rounded-full bg-paper shadow transition-all", mock ? "left-[22px]" : "left-0.5")} />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-[14px] font-semibold">Mock exam: timed, no tutor</span>
+              <span className="block text-[12px] text-muted">Like the real exam. Needs a time limit. Answers and feedback show only after the time is up.</span>
+            </span>
+          </button>
+        </div>
+
+        {helpChoice && !mock && (
           <div>
             <HelpLevelPicker value={help ?? helpChoice.courseLevel} onChange={setHelp} />
             <p className="mt-2 text-[12px] text-muted">

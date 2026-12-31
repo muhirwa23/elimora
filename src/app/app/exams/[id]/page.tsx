@@ -2,13 +2,14 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeft, ChevronRight, Clock, Eye, EyeOff, ListChecks, Play, ScrollText, Trash2 } from "lucide-react";
+import { ArrowLeft, ChevronRight, Clock, Eye, EyeOff, FileCheck2, ListChecks, Play, ScrollText, Timer, Trash2 } from "lucide-react";
 import type { Question, QuestionType } from "@/lib/study/schemas";
 import { api, useApi, useMe } from "@/lib/client/api";
 import { Badge, Button, Card, cn, EmptyState, ErrorNote, Modal, Spinner } from "@/components/ui";
-import { pct, QuestionCard, TYPE_LABEL, type ShownQuestion } from "@/components/study/QuestionCard";
+import { pct, TYPE_LABEL, type ShownQuestion } from "@/components/study/QuestionCard";
 import { ExamHelpControl, HelpLevelBadge } from "@/components/exams/HelpLevel";
-import { ClassAttempts, type ClassAttempt } from "@/components/exams/ClassAttempts";
+import { ClassAttempts, type ClassAttempt, type TopicResult } from "@/components/exams/ClassAttempts";
+import { ExamReview, marksFor, type ReviewState } from "@/components/exams/ExamReview";
 import type { HelpLevel } from "@/lib/integrity";
 
 interface ExamData {
@@ -28,10 +29,16 @@ interface ExamData {
     helpLevel: HelpLevel;
     courseHelpLevel: HelpLevel;
     helpLevelSet: boolean;
+    /** Timed mock exam: the tutor is off and feedback waits until the time is up. */
+    mock?: boolean;
+    /** Lecturers only: how far the question check has got. */
+    review?: ReviewState;
+    approvedAt?: string | null;
   };
   access: "manage" | "learn";
   attempts: { id: string; startedAt: string; submittedAt: string | null; score: number | null; maxScore: number | null; late?: boolean; pendingCount?: number }[];
   classAttempts?: ClassAttempt[];
+  topicResults?: TopicResult[];
 }
 
 const preparing = (d?: ExamData) => d?.exam.status === "queued" || d?.exam.status === "running";
@@ -45,7 +52,7 @@ export default function ExamPage() {
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [showPreview, setShowPreview] = useState(false);
+  const [showPreview, setShowPreview] = useState<boolean | null>(null);
 
   if (error) {
     return (
@@ -71,8 +78,15 @@ export default function ExamPage() {
   const done = attempts.filter((a) => a.submittedAt);
   const questions = exam.questions ?? [];
   const types = [...new Set(questions.map((q) => q.type))];
-  const totalMarks = questions.reduce((n, q) => n + (q.type === "free" ? (q.marks ?? 4) : 1), 0);
+  const totalMarks = questions.reduce((n, q) => n + marksFor(q), 0);
   const minutes = exam.settings.timeLimitMinutes ?? null;
+  const classExam = !!data.classAttempts;
+  const review = exam.review;
+  // A class exam can be shared once every question is checked (the server checks too).
+  const unchecked = classExam && review ? review.unchecked : 0;
+  // The question list opens by itself while there is checking to do.
+  const previewOpen = showPreview ?? (manage && !exam.published && unchecked > 0);
+  const markSchemeOpen = manage || done.length > 0;
 
   async function start() {
     setStarting(true);
@@ -121,6 +135,11 @@ export default function ExamPage() {
         <div className="flex flex-wrap items-center gap-2">
           {exam.settings.mode === "past_paper" ? <Badge tone="mint">Past paper</Badge> : <Badge>From class material</Badge>}
           {manage && exam.status === "ready" && (exam.published ? <Badge tone="lime">Shared with the class</Badge> : <Badge tone="amber">Only you can see it</Badge>)}
+          {exam.mock && (
+            <Badge tone="ink">
+              <Timer className="size-3" aria-hidden /> Mock exam: timed, no tutor
+            </Badge>
+          )}
         </div>
         <h1 className="text-[26px] font-extrabold leading-tight sm:text-[30px]">{exam.title}</h1>
       </header>
@@ -162,6 +181,11 @@ export default function ExamPage() {
                 ? `The timer starts when you begin and the exam is handed in by itself when time is up. Your answers are saved as you go.`
                 : "Take your time. Your answers are saved as you go, so you can come back later."}
             </p>
+            {exam.mock && (
+              <p className="rounded-xl bg-sage px-3 py-2 text-[13px] text-ink-3">
+                Mock exam: timed, no tutor. You see your total when you hand in. The answers and feedback open when your time is up, even if you finish early.
+              </p>
+            )}
             <ErrorNote>{actionError}</ErrorNote>
             <Button size="lg" variant="lime" className="w-full sm:w-auto sm:self-start" icon={<Play className="size-4" />} onClick={start} loading={starting}>
               {open ? "Continue the exam" : done.length ? "Take it again" : "Start exam"}
@@ -204,7 +228,7 @@ export default function ExamPage() {
         </section>
       )}
 
-      {manage && data.classAttempts && <ClassAttempts attempts={data.classAttempts} onChanged={() => void mutate()} />}
+      {manage && data.classAttempts && <ClassAttempts attempts={data.classAttempts} topics={data.topicResults} onChanged={() => void mutate()} />}
 
       {(manage || canDelete) && (
         <section aria-labelledby="manage-heading" className="flex flex-col gap-3">
@@ -213,14 +237,29 @@ export default function ExamPage() {
           </h2>
           <div className="flex flex-wrap gap-2">
             {manage && exam.status === "ready" && (
-              <Button variant={exam.published ? "outline" : "primary"} onClick={togglePublish} loading={busy} icon={exam.published ? <EyeOff className="size-4" /> : <Eye className="size-4" />}>
+              <Button
+                variant={exam.published ? "outline" : "primary"}
+                className="min-h-11"
+                onClick={togglePublish}
+                loading={busy}
+                disabled={!exam.published && unchecked > 0}
+                icon={exam.published ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              >
                 {exam.published ? "Hide from students" : "Share with the class"}
               </Button>
             )}
             {manage && questions.length > 0 && (
-              <Button variant="soft" onClick={() => setShowPreview((v) => !v)} aria-expanded={showPreview}>
-                {showPreview ? "Hide questions" : "See questions and answers"}
+              <Button variant="soft" className="min-h-11" onClick={() => setShowPreview(!previewOpen)} aria-expanded={previewOpen}>
+                {previewOpen ? "Hide questions" : classExam ? "Check questions and answers" : "See questions and answers"}
               </Button>
+            )}
+            {exam.status === "ready" && markSchemeOpen && (
+              <Link
+                href={`/app/exams/${exam.id}/mark-scheme`}
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line bg-paper px-4 text-sm font-semibold text-ink transition hover:border-ink/30 hover:bg-cream"
+              >
+                <FileCheck2 className="size-4" aria-hidden /> Mark scheme
+              </Link>
             )}
             {canDelete && (
               <Button variant="ghost" className="text-coral hover:bg-coral/10" icon={<Trash2 className="size-4" />} onClick={() => setConfirmDelete(true)}>
@@ -229,14 +268,24 @@ export default function ExamPage() {
             )}
           </div>
           {manage && exam.status === "ready" && !exam.published && (
-            <p className="text-[13px] text-muted">Check the questions first. Students can see the exam once you share it.</p>
+            <p className="text-[13px] text-muted">
+              {unchecked > 0
+                ? `Check every question first: ${questions.length - unchecked} of ${questions.length} checked. Students can see the exam once you share it.`
+                : "Students can see the exam once you share it."}
+            </p>
           )}
-          {showPreview && (
-            <div className="flex flex-col gap-3">
-              {questions.map((q, i) => (
-                <QuestionCard key={i} question={q} index={i} total={questions.length} value={undefined} reveal />
-              ))}
-            </div>
+          {manage && exam.published && exam.approvedAt && (
+            <p className="text-[12px] text-muted">Shared {new Date(exam.approvedAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.</p>
+          )}
+          {previewOpen && manage && exam.status === "ready" && (
+            <ExamReview
+              examId={exam.id}
+              questions={questions as Question[]}
+              published={exam.published}
+              classExam={classExam}
+              review={review ?? { needed: false, unchecked: 0, total: questions.length, started: false }}
+              onChanged={() => mutate()}
+            />
           )}
         </section>
       )}

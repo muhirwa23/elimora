@@ -37,13 +37,24 @@ const base = {
   concept: str.catch("General"),
   pages,
   difficulty: z.enum(["easy", "medium", "hard"]).catch("medium"),
+  /** Optional: the syllabus unit or topic (for schools, the REB unit name). Shown to students as a small tag. */
+  topic: z
+    .string()
+    .transform((s) => s.trim().slice(0, 80) || undefined)
+    .optional()
+    .catch(undefined),
+  /** Optional: a lecturer's exam question has been checked (true) or not yet (false). Absent on older questions. Never shown to students. */
+  reviewed: z.boolean().optional().catch(undefined),
 };
 
+/** Marks for an objective question; absent = 1 (see marksOf in exam.ts). */
+const objectiveMarks = z.coerce.number().int().min(1).max(20).optional().catch(undefined);
+
 export const questionSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("mcq"), options: z.array(str).min(2).max(6), answer: z.coerce.number().int(), ...base }),
-  z.object({ type: z.literal("multi"), options: z.array(str).min(3).max(7), answers: z.array(z.coerce.number().int()).min(1), ...base }),
-  z.object({ type: z.literal("tf"), answer: z.coerce.boolean(), ...base }),
-  z.object({ type: z.literal("fill"), answer: str, accept: z.array(str).catch([]).default([]), ...base }),
+  z.object({ type: z.literal("mcq"), options: z.array(str).min(2).max(6), answer: z.coerce.number().int(), marks: objectiveMarks, ...base }),
+  z.object({ type: z.literal("multi"), options: z.array(str).min(3).max(7), answers: z.array(z.coerce.number().int()).min(1), marks: objectiveMarks, ...base }),
+  z.object({ type: z.literal("tf"), answer: z.coerce.boolean(), marks: objectiveMarks, ...base }),
+  z.object({ type: z.literal("fill"), answer: str, accept: z.array(str).catch([]).default([]), marks: objectiveMarks, ...base }),
   z.object({
     type: z.literal("free"),
     modelAnswer: str,

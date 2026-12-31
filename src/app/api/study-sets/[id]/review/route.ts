@@ -20,7 +20,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/re
   const [set] = await db()<{ spaceId: string; documentId: string | null; kind: string; content: { cards?: { concept: string }[] } | null }[]>`
     select space_id, document_id, kind, content from study_sets where id = ${id}`;
   if (!set) throw notFound();
-  await studySetAccess(user, set);
+  await studySetAccess(user, set, id);
   const card = set.content?.cards?.[input.cardNo];
   if (set.kind !== "flashcards" || !card) throw badRequest("Card not found.");
   const out = await reviewCard({ userId: user.id, spaceId: set.spaceId, setId: id, cardNo: input.cardNo, grade: input.grade, concept: card.concept });

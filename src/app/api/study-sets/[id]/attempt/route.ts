@@ -18,7 +18,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/at
   const [set] = await db()<{ spaceId: string; documentId: string | null; kind: string; content: { questions?: Question[] } | null }[]>`
     select space_id, document_id, kind, content from study_sets where id = ${id}`;
   if (!set) throw notFound();
-  const { space } = await studySetAccess(user, set);
+  const { space } = await studySetAccess(user, set, id);
   if (set.kind !== "quiz" || !set.content?.questions) throw badRequest("This study set isn't a quiz.");
   const graded = await gradeAttempt(set.content.questions, answers as never, { institutionId: space.institutionId, userId: user.id, spaceId: set.spaceId });
   const sql = db();

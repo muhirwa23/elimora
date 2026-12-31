@@ -4,6 +4,7 @@ import { documentText } from "../retrieval";
 import { schemaFor, type StudyKind } from "./schemas";
 import { studySystemPrompt, studyUserPrompt, type StudyOptions } from "./prompts";
 import { offlineStudySet, type Para } from "./offline";
+import { ensureSetupSchema } from "../schema-0019";
 
 interface SetRow {
   id: string;
@@ -26,6 +27,7 @@ export async function loadParas(documentId: string): Promise<Para[]> {
  */
 export async function runStudySet(setId: string, opts: { remake?: boolean } = {}): Promise<void> {
   const sql = db();
+  await ensureSetupSchema();
   const [set] = opts.remake
     ? await sql<SetRow[]>`select id, space_id, document_id, kind, options, created_by, title from study_sets where id = ${setId}`
     : await sql<SetRow[]>`
@@ -57,5 +59,6 @@ export async function runStudySet(setId: string, opts: { remake?: boolean } = {}
     const paras = await loadParas(set.documentId);
     content = { ...(schemaFor[set.kind].parse(offlineStudySet(set.kind, paras, set.options)) as object), offline: true };
   }
-  await sql`update study_sets set status = 'ready', content = ${sql.json(content as never)}, model = ${model}, updated_at = now() where id = ${setId}`;
+  await sql`update study_sets set status = 'ready', content = ${sql.json(content as never)}, model = ${model}, updated_at = now(),
+    ready_at = coalesce(ready_at, now()) where id = ${setId}`;
 }

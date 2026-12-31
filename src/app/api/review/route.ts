@@ -4,12 +4,16 @@ import { route } from "@/lib/http";
 import { spaceLists } from "@/lib/views";
 import { learnerCanSee } from "@/lib/access";
 
-/** Flashcards due now, across every space the student can see. New cards are offered after due ones. */
+/**
+ * Flashcards due now, across every space the student can see. New cards are offered after due ones. In a course
+ * they learn in, only sets the lecturer has checked, or their own: never a classmate's unchecked set.
+ */
 export const GET = route(async () => {
   const user = await requireUser();
   const sql = db();
   const { staff, learn } = await spaceLists(user);
-  const ok = db()`(s.space_id = any(${staff}::uuid[]) or (s.space_id = any(${learn}::uuid[]) and ${learnerCanSee(user.id)}))`;
+  const ok = db()`(s.space_id = any(${staff}::uuid[]) or (s.space_id = any(${learn}::uuid[]) and ${learnerCanSee(user.id)}
+    and (s.approved_at is not null or s.created_by = ${user.id})))`;
   const due = await sql`
     select r.set_id, r.card_no, r.due_at, s.content->'cards'->r.card_no as card, s.space_id, d.title as document_title, d.id as document_id
     from card_reviews r join study_sets s on s.id = r.set_id join documents d on d.id = s.document_id

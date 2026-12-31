@@ -38,10 +38,6 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/spaces/[id]/dashbo
     select coalesce(sum(prompt_tokens), 0)::bigint as prompt_tokens, coalesce(sum(completion_tokens), 0)::bigint as completion_tokens, count(*)::int as calls
     from ai_usage u join space_members sm on sm.user_id = u.user_id and sm.space_id = ${id}
     where u.created_at > now() - interval '30 days'`;
-  const now = Date.now();
-  const behind = students.filter((s) => {
-    const inactive = !s.lastActive || now - new Date(s.lastActive).getTime() > 7 * 864e5;
-    return inactive || (s.mastery !== null && Number(s.mastery) < 0.5) || (s.avgScore !== null && Number(s.avgScore) < 0.5);
-  });
-  return Response.json({ space: { id: space.id, name: space.name, joinCode: await courseCode(space.id) }, students, concepts, questions, pending, behind: behind.map((b) => b.id), usage });
+  // Who needs help is decided in one place, the class view's rule (src/lib/classview.ts), not here.
+  return Response.json({ space: { id: space.id, name: space.name, joinCode: await courseCode(space.id) }, students, concepts, questions, pending, usage });
 });

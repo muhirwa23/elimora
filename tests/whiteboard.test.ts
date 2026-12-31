@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BLUR_MS, HeightHold } from "../src/components/study/whiteboard/steadyHeight";
 import { estimateSpeechMs, planTimedWords, scoreVoice, speak, splitForSpeech } from "../src/lib/client/speech";
 import { buildBeats, LessonEngine, visibleCheckKeys, planBeat, restOfSpeech, recentBoardText, resolveMarkTarget, sectionStarts, splitWords, wordAt, type Narrator, type WhiteboardContent } from "../src/components/study/whiteboard/lesson";
 import { layers, layoutDiagram, MIN_DIAGRAM_SCALE, wrapLabel } from "../src/components/study/whiteboard/diagram";
@@ -650,5 +651,75 @@ describe("whiteboard cut-offs (Dec 31 live test)", () => {
     expect(mathFit(500, 400)).toBe(0.8);
     expect(mathFit(2000, 400)).toBe(MIN_MATH_SCALE);
     expect(mathFit(0, 400)).toBe(1);
+  });
+});
+
+describe("the board's height while a student types in a lab", () => {
+  // A phone 390 x 844; the keyboard takes 300 px. `screen` is what the visual viewport and window report.
+  const setup = () => {
+    const screen = { visible: 844, inner: 844 };
+    const taken: number[] = [];
+    const hold = new HeightHold({ take: (h) => taken.push(h), viewport: () => screen });
+    hold.measured(700, 390);
+    return { screen, taken, hold, last: () => taken[taken.length - 1] };
+  };
+
+  it("holds the height while the keyboard is up (resizes-content), and lets go when the field is left", () => {
+    vi.useFakeTimers();
+    const { screen, hold, last } = setup();
+    hold.hold();
+    Object.assign(screen, { visible: 544, inner: 544 });
+    hold.viewportChanged();
+    hold.measured(400, 390);
+    expect(last()).toBe(700);
+    hold.focusOut(() => false);
+    vi.advanceTimersByTime(BLUR_MS);
+    expect(last()).toBe(400);
+    vi.useRealTimers();
+  });
+
+  it("lets go when Android's Back closes the keyboard with the field still focused", () => {
+    const { screen, hold, last } = setup();
+    hold.hold();
+    Object.assign(screen, { visible: 544, inner: 544 });
+    hold.viewportChanged();
+    hold.measured(400, 390);
+    Object.assign(screen, { visible: 844, inner: 844 });
+    hold.viewportChanged();
+    hold.measured(700, 390);
+    expect(hold.held).toBe(false);
+    expect(last()).toBe(700);
+    // Turned after that: the board takes the landscape height.
+    hold.measured(300, 844);
+    expect(last()).toBe(300);
+  });
+
+  it("lets go the same way where only the visual viewport shrinks (Chrome's resizes-visual)", () => {
+    const { screen, hold } = setup();
+    hold.hold();
+    screen.visible = 544;
+    hold.viewportChanged();
+    expect(hold.held).toBe(true);
+    screen.visible = 840;
+    hold.viewportChanged();
+    expect(hold.held).toBe(false);
+  });
+
+  it("doesn't let go before the keyboard has come up", () => {
+    const { hold } = setup();
+    hold.hold();
+    hold.viewportChanged(); // the screen hasn't changed yet
+    expect(hold.held).toBe(true);
+  });
+
+  it("takes the new height when the phone is turned, even mid-typing", () => {
+    const { screen, hold, last } = setup();
+    hold.hold();
+    Object.assign(screen, { visible: 544, inner: 544 });
+    hold.viewportChanged();
+    hold.measured(400, 390);
+    expect(last()).toBe(700);
+    hold.measured(250, 844); // landscape
+    expect(last()).toBe(250);
   });
 });

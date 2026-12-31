@@ -329,7 +329,9 @@ describe("adaptive next step", () => {
     expect(mistakeSentence('Also picked "B" and missed "C".')).toBe('Last time you also picked "B" and missed "C".');
     expect(mistakeSentence("The answer leaves out the units.")).toBe('Last time\'s feedback said: "The answer leaves out the units".');
     expect(mistakeClause('Chose "Red" instead of "Green".')).toBe('chose "Red" instead of "Green"');
-    expect(mistakeClause("The answer leaves out the units.")).toBe('feedback said "The answer leaves out the units"');
+    // AI feedback can quote the student's own words, so the lecturer's line doesn't repeat it.
+    expect(mistakeClause("The answer leaves out the units.")).toBe("after a recent mistake");
+    expect(mistakeClause('Wrote "my secret answer" instead of "photosynthesis".')).toBe('wrote a different answer instead of "photosynthesis"');
   });
 
   it("says the follow-my-order step plainly when the part before is still shaky", () => {

@@ -25,6 +25,8 @@ const body = z.object({
     language: z.enum(["en", "fr", "rw", "sw"]).optional(),
     // How much the tutor may help during the test. Left out: the course default, then "hints". Always stored on the exam.
     helpLevel: z.enum(HELP_LEVELS).optional(),
+    // A timed mock exam: needs a time limit, keeps the tutor off and holds per-question feedback until the time ends.
+    mock: z.boolean().optional(),
   }),
 });
 
@@ -50,9 +52,15 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/exams"
   // A lecturer's level: their pick, else the course default, else hints. A learner's own practice exam (and anything in
   // a personal space) keeps the tutor open. The level is always stored, because an exam with no level counts as open
   // (exams made before help levels existed).
-  const { helpLevel, ...rest } = input.settings;
+  const { helpLevel, mock, ...rest } = input.settings;
+  if (mock && !rest.timeLimitMinutes) throw badRequest("A mock exam needs a time limit.");
   const courseLevel = space.settings?.helpLevel;
-  const settings = { ...rest, helpLevel: lecturerExam ? newExamHelpLevel(helpLevel, courseLevel) : ("open" as const) };
+  // A mock exam is "off" for everyone, a learner's own mock too: that is the point of practising under exam conditions.
+  const level = mock ? ("off" as const) : lecturerExam ? newExamHelpLevel(helpLevel, courseLevel) : ("open" as const);
+  // A staff-made class exam is written unchecked: every question is checked before it can be shared (see shareProblem).
+  // A learner's own practice exam is published at once, with no review.
+  const review = space.kind === "class" && access !== "learn";
+  const settings = { ...rest, helpLevel: level, ...(mock ? { mock: true } : {}), ...(review ? { review: true } : {}) };
   const [exam] = await sql`insert into exams (space_id, title, settings, source_document_ids, reference_document_ids, published, created_by)
     values (${id}, ${input.title}, ${sql.json(settings as never)}, ${sql.json(input.sourceDocumentIds as never)}, ${sql.json(input.referenceDocumentIds as never)}, ${published}, ${user.id})
     returning id`;

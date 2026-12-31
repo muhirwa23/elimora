@@ -5,8 +5,7 @@ import { recordActivity, studySetAccess } from "@/lib/access";
 import { badRequest, notFound, readJson, route } from "@/lib/http";
 import { recordOutcomes, safely } from "@/lib/memory";
 import { scrub } from "@/lib/memory/core";
-import { checkLabAnswer, describeLab, normaliseLab, type Lab } from "@/lib/study/lab";
-import { formatNumber } from "@/lib/study/expr";
+import { checkLabAnswer, describeLab, labAnswerText, normaliseLab, type Lab } from "@/lib/study/lab";
 
 const body = z.object({
   step: z.string().regex(/^s\d{1,3}-\d{1,3}$/),
@@ -34,9 +33,11 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/la
   const [set] = await db()<{ spaceId: string; documentId: string | null; kind: string; title: string; content: Content | null }[]>`
     select space_id, document_id, kind, title, content from study_sets where id = ${id}`;
   if (!set || set.kind !== "whiteboard") throw notFound();
-  await studySetAccess(user, set);
+  await studySetAccess(user, set, id);
   const [s, i] = input.step.slice(1).split("-").map(Number);
   const section = set.content?.sections?.[s];
+  // The same lab the page shows: the page builds its lesson with normaliseLab on the stored lab too (lesson.ts
+  // buildBeats), so an older lesson is marked against the answer the student was shown.
   const lab: Lab | null = section?.steps?.[i]?.lab ? normaliseLab(section.steps[i].lab) : null;
   if (!lab) throw badRequest("That lab isn't in this lesson.");
   const label = section?.title || set.content?.title || set.title;
@@ -56,7 +57,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/la
   } else if (lab.task?.answer !== undefined && (input.status === "right" || input.status === "wrong")) {
     const ok = checkLabAnswer(lab.task, input.value ?? "");
     outcome = ok ? 1 : 0;
-    if (!ok) mistake = `Got ${input.value?.trim() || "no answer"} instead of ${formatNumber(lab.task.answer)}${lab.task.unit ? ` ${lab.task.unit}` : ""} in the ${lab.kind === "sheet" ? "spreadsheet" : "graph"} lab.`;
+    if (!ok) mistake = `Got ${input.value?.trim() || "no answer"} instead of ${labAnswerText(lab.task)} in the ${lab.kind === "sheet" ? "spreadsheet" : "graph"} lab.`;
   }
 
   let saved: boolean | undefined;

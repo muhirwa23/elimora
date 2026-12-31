@@ -163,6 +163,41 @@ const codeLesson = {
   ],
 };
 
+// A lesson whose labs are written the way DeepSeek wrote them on the live site (Dec 31), made when the material's
+// title says "Lab practice: deepseek": a "spreadsheet" with its cells as rows, numbers with RWF and commas, a
+// lowercase formula with no "=", the answer as text; a Python lab named "Python 3" with a fenced starter (Windows line
+// ends, tabs) whose function name differs from the tests, and tests as assert lines and a print() call.
+const deepseekLabLesson = {
+  title: "Budgets and code",
+  sections: [
+    {
+      title: "Adding up a budget",
+      steps: [
+        { say: "A budget adds up costs with the SUM function.", board: [{ id: "d1", type: "text", text: "Total = SUM of the costs" }], mark: null, pages: [1] },
+        {
+          say: "Now work out the total in the spreadsheet below.",
+          board: [],
+          mark: null,
+          pages: [1],
+          lab: { type: "spreadsheet", title: "Student budget", columns: "2", rows: "6", cells: [["Item", "Cost"], ["Rent", "RWF 50,000"], ["Food", "30,000"], ["Transport", "12000"], ["Data", "5,000 Frw"], ["Total", ""]], task: { question: "Type a formula in B6 for the total cost.", target_cell: "b6", formula: "sum(b2:b5)", answer: "RWF 97,000", unit: "RWF", explanation: "SUM adds the four costs." } },
+        },
+      ],
+    },
+    {
+      title: "A total in Python",
+      steps: [
+        {
+          say: "Now write the same total in Python.",
+          board: [],
+          mark: null,
+          pages: [1],
+          lab: { kind: "code", title: "Total cost", language: "Python 3", starter: "```python\r\ndef total(prices):\r\n\t# add up the prices\r\n\treturn 0\r\n```", tests: ["assert total_cost([100, 250]) == 350", "assert total_cost([]) == 0", { call: "print(total_cost([1, 2, 3]))", expected: 6 }], task: "Make total_cost return the sum of the prices." },
+        },
+      ],
+    },
+  ],
+};
+
 const quiz = {
   questions: [
     { type: "mcq", prompt: "Where does aerobic respiration mainly take place?", options: ["Nucleus", "Mitochondria", "Ribosomes", "Cell membrane"], answer: 1, explanation: "The notes say mitochondria are where aerobic respiration happens.", concept: "Mitochondria", pages: [2], difficulty: "easy" },
@@ -242,7 +277,7 @@ function kindFor(text) {
 function answer(kind, prompt) {
   if (/single word: ready/.test(prompt)) return "ready";
   if (kind === "whiteboard")
-    return JSON.stringify(/Material title: Long lesson/.test(prompt) ? longLesson : /Material title: Lab practice: code/.test(prompt) ? codeLesson : /Material title: Lab practice/.test(prompt) ? labLesson : lesson);
+    return JSON.stringify(/Material title: Long lesson/.test(prompt) ? longLesson : /Material title: Lab practice: deepseek/.test(prompt) ? deepseekLabLesson : /Material title: Lab practice: code/.test(prompt) ? codeLesson : /Material title: Lab practice/.test(prompt) ? labLesson : lesson);
   if (kind === "quiz") return JSON.stringify(quiz);
   if (kind === "grade") return JSON.stringify({ score: 2, pointsMet: [0, 1], feedback: "Good: you linked energy use to respiration in the mitochondria." });
   if (kind === "ask") {
@@ -270,6 +305,9 @@ function answer(kind, prompt) {
 const ttsLog = [];
 const videoLog = [];
 let videoMode = "";
+// DEMO_TTS_DELAY_MS=n (or POST /__control {"ttsDelayMs": n}): the voice takes n ms longer to answer, like a slow
+// provider or a phone on a weak network. Off (0) by default.
+let ttsDelayMs = Number(process.env.DEMO_TTS_DELAY_MS || 0);
 /** A quiet 220 Hz tone as 16-bit mono WAV at 24 kHz. */
 /** Speech-like test audio: a quiet tone per word, short gaps between words, longer pauses between paragraphs. */
 function speechWav(text) {
@@ -299,7 +337,9 @@ http
     req.on("data", (c) => (body += c));
     req.on("end", () => {
       if (req.url === "/__control") {
-        videoMode = JSON.parse(body || "{}").videoMode ?? "";
+        const c = JSON.parse(body || "{}");
+        if ("ttsDelayMs" in c) ttsDelayMs = Math.max(0, Number(c.ttsDelayMs) || 0);
+        if (!("ttsDelayMs" in c) || "videoMode" in c) videoMode = c.videoMode ?? "";
         res.writeHead(204);
         return res.end();
       }
@@ -357,8 +397,13 @@ http
           res.writeHead(429, { "content-type": "application/json" });
           return res.end(JSON.stringify({ error: { code: 429, status: "RESOURCE_EXHAUSTED", details: [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "40s" }] } }));
         }
-        res.writeHead(200, { "content-type": "application/json" });
-        return res.end(JSON.stringify({ steps: [{ type: "model_output", content: [{ type: "audio", mime_type: "audio/wav", data: speechWav(text).toString("base64") }] }] }));
+        const reply = JSON.stringify({ steps: [{ type: "model_output", content: [{ type: "audio", mime_type: "audio/wav", data: speechWav(text).toString("base64") }] }] });
+        const send = () => {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(reply);
+        };
+        if (ttsDelayMs) return void setTimeout(send, ttsDelayMs);
+        return send();
       }
       if (req.headers.authorization !== "Bearer demo-key") {
         res.writeHead(401, { "content-type": "application/json" });

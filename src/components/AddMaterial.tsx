@@ -123,6 +123,11 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
 
   const showPurpose = target?.kind === "class";
   const effectivePurpose = showPurpose ? purpose : "material";
+  // A course lecturer's class material can be got ready for students as soon as it is read. Ticked by default;
+  // each of the three sets is made by the AI, so it is the lecturer's choice.
+  const [prepare, setPrepare] = useState(true);
+  const showPrepare = target?.kind === "class" && target.access === "manage" && effectivePurpose === "material";
+  const sendPrepare = showPrepare && prepare;
 
   function choose(f: File | undefined | null) {
     if (!f) return;
@@ -143,6 +148,7 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
       const form = new FormData();
       form.append("file", f);
       form.append("purpose", effectivePurpose);
+      if (sendPrepare) form.append("prepare", "1");
       if (title.trim()) form.append("title", title.trim());
       const xhr = new XMLHttpRequest();
       xhrRef.current = xhr;
@@ -200,15 +206,16 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
           title: tab === "video" && title.trim() ? title.trim() : undefined,
           transcript: tab === "video" && transcript.trim() ? transcript : undefined,
           purpose: effectivePurpose,
+          prepare: sendPrepare,
         });
     } else if (tab === "link") {
       const clean = normaliseUrl(url);
       if (!clean) return setError("Paste a full web address, like https://example.org/notes.");
-      send = () => postJson(targetId, { kind: "web", url: clean, purpose: effectivePurpose });
+      send = () => postJson(targetId, { kind: "web", url: clean, purpose: effectivePurpose, prepare: sendPrepare });
     } else {
       if (!title.trim()) return setError("Give it a title.");
       if (text.trim().length < 20) return setError("Paste a bit more text (at least 20 characters).");
-      send = () => postJson(targetId, { kind: "text", title: title.trim(), text, purpose: effectivePurpose });
+      send = () => postJson(targetId, { kind: "text", title: title.trim(), text, purpose: effectivePurpose, prepare: sendPrepare });
     }
     setBusy(true);
     setProgress(tab === "upload" ? 0 : null);
@@ -425,6 +432,22 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
         </div>
       )}
 
+      {showPrepare && (
+        <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border border-line bg-cream/60 px-3 py-2.5">
+          <input
+            type="checkbox"
+            checked={prepare}
+            onChange={(e) => setPrepare(e.target.checked)}
+            disabled={busy}
+            className="mt-0.5 size-5 shrink-0 accent-moss"
+          />
+          <span className="min-w-0">
+            <span className="block text-[14px] font-semibold">Get it ready for students</span>
+            <span className="block text-[12px] text-muted">A whiteboard lesson, a quiz and flashcards are made as soon as it&apos;s read (uses AI). You can check and edit them after.</span>
+          </span>
+        </label>
+      )}
+
       <ErrorNote>{error}</ErrorNote>
 
       <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
@@ -434,7 +457,7 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
               Goes to <span className="font-semibold text-ink-3">{target.name}</span>.{" "}
             </>
           ) : null}
-          It takes a minute to get ready.
+          {sendPrepare ? "Reading takes a minute; the lesson, quiz and flashcards follow." : "It takes a minute to get ready."}
         </p>
         <div className="flex gap-2">
           {busy && tab === "upload" && (

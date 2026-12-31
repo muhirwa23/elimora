@@ -1,5 +1,6 @@
 import { friendlyAiError } from "./ai/provider";
 import { db } from "./db";
+import { ensureSetupSchema } from "./schema-0019";
 
 export type JobKind = "ingest" | "study_set" | "exam";
 
@@ -72,10 +73,10 @@ async function onFailure(job: JobRow, err: unknown) {
         : "The AI model returned something we couldn't use. Please try again.";
     if (job.payload.remake === true) {
       // A failed remake leaves the set's current version alone; the job keeps the message to show.
-      await db()`update jobs set status = 'failed', last_error = ${shown.slice(0, 500)} where id = ${job.id}`;
+      await db()`update jobs set status = 'failed', last_error = ${shown.slice(0, 500)}, finished_at = now() where id = ${job.id}`;
       return;
     }
-    await db()`update jobs set status = 'failed', last_error = ${msg} where id = ${job.id}`;
+    await db()`update jobs set status = 'failed', last_error = ${msg}, finished_at = now() where id = ${job.id}`;
     const { markFailed } = await import("./study/failures");
     await markFailed(job.kind, job.payload, shown);
   } else {
@@ -94,7 +95,7 @@ async function onFailure(job: JobRow, err: unknown) {
  */
 export async function failExhaustedStaleJobs(): Promise<number> {
   const rows = await db()<{ id: number; kind: JobKind; payload: Record<string, unknown> }[]>`
-    update jobs set status = 'failed', last_error = ${STALE_TIMEOUT_ERROR}
+    update jobs set status = 'failed', last_error = ${STALE_TIMEOUT_ERROR}, finished_at = now()
     where status = 'running' and locked_at < now() - interval '6 minutes' and attempts >= ${MAX_ATTEMPTS}
     returning id, kind, payload`;
   for (const job of rows) {
@@ -119,6 +120,8 @@ export async function runJobs(budgetMs = 240_000, options: RunJobsOptions = {}):
   const waitForFuture = options.waitForFuture !== false;
   const started = Date.now();
   let count = 0;
+  // Jobs record when they finish (finished_at, migration 0019), so how long work takes can be measured.
+  await ensureSetupSchema();
   await failExhaustedStaleJobs();
   while (Date.now() - started < budgetMs) {
     const job = await claim();
@@ -134,7 +137,7 @@ export async function runJobs(budgetMs = 240_000, options: RunJobsOptions = {}):
     }
     try {
       await handle(job);
-      await db()`update jobs set status = 'done', last_error = null where id = ${job.id}`;
+      await db()`update jobs set status = 'done', last_error = null, finished_at = now() where id = ${job.id}`;
     } catch (err) {
       await onFailure(job, err);
     }
