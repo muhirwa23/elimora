@@ -173,15 +173,27 @@ function MathBlock({ latex, timing }: { latex: string; timing: Timing | null }) 
   }, [latex]);
   const [box, boxW] = useBoxWidth<HTMLSpanElement>();
   const inner = useRef<HTMLSpanElement>(null);
-  const [scale, setScale] = useState(1);
+  // The size is worked out afresh for each column width: measured at full size first, then it only ever shrinks, a
+  // few times at most. The lines wrap differently at each size, so letting it grow back again could go back and forth
+  // without end (it did, at some phone widths sideways, and stopped the lesson: Dec 31).
+  const fitKey = `${boxW}|${latex}`;
+  const [fit, setFit] = useState({ key: "", scale: 1 });
+  const scale = fit.key === fitKey ? fit.scale : 1;
+  const passes = useRef(0);
   useLayoutEffect(() => {
     const el = inner.current;
     if (!el || !boxW) return;
     // Measured back at full size: the widest piece that can't break decides the shrink.
     const wide = Math.max(0, ...Array.from(el.querySelectorAll<HTMLElement>(".katex-base")).map((b) => b.getBoundingClientRect().width / scale));
     const next = mathFit(wide, boxW);
-    if (Math.abs(next - scale) > 0.01) setScale(next); // eslint-disable-line react-hooks/set-state-in-effect -- sized from layout
-  }, [boxW, html, scale]);
+    if (fit.key !== fitKey) {
+      passes.current = 1;
+      setFit({ key: fitKey, scale: next }); // eslint-disable-line react-hooks/set-state-in-effect -- sized from layout
+    } else if (next < scale - 0.01 && passes.current < 3) {
+      passes.current += 1;
+      setFit({ key: fitKey, scale: next });
+    }
+  }, [boxW, html, scale, fit.key, fitKey]);
   const a = anim(timing, "wb-wipe");
   if (!html) return <span className={cn("font-hand", a.className)} style={a.style}>{latex}</span>;
   return (

@@ -180,6 +180,7 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [x] Labs on phones (Muhirwa's report): typing kept when the keyboard opens, Python download with progress and a stall limit instead of 90 s, cached once; lab specs from DeepSeek read correctly; checks exact for whole-number sheets, no wrong answers accepted by loose matching.
 - [x] Labs open only on a laptop, desktop or tablet (Muhirwa, Dec 31). A phone is a touch screen under 600 px on its short side (src/lib/client/device.ts); on a phone each lab shows a note and the lesson carries on, nothing is sent or counted in mastery, Python never downloads, and "Your next step" never picks a lab. Tablets keep 44 px lab controls.
 - [x] The board stays on the same board when the screen changes size (keyboard, browser bar, turning back from sideways), whether following the tutor or looking back (tests/e2e/resize.mjs).
-- [ ] Known gap: a phone held sideways leaves about 45 px under the dock, too little for writing, so the board shows nothing until it turns back. Needs a smaller dock for sideways phones.
+- [x] A phone held sideways: the dock moves to the right-hand side and the board writes in the full height beside it (a 235-250 px column on small and large phones; screens under 500 px high and 560 px or wider).
+- [x] Equations no longer resize back and forth without end at some column widths (it stopped the lesson on a small phone held sideways); each width is measured once at full size, then only shrinks.
 - [ ] Real Android phone check of lessons, voice sync and the new screens, and a real tablet check of labs (simulated only so far).
 - [ ] Pilot test: one university and two schools for a term; lecturers report time saved.

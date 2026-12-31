@@ -135,7 +135,10 @@ async function playTo(page, want) {
  * through device emulation, which also fires the page's resize and visualViewport events. */
 async function resizer(ctx, page) {
   const cdp = await ctx.newCDPSession(page);
-  return (width, height) => cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
+  const resize = (width, height) => cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
+  // Playwright's own screenshot puts the page back to its starting size, so pictures go through the same session.
+  resize.shot = async (file) => fs.writeFileSync(file, Buffer.from((await cdp.send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+  return resize;
 }
 
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
@@ -160,23 +163,44 @@ const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
     check(`following: ${label} keeps the tutor's board in view`, now.shown === now.total - 1 && now.shown > 0, `before board ${prev.shown + 1} of ${prev.total}, after board ${now.shown + 1} of ${now.total}`);
     check(`following: ${label} leaves the board centred`, now.off <= before.off + 2, `${now.off}px off centre, ${before.off}px before`);
   }
-  await page.screenshot({ path: path.join(OUT, "following-after-resize.png") });
+  await resize.shot(path.join(OUT, "following-after-resize.png"));
   // 2. The phone turns sideways and back.
   await resize(844, 390);
   await sleep(400);
   let now = await settled(page);
-  await page.screenshot({ path: path.join(OUT, "following-sideways.png") });
-  // KNOWN GAP (Dec 31): a phone held sideways leaves about 45 px for writing under the dock, too little for a column
-  // (the board needs 80 px), so nothing is placed until the phone turns back. Reported, not fixed: it needs a smaller
-  // dock for sideways phones. Shown here so it isn't forgotten; it doesn't fail the run.
-  const sideways = now.shown === now.total - 1 && now.shown > 0;
-  results.push(`${sideways ? "PASS" : "KNOWN"} following: turning the phone sideways keeps the tutor's board in view (board ${now.shown + 1} of ${now.total})`);
-  console.log(results.at(-1));
+  // A phone held sideways (Dec 31): the dock moves to the right-hand side so the board has the full height to write in.
+  await resize.shot(path.join(OUT, "following-sideways.png"));
+  check("following: turning the phone sideways keeps the tutor's board in view", now.shown === now.total - 1 && now.shown > 0, `board ${now.shown + 1} of ${now.total}`);
+  const side = await page.evaluate(() => {
+    const dock = document.querySelector("[data-wb-dock]")?.getBoundingClientRect();
+    const sheets = [...document.querySelectorAll("[data-wb-sheet]")];
+    const track = sheets[0]?.parentElement?.getBoundingClientRect();
+    const shown = sheets.find((el) => { const r = el.getBoundingClientRect(); return r.left >= (track?.left ?? 0) - 2 && r.right <= (track?.right ?? 0) + 2; });
+    const col = shown?.querySelector("[data-wb-col]");
+    const writing = shown ? [...shown.querySelectorAll("[data-wb-block] .wb-el, [data-wb-block] [data-wb-math], [data-wb-block] svg")].map((n) => n.getBoundingClientRect()).filter((r) => r.width > 0) : [];
+    const overlap = dock ? writing.filter((r) => r.right > dock.left + 1 && r.bottom > dock.top + 1 && r.top < dock.bottom - 1).length : -1;
+    return { sideDock: !!document.querySelector("[data-wb-dock-side]"), colH: col?.clientHeight ?? 0, overlap, writing: writing.length, dockH: Math.round(dock?.height ?? 0) };
+  });
+  check("following: sideways, the dock stands on the right", side.sideDock, JSON.stringify(side));
+  check("following: sideways, the board has room to write (a column at least 200 px high)", side.colH >= 200, `${side.colH} px`);
+  check("following: sideways, no writing sits under the dock", side.overlap === 0 && side.writing > 0, JSON.stringify(side));
+  // A smaller phone sideways (iPhone SE size), then upright again.
+  await resize(667, 375);
+  await sleep(400);
+  now = await settled(page);
+  const small = await page.evaluate(() => {
+    const dock = document.querySelector("[data-wb-dock]")?.getBoundingClientRect();
+    const col = [...document.querySelectorAll("[data-wb-col]")].map((c) => c.getBoundingClientRect()).find((r) => r.left >= 0 && r.right <= innerWidth);
+    return { side: !!document.querySelector("[data-wb-dock-side]"), colH: Math.round(col?.height ?? 0), colW: Math.round(col?.width ?? 0), clear: !!dock && !!col && col.right <= dock.left + 1 };
+  });
+  await resize.shot(path.join(OUT, "following-sideways-small.png"));
+  check("following: a small phone sideways also gets the side dock, a usable column, and no writing under the dock", small.side && small.colH >= 180 && small.colW >= 240 && small.clear, JSON.stringify(small));
+  check("following: a small phone sideways keeps the tutor's board in view", now.shown === now.total - 1 && now.shown > 0, `board ${now.shown + 1} of ${now.total}`);
   await resize(390, 844);
   await sleep(400);
   now = await settled(page);
   check("following: turning the phone back keeps the tutor's board in view", now.shown === now.total - 1 && now.shown > 0, `board ${now.shown + 1} of ${now.total}`);
-  check("following: no errors on the page", errors.length === 0, errors.slice(0, 2).join(" | "));
+  check("following: no errors on the page", errors.length === 0, errors.slice(0, 3).join(" | ").replace(/\s+/g, " ").slice(0, 1500));
   await ctx.close();
 }
 
@@ -208,7 +232,7 @@ const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
     check(`looking back: ${label} keeps the writing they went back to in view (not Board 1, not the tutor's board)`, v.keys.includes(first) && v.shown < v.total - 1, `wanted ${first}, showing board ${v.shown + 1} of ${v.total} with ${v.keys.slice(0, 3).join(", ")}`);
   }
   check("looking back: the Follow tutor button still shows", (await page.getByRole("button", { name: /follow tutor/i }).count()) > 0);
-  await page.screenshot({ path: path.join(OUT, "looking-back-after-resize.png") });
+  await resize.shot(path.join(OUT, "looking-back-after-resize.png"));
   check("looking back: no errors on the page", errors.length === 0, errors.slice(0, 2).join(" | "));
   await ctx.close();
 }

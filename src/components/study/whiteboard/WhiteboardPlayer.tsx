@@ -104,6 +104,26 @@ function useCanSpeak() {
   return useSyncExternalStore(noopSubscribe, canHear, () => true);
 }
 
+/**
+ * A short, wide screen (a phone held sideways, about 360-430 px high): there is no room for the dock under the
+ * writing, so the dock moves to the right-hand side and the board writes in the full height beside it.
+ */
+const SIDE_DOCK_QUERY = "(max-height: 500px) and (min-width: 560px)";
+/** Width kept on the board's right for the side dock: the dock (296 px, at most 38% of the screen) plus a gap. */
+const sideDockRoom = (screenWidth: number) => Math.round(Math.min(296, 0.38 * screenWidth)) + 20;
+function subscribeSideDock(onChange: () => void) {
+  const mq = window.matchMedia?.(SIDE_DOCK_QUERY);
+  mq?.addEventListener?.("change", onChange);
+  return () => mq?.removeEventListener?.("change", onChange);
+}
+function useSideDock(): boolean {
+  return useSyncExternalStore(
+    subscribeSideDock,
+    () => window.matchMedia?.(SIDE_DOCK_QUERY).matches ?? false,
+    () => false,
+  );
+}
+
 function useSize<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -363,6 +383,7 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
     setVoiceReset((n) => n + 1);
     engine.restart();
   };
+  const sideDock = useSideDock();
   // Height of the floating bottom stack (voice notice, "Follow tutor", dock), so the board keeps room below its content.
   const dockStackRef = useRef<HTMLDivElement>(null);
   const [dockStackH, setDockStackH] = useState(0);
@@ -659,6 +680,7 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
             voiceMode={voiceMode}
             onRestart={restartLesson}
             bottomInset={dockStackH}
+            sideDock={sideDock}
             navRef={boardNavRef}
             onNavChange={setSheetNav}
             following={following}
@@ -682,7 +704,16 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
 
         {/* Voice Notice floating cleanly above bottom dock if needed */}
         {started && (
-          <div ref={dockStackRef} data-wb-dock-stack className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2 px-3 sm:bottom-4">
+          <div
+            ref={dockStackRef}
+            data-wb-dock-stack
+            data-wb-dock-side={sideDock ? "" : undefined}
+            className={cn(
+              "pointer-events-none absolute z-20 flex flex-col items-center gap-2",
+              // A phone held sideways: the dock stands on the right, the full height free for writing beside it.
+              sideDock ? "bottom-2 right-3 top-2 w-[min(296px,38vw)] justify-end" : "inset-x-0 bottom-3 px-3 sm:bottom-4",
+            )}
+          >
             <div className="pointer-events-auto w-full max-w-[560px]">
               {st.blocked && st.status === "paused" ? (
                 <TapToContinue onTap={toggle} />
@@ -1151,6 +1182,7 @@ function Board({
   voiceMode,
   onRestart,
   bottomInset,
+  sideDock = false,
   navRef,
   onNavChange,
   following,
@@ -1165,6 +1197,8 @@ function Board({
   onRestart: () => void;
   /** Height of the floating bottom stack, in px. */
   bottomInset: number;
+  /** The dock stands on the board's right (a phone held sideways), not under the writing. */
+  sideDock?: boolean;
   navRef: RefObject<{ followTutor: () => void; scrollToSheet: (i: number) => void } | null>;
   onNavChange: (nav: { shown: number; total: number; live: number }) => void;
   following: boolean;
@@ -1215,7 +1249,8 @@ function Board({
 
   // Where each step sits: board and column. Measured after drawing (see the layout effect below); a step keeps its
   // place once it has one, so earlier writing never moves. A new board width starts the layout again.
-  const cols = columnsFor(Math.max(0, width - 96));
+  const sideRoom = sideDock ? sideDockRoom(typeof window === "undefined" ? width : window.innerWidth) : 0;
+  const cols = columnsFor(Math.max(0, width - 96 - sideRoom));
   const [layout, setLayout] = useState<{ sig: string; map: Map<string, Slot> }>({ sig: "", map: new Map() });
   // Width a step's writing gets in a column. Diagrams and equations size themselves from it on their first drawing,
   // so a step is measured at its final height before it is given a place.
@@ -1225,9 +1260,11 @@ function Board({
   // Room kept for the dock only grows (captions going from one line to two, a voice notice), so the board isn't laid
   // out again every time the captions change length.
   const [dockRoom, setDockRoom] = useState(150);
-  if (bottomInset + 20 > dockRoom) setDockRoom(bottomInset + 36);
-  const writeHeight = steadyHeight - dockRoom;
-  const sig = `${cols}:${Math.round(width / 8)}:${Math.round(writeHeight / 16)}`;
+  // Beside a side dock the stack's height says nothing about room under the writing.
+  if (!sideDock && bottomInset + 20 > dockRoom) setDockRoom(bottomInset + 36);
+  const bottomRoom = sideDock ? 14 : dockRoom;
+  const writeHeight = steadyHeight - bottomRoom;
+  const sig = `${cols}:${Math.round(width / 8)}:${Math.round(writeHeight / 16)}:${sideRoom}`;
   const placed = useMemo(() => (layout.sig === sig ? layout.map : new Map<string, Slot>()), [layout, sig]);
   const blocks = useMemo<BoardBlock[]>(() => {
     const out: BoardBlock[] = [];
@@ -1558,6 +1595,8 @@ function Board({
           // The board's frame and margins are the same from the first board on, so its size never changes when the
           // second board appears (that would reflow writing that was already placed).
           "flex min-h-0 flex-1 snap-x snap-mandatory gap-4 overflow-x-auto overflow-y-hidden px-3 py-3 scroll-thin sm:gap-6 sm:px-8 sm:py-5",
+          // Sideways on a phone every pixel of height and width counts: slimmer margins round the boards.
+          sideDock && "py-2 sm:px-3 sm:py-2",
         )}
       >
         {sheets.map((sheet, si) => {
@@ -1571,6 +1610,7 @@ function Board({
               className={cn(
                 "wb-sheet relative h-full shrink-0 snap-center overflow-y-auto overflow-x-hidden scroll-thin motion-safe:transition-[opacity,transform,border-color] motion-safe:duration-300",
                 "w-[calc(100%-12px)] rounded-2xl border sm:w-[calc(100%-96px)]",
+                sideDock && "sm:w-[calc(100%-24px)]",
                 !multi && "border-line",
                 multi && (isActive
                   ? "border-line opacity-100 scale-100 shadow-[var(--shadow-soft)]"
@@ -1583,9 +1623,9 @@ function Board({
                 </span>
               )}
               <div
-                className={cn("flex h-full w-full pt-7 sm:pt-9", cols > 1 ? "px-5 sm:px-10" : "justify-center px-1 sm:px-6")}
+                className={cn("flex h-full w-full pt-7 sm:pt-9", cols > 1 ? "px-5 sm:px-10" : "justify-center px-1 sm:px-6", sideDock && "pt-8 sm:px-2 sm:pt-8")}
                 // Columns end above the floating dock stack (dock, voice strip, voice notice).
-                style={{ paddingBottom: dockRoom }}
+                style={{ paddingBottom: bottomRoom, paddingRight: sideRoom || undefined }}
               >
                 {sheet.cols.map((col, ci) => (
                   <div
