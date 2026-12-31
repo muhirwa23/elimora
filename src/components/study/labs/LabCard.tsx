@@ -127,26 +127,26 @@ export default function LabCard({ lab, live, outcome, onFinish }: { lab: Lab; li
                   inputMode="decimal"
                   data-field="answer"
                   aria-label="Your answer"
-                  className="h-11 w-32 rounded-xl text-[16px] sm:h-10 sm:text-[14px] border border-line bg-cream/70 px-3 font-mono text-ink outline-none focus:border-moss focus:bg-paper"
+                  className="h-11 w-32 rounded-xl text-[16px] sm:pointer-fine:h-10 sm:pointer-fine:text-[14px] border border-line bg-cream/70 px-3 font-mono text-ink outline-none focus:border-moss focus:bg-paper"
                 />
                 {task?.unit && <span className="text-muted">{task.unit}</span>}
               </label>
-              <Button variant="primary" onClick={submit} disabled={!answer.trim()} className="h-11 sm:h-10">
+              <Button variant="primary" onClick={submit} disabled={!answer.trim()} className="h-11 sm:pointer-fine:h-10">
                 Check
               </Button>
             </>
           )}
           {lab.kind === "code" && (
-            <Button variant="primary" onClick={finishCode} disabled={!lastRun && lab.tests.length > 0} className="h-11 sm:h-10">
+            <Button variant="primary" onClick={finishCode} disabled={!lastRun && lab.tests.length > 0} className="h-11 sm:pointer-fine:h-10">
               {lastRun && lab.tests.length && lastRun.tests.every((t) => t.pass) ? "Done, carry on" : "Move on"}
             </Button>
           )}
           {!hasAnswer && lab.kind !== "code" && (
-            <Button variant="primary" onClick={() => onFinish({ status: "done", work: workText.slice(0, 300) })} className="h-11 sm:h-10">
+            <Button variant="primary" onClick={() => onFinish({ status: "done", work: workText.slice(0, 300) })} className="h-11 sm:pointer-fine:h-10">
               Done, carry on
             </Button>
           )}
-          <Button variant="ghost" onClick={() => onFinish({ status: "skipped" })} className="h-11 sm:h-10">
+          <Button variant="ghost" onClick={() => onFinish({ status: "skipped" })} className="h-11 sm:pointer-fine:h-10">
             Skip
           </Button>
           {lab.kind === "code" && !lastRun && lab.tests.length > 0 && <span className="w-full text-[12px] text-muted">Press Run to check your code against the tests.</span>}

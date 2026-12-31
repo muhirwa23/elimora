@@ -178,5 +178,8 @@ Each item is ticked only when it works, its tests pass, permissions are verified
 - [x] Course set-up: "Get it ready for students" on upload makes a lesson, quiz and flashcards; readiness checklist on the course and teach pages; time to ready recorded (migration 0019) with a 30-day median API for the team console.
 - [x] Voice sync: drawing starts when the voice really starts, re-planned to the real audio length, pauses while audio buffers, captions follow the audio clock, lesson resumes after leaving the app, "Tap to continue" when the phone pauses audio, fallback to the device voice when audio never starts.
 - [x] Labs on phones (Muhirwa's report): typing kept when the keyboard opens, Python download with progress and a stall limit instead of 90 s, cached once; lab specs from DeepSeek read correctly; checks exact for whole-number sheets, no wrong answers accepted by loose matching.
-- [ ] Real Android phone check of labs, voice sync and the new screens (simulated only so far).
+- [x] Labs open only on a laptop, desktop or tablet (Muhirwa, Dec 31). A phone is a touch screen under 600 px on its short side (src/lib/client/device.ts); on a phone each lab shows a note and the lesson carries on, nothing is sent or counted in mastery, Python never downloads, and "Your next step" never picks a lab. Tablets keep 44 px lab controls.
+- [x] The board stays on the same board when the screen changes size (keyboard, browser bar, turning back from sideways), whether following the tutor or looking back (tests/e2e/resize.mjs).
+- [ ] Known gap: a phone held sideways leaves about 45 px under the dock, too little for writing, so the board shows nothing until it turns back. Needs a smaller dock for sideways phones.
+- [ ] Real Android phone check of lessons, voice sync and the new screens, and a real tablet check of labs (simulated only so far).
 - [ ] Pilot test: one university and two schools for a term; lecturers report time saved.

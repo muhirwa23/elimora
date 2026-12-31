@@ -190,8 +190,8 @@ function state(key: string, label: string, o: Partial<ConceptState> = {}): Conce
   };
 }
 
-const run = (states: ConceptState[], o: { settings?: Partial<typeof DEFAULT_SETTINGS>; reteaches?: Record<string, number>; taken?: Record<string, number>; today?: Partial<Today>; cat?: CatalogConcept[] } = {}) =>
-  decide({ catalog: o.cat ?? catalog(), states, settings: { ...DEFAULT_SETTINGS, ...o.settings }, today: { reteaches: o.today?.reteaches ?? o.reteaches ?? {}, taken: o.today?.taken ?? o.taken ?? {}, recentTaken: o.today?.recentTaken }, now: NOW });
+const run = (states: ConceptState[], o: { settings?: Partial<typeof DEFAULT_SETTINGS>; reteaches?: Record<string, number>; taken?: Record<string, number>; today?: Partial<Today>; cat?: CatalogConcept[]; labs?: boolean } = {}) =>
+  decide({ catalog: o.cat ?? catalog(), states, settings: { ...DEFAULT_SETTINGS, ...o.settings }, today: { reteaches: o.today?.reteaches ?? o.reteaches ?? {}, taken: o.today?.taken ?? o.taken ?? {}, recentTaken: o.today?.recentTaken }, now: NOW, labs: o.labs });
 
 describe("adaptive next step", () => {
   it("a new student starts at the beginning of the course, with the lesson part that teaches it", () => {
@@ -486,6 +486,28 @@ describe("autonomous lab selection, anti-looping and sequencing", () => {
     const d2 = run([afterReteach], { cat: labCatalog(), today: { reteaches: { quadratics: 1 }, taken: {} } });
     expect(d2.chosen.kind).toBe("lab");
     expect(d2.chosen.action).toMatchObject({ type: "lab", labKind: "graph", step: "s0-2" });
+  });
+
+  it("on a phone (labs: false) never leads to a lab, and the same students get a lesson or tutor step instead", () => {
+    const failedLab = state("loops", "Loops", { delta: -0.6, lastOutcome: 0, misconception: "Code passed 1 of 3 tests in the lab.", labAttempts: 1, labPassed: 0, lastLabOutcome: 0 });
+    const afterReteach = state("quadratics", "Quadratics", { delta: -0.5, lastOutcome: 0, misconception: 'Chose "x = 2" instead of "x = -2".', labAttempts: 0, labPassed: 0 });
+    const productive = state("budgets", "Budgets", { delta: 0.4, attempts: 2, graded: 2, last3: [1, 0], labAttempts: 0, labPassed: 0 });
+    const cases = [
+      run([failedLab], { cat: labCatalog(), labs: false }),
+      run([afterReteach], { cat: labCatalog(), today: { reteaches: { quadratics: 1 }, taken: {} }, labs: false }),
+      run([], { cat: labCatalog(), today: { reteaches: {}, taken: { start: 1 }, recentTaken: [{ kind: "start", concepts: ["quadratics"], minutesAgo: 10 }] }, labs: false }),
+      run([productive], { cat: labCatalog(), labs: false }),
+    ];
+    for (const d of cases) {
+      for (const step of [d.chosen, ...d.alternatives, ...d.candidates]) {
+        expect(step.kind).not.toBe("lab");
+        expect(step.action?.type).not.toBe("lab");
+      }
+    }
+    // The mistake is still worked on, with the tutor rather than the lab.
+    expect(cases[0].chosen.concepts).toEqual(["loops"]);
+    // labs: true (a laptop, desktop or tablet) is unchanged.
+    expect(run([failedLab], { cat: labCatalog(), labs: true }).chosen.kind).toBe("lab");
   });
 
   it("follows a newly opened lesson with its interactive lab, and stops suggesting the lab once passed", () => {

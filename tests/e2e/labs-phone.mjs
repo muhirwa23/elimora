@@ -1,7 +1,9 @@
-// Browser test: the spreadsheet and code labs on an Android phone. A Pixel-sized screen with touch, a phone's CPU
-// (4x slower) and typing the way a phone keyboard does (text arrives without key presses). While a cell or the code
-// box is focused, the on-screen keyboard takes ~300 px of the screen (Android's "resizes-content"): the lab must
-// stay where it is, keep what the student typed and keep the focus.
+// Browser test: the labs on touch screens. Labs open on a laptop, desktop or tablet, never on a phone (Muhirwa,
+// Dec 31). Part 1-3: the spreadsheet and code labs on an Android tablet, with a slow CPU (4x) and typing the way an
+// on-screen keyboard does (text arrives without key presses). While a cell or the code box is focused, the keyboard
+// takes ~400 px of the screen (Android's "resizes-content"): the lab must stay where it is, keep what the student
+// typed and keep the focus. Part 4: on a phone the same lesson shows a short note in each lab's place, opens no lab,
+// downloads no Python, tells the server nothing about labs, and carries on to the end.
 //   BASE=http://localhost:3100 OUT=/tmp/labs-phone node tests/e2e/labs-phone.mjs
 // NET=4g adds a 4G-like network (slow Python download); LESSON=deepseek also runs the DeepSeek-style lesson.
 import fs from "node:fs";
@@ -34,6 +36,14 @@ const until = async (fn, ms = 60000, every = 400) => {
   return false;
 };
 
+// The tablet the labs are tried on (labs open here), and the phone they don't open on.
+const TABLET = {
+  viewport: { width: 800, height: 1280 },
+  deviceScaleFactor: 2,
+  isMobile: true,
+  hasTouch: true,
+  userAgent: "Mozilla/5.0 (Linux; Android 14; SM-X200) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+};
 const PHONE = {
   viewport: { width: 412, height: 915 },
   deviceScaleFactor: 2.6,
@@ -41,7 +51,7 @@ const PHONE = {
   hasTouch: true,
   userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
 };
-const KEYBOARD = 300;
+const KEYBOARD = 400;
 
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH, args: ["--no-sandbox"] } : {});
 async function person(body, ip, opts = {}) {
@@ -78,7 +88,7 @@ const sheetLesson = await makeLesson("Lab practice: lines and budgets", "A strai
 const codeLesson = await makeLesson("Lab practice: code", "A function in code returns a value. ".repeat(6) + "A Monte Carlo simulation uses random tries. ".repeat(4));
 const dsLesson = process.env.LESSON === "deepseek" || process.env.LESSON === "all" ? await makeLesson("Lab practice: deepseek style", "A budget lists costs and adds them up. ".repeat(6) + "A function in Python returns a value. ".repeat(6)) : null;
 
-const student = await person({ mode: "personal", email: `plab-s-${stamp}@example.com` }, "198.51.100.51", PHONE);
+const student = await person({ mode: "personal", email: `plab-s-${stamp}@example.com` }, "198.51.100.51", TABLET);
 await student.call("POST", "/api/spaces/join", { code });
 // PLAY=http://localhost:3101: the lessons are made on BASE, and the student plays them on a second server (a copy of
 // the app with a change to try), signed in there.
@@ -99,11 +109,11 @@ page.on("request", (r) => r.url().includes("/pyodide/") && pyodideGets.push(r.ur
 const shot = (name) => page.screenshot({ path: path.join(OUT, name) });
 
 // The keyboard comes up: the screen loses ~300 px (Android's resizes-content, also what most in-app browsers do).
-const screenHeight = (height) => cdp.send("Emulation.setDeviceMetricsOverride", { width: PHONE.viewport.width, height, deviceScaleFactor: PHONE.deviceScaleFactor, mobile: true });
+const screenHeight = (height) => cdp.send("Emulation.setDeviceMetricsOverride", { width: TABLET.viewport.width, height, deviceScaleFactor: TABLET.deviceScaleFactor, mobile: true });
 // KB=0 leaves the screen size alone (Chrome's own default on Android, "resizes-visual", only pans the page).
 const KB = process.env.KB !== "0";
-const keyboardUp = () => (KB ? screenHeight(PHONE.viewport.height - KEYBOARD) : Promise.resolve());
-const keyboardDown = () => (KB ? screenHeight(PHONE.viewport.height) : Promise.resolve());
+const keyboardUp = () => (KB ? screenHeight(TABLET.viewport.height - KEYBOARD) : Promise.resolve());
+const keyboardDown = () => (KB ? screenHeight(TABLET.viewport.height) : Promise.resolve());
 // Marks the focused element so we can tell if it was thrown away and drawn again (which also closes the keyboard).
 const markFocused = () => page.evaluate(() => { const el = document.activeElement; if (el) el.dataset.probe = "1"; return el?.tagName ?? ""; });
 const sameFocused = () => page.evaluate(() => document.activeElement?.dataset?.probe === "1");
@@ -135,52 +145,52 @@ const visibleIn = (loc) =>
 /* ------------------------------------------------------------------ */
 await page.goto(`${PLAY}/app/docs/${sheetLesson.doc.id}?set=${sheetLesson.wb}`);
 await page.getByRole("button", { name: /start lesson/i }).first().tap();
-check("phone: the lesson reaches the graph lab", await until(async () => (await liveLab("graph").getByRole("button", { name: "Skip" }).count()) > 0, 120000));
+check("tablet: the lesson reaches the graph lab", await until(async () => (await liveLab("graph").getByRole("button", { name: "Skip" }).count()) > 0, 120000));
 await liveLab("graph").getByRole("button", { name: "Skip" }).tap();
 const sheetUp = await until(async () => (await liveLab("sheet").getByRole("button", { name: "Check" }).count()) > 0, 120000);
-check("phone: the lesson carries on to the spreadsheet lab", sheetUp);
+check("tablet: the lesson carries on to the spreadsheet lab", sheetUp);
 await sleep(1500);
 const sh = liveLab("sheet");
 await shot("01-sheet-live.png");
 const fitsW = await sh.evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth + 1);
-check("phone: the sheet lab fits the screen's width", fitsW);
+check("tablet: the sheet lab fits the screen's width", fitsW);
 const cellBox = await sh.getByLabel("Cell B6").boundingBox();
-check("phone: sheet cells are easy to tap (at least 44 px tall)", (cellBox?.height ?? 0) >= 43.5, `${Math.round(cellBox?.height ?? 0)} px`);
+check("tablet: sheet cells are easy to tap (at least 44 px tall)", (cellBox?.height ?? 0) >= 43.5, `${Math.round(cellBox?.height ?? 0)} px`);
 const im = await sh.getByLabel("Cell B6").getAttribute("inputmode");
-check("phone: an empty task cell opens a keyboard that has = and brackets (no numbers-only keypad)", im !== "numeric" && im !== "decimal", String(im));
+check("tablet: an empty task cell opens a keyboard that has = and brackets (no numbers-only keypad)", im !== "numeric" && im !== "decimal", String(im));
 const cap = await sh.getByLabel("Cell B6").getAttribute("autocapitalize");
-check("phone: the keyboard doesn't capitalise or correct formulas", cap === "off", String(cap));
+check("tablet: the keyboard doesn't capitalise or correct formulas", cap === "off", String(cap));
 
 await sh.getByLabel("Cell B6").scrollIntoViewIfNeeded();
 await sh.getByLabel("Cell B6").tap();
-check("phone: one tap on a cell starts editing it", await sh.getByLabel("Cell B6").evaluate((el) => el === document.activeElement));
+check("tablet: one tap on a cell starts editing it", await sh.getByLabel("Cell B6").evaluate((el) => el === document.activeElement));
 await markFocused();
 await phoneType("=sum(");
 await keyboardUp();
 await sleep(1200);
-check("phone: with the keyboard up, the board doesn't draw the cell again (which closes a real keyboard)", await sameFocused());
-check("phone: with the keyboard up, the focus is still in the cell", (await focusedLabel()) === "Cell B6", await focusedLabel());
+check("tablet: with the keyboard up, the board doesn't draw the cell again (which closes a real keyboard)", await sameFocused());
+check("tablet: with the keyboard up, the focus is still in the cell", (await focusedLabel()) === "Cell B6", await focusedLabel());
 await shot("02-sheet-keyboard.png");
 await phoneType("B2:B5)");
 await sleep(500);
-check("phone: typing with the keyboard up keeps the focus", (await focusedLabel()) === "Cell B6", await focusedLabel());
+check("tablet: typing with the keyboard up keeps the focus", (await focusedLabel()) === "Cell B6", await focusedLabel());
 const typed = await sh.getByLabel("Cell B6").inputValue().catch(() => "");
-check("phone: what the student typed is kept", typed === "=sum(B2:B5)", typed);
+check("tablet: what the student typed is kept", typed === "=sum(B2:B5)", typed);
 const cellVis = await visibleIn(sh.getByLabel("Cell B6"));
-check("phone: the cell being typed in is on screen above the keyboard", cellVis.inView, JSON.stringify(cellVis));
+check("tablet: the cell being typed in is on screen above the keyboard", cellVis.inView, JSON.stringify(cellVis));
 await keyboardDown();
 await sleep(1000);
-check("phone: closing the keyboard keeps what was typed", (await sh.getByLabel("Cell B6").inputValue().catch(() => "")) === "=sum(B2:B5)" || (await sh.getByLabel("Cell B6").inputValue().catch(() => "")) === "97,000");
+check("tablet: closing the keyboard keeps what was typed", (await sh.getByLabel("Cell B6").inputValue().catch(() => "")) === "=sum(B2:B5)" || (await sh.getByLabel("Cell B6").inputValue().catch(() => "")) === "97,000");
 await sh.getByLabel("Cell A1").tap();
 const total = await sh.getByLabel("Cell B6").inputValue().catch(() => "");
-check("phone: a lowercase formula works out the total", total === "97,000", total);
-check("phone: the answer box takes the cell's value", (await sh.getByLabel("Your answer").inputValue().catch(() => "")) === "97000");
+check("tablet: a lowercase formula works out the total", total === "97,000", total);
+check("tablet: the answer box takes the cell's value", (await sh.getByLabel("Your answer").inputValue().catch(() => "")) === "97000");
 const chk = sh.getByRole("button", { name: "Check" });
 await chk.scrollIntoViewIfNeeded();
 const chkVis = await visibleIn(chk);
-check("phone: the Check button is on screen and not covered by the dock or captions", chkVis.inView && !chkVis.covered, JSON.stringify(chkVis));
+check("tablet: the Check button is on screen and not covered by the dock or captions", chkVis.inView && !chkVis.covered, JSON.stringify(chkVis));
 await chk.tap();
-check("phone: tapping Check marks the right sheet answer right", await until(async () => (await sh.locator('[data-lab-outcome="right"]').count()) > 0, 8000));
+check("tablet: tapping Check marks the right sheet answer right", await until(async () => (await sh.locator('[data-lab-outcome="right"]').count()) > 0, 8000));
 await shot("03-sheet-right.png");
 
 /* ------------------------------------------------------------------ */
@@ -188,7 +198,7 @@ await shot("03-sheet-right.png");
 /* ------------------------------------------------------------------ */
 await page.goto(`${PLAY}/app/docs/${codeLesson.doc.id}?set=${codeLesson.wb}`);
 await page.getByRole("button", { name: /start lesson/i }).first().tap();
-check("phone: the lesson reaches the JavaScript lab", await until(async () => (await liveLab("code").getByRole("button", { name: "Run" }).count()) > 0, 120000));
+check("tablet: the lesson reaches the JavaScript lab", await until(async () => (await liveLab("code").getByRole("button", { name: "Run" }).count()) > 0, 120000));
 await sleep(1500);
 const js = liveLab("code");
 const box = js.getByLabel("Your code");
@@ -197,25 +207,25 @@ await box.tap();
 await markFocused();
 await keyboardUp();
 await sleep(1200);
-check("phone: the code box isn't drawn again when the keyboard comes up", await sameFocused());
-check("phone: the code box keeps the focus when the keyboard comes up", (await focusedLabel()) === "Your code", await focusedLabel());
+check("tablet: the code box isn't drawn again when the keyboard comes up", await sameFocused());
+check("tablet: the code box keeps the focus when the keyboard comes up", (await focusedLabel()) === "Your code", await focusedLabel());
 await page.keyboard.press("Control+A");
 await phoneType("function add(a, b) {\nreturn a + b;\n}");
 await sleep(400);
-check("phone: typing code with the keyboard up keeps the focus", (await focusedLabel()) === "Your code", await focusedLabel());
+check("tablet: typing code with the keyboard up keeps the focus", (await focusedLabel()) === "Your code", await focusedLabel());
 await shot("04-js-keyboard.png");
 await keyboardDown();
 await sleep(800);
 const jsCode = await box.inputValue().catch(() => "");
-check("phone: the typed code is kept after the keyboard closes", /return a \+ b/.test(jsCode), JSON.stringify(jsCode.slice(0, 60)));
+check("tablet: the typed code is kept after the keyboard closes", /return a \+ b/.test(jsCode), JSON.stringify(jsCode.slice(0, 60)));
 const run = js.getByRole("button", { name: "Run" });
 await run.scrollIntoViewIfNeeded();
 await run.tap();
-check("phone: tapping Run passes both JavaScript tests", await until(async () => (await js.locator('[data-pass="true"]').count()) === 2, 20000));
+check("tablet: tapping Run passes both JavaScript tests", await until(async () => (await js.locator('[data-pass="true"]').count()) === 2, 20000));
 await js.getByRole("button", { name: /Done, carry on|Move on/ }).tap();
 
 const py = liveLab("code", 1);
-check("phone: the lesson reaches the Python lab", await until(async () => (await py.getByRole("button", { name: "Run" }).count()) > 0, 120000));
+check("tablet: the lesson reaches the Python lab", await until(async () => (await py.getByRole("button", { name: "Run" }).count()) > 0, 120000));
 await sleep(1500);
 const pbox = py.getByLabel("Your code");
 await pbox.scrollIntoViewIfNeeded();
@@ -223,12 +233,12 @@ await pbox.tap();
 await markFocused();
 await keyboardUp();
 await sleep(1200);
-check("phone: the Python box keeps the focus when the keyboard comes up", (await focusedLabel()) === "Your code", await focusedLabel());
+check("tablet: the Python box keeps the focus when the keyboard comes up", (await focusedLabel()) === "Your code", await focusedLabel());
 await page.keyboard.press("Control+A");
 // No spaces typed: a new line after ":" is indented for the student (phones have no Tab key).
 await phoneType("def square(n):\nreturn n * n");
 await sleep(400);
-check("phone: a new line after ':' is indented by itself", (await pbox.inputValue()) === "def square(n):\n    return n * n", JSON.stringify(await pbox.inputValue()));
+check("tablet: a new line after ':' is indented by itself", (await pbox.inputValue()) === "def square(n):\n    return n * n", JSON.stringify(await pbox.inputValue()));
 await keyboardDown();
 await sleep(800);
 const pyRun = py.getByRole("button", { name: "Run" });
@@ -236,22 +246,22 @@ await pyRun.scrollIntoViewIfNeeded();
 const tPy = Date.now();
 await pyRun.tap();
 const loadingShown = await until(async () => (await py.getByRole("status").count()) > 0 || (await py.locator('[data-pass]').count()) > 0, 8000, 200);
-check("phone: Python shows that it is getting ready (no silent spinner)", loadingShown);
+check("tablet: Python shows that it is getting ready (no silent spinner)", loadingShown);
 await shot("05-python-loading.png");
 const pyOk = await until(async () => (await py.locator('[data-pass="true"]').count()) === 2, 180000, 500);
 const pyOut = await py.getByTestId("code-result").innerText().catch(() => "");
-check("phone: Python loads on a slow phone and both tests pass", pyOk, `${Date.now() - tPy} ms; ${pyOut.replace(/\n/g, " / ").slice(0, 160)}`);
+check("tablet: Python loads on a slow phone and both tests pass", pyOk, `${Date.now() - tPy} ms; ${pyOut.replace(/\n/g, " / ").slice(0, 160)}`);
 await shot("06-python-done.png");
 await pyRun.tap();
 const tPy2 = Date.now();
 await sleep(300);
 const second = await until(async () => (await py.locator('[data-pass="true"]').count()) === 2 && !(await pyRun.isDisabled()), 30000, 200);
-check("phone: a second Python run is quick", second && Date.now() - tPy2 < 15000, `${Date.now() - tPy2} ms`);
+check("tablet: a second Python run is quick", second && Date.now() - tPy2 < 15000, `${Date.now() - tPy2} ms`);
 
 // After a reload Python comes from the phone's own store: none of its 13 MB is downloaded again.
 {
   const wasmGets = () => pyodideGets.filter((u) => u.endsWith("pyodide.asm.wasm")).length;
-  check("phone: Python's files were downloaded once", wasmGets() === 1, `${wasmGets()} downloads of pyodide.asm.wasm`);
+  check("tablet: Python's files were downloaded once", wasmGets() === 1, `${wasmGets()} downloads of pyodide.asm.wasm`);
   const before = pyodideGets.length;
   await page.goto(`${PLAY}/app/docs/${codeLesson.doc.id}?set=${codeLesson.wb}`);
   await page.getByRole("button", { name: /start lesson/i }).first().tap();
@@ -263,7 +273,7 @@ check("phone: a second Python run is quick", second && Date.now() - tPy2 < 15000
   const t = Date.now();
   await py2.getByRole("button", { name: "Run" }).tap();
   const ok = await until(async () => (await py2.locator('[data-pass="true"]').count()) === 2, 120000, 300);
-  check("phone: after a reload Python runs without downloading anything again", ok && pyodideGets.length === before, `${pyodideGets.length - before} requests, ready in ${Date.now() - t} ms`);
+  check("tablet: after a reload Python runs without downloading anything again", ok && pyodideGets.length === before, `${pyodideGets.length - before} requests, ready in ${Date.now() - t} ms`);
 }
 
 /* ------------------------------------------------------------------ */
@@ -299,7 +309,52 @@ if (dsLesson) {
   await shot("08-deepseek-python.png");
 }
 
-check("phone: no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+check("tablet: no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+
+/* ------------------------------------------------------------------ */
+/* 4. On a phone: no labs, a note in their place, the lesson goes on  */
+/* ------------------------------------------------------------------ */
+{
+  const phone = await browser.newContext({ ...PHONE, storageState: await student.ctx.storageState() });
+  phone.setDefaultTimeout(20000);
+  await phone.route(/\/api\//, (r) => r.continue({ headers: { ...r.request().headers(), "x-forwarded-for": "198.51.100.52" } }));
+  const pp = await phone.newPage();
+  const perr = [];
+  pp.on("pageerror", (e) => perr.push(e.message));
+  pp.on("console", (m) => m.type() === "error" && !/Failed to load resource/i.test(m.text()) && perr.push(m.text()));
+  const labPosts = [];
+  const python = [];
+  pp.on("request", (r) => {
+    if (/\/api\/study-sets\/[^/]+\/lab/.test(r.url()) && r.method() === "POST") labPosts.push(r.url());
+    if (r.url().includes("/pyodide/")) python.push(r.url());
+  });
+  for (const [name, lesson, labs] of [["spreadsheet lesson", sheetLesson, 2], ["code lesson", codeLesson, 2]]) {
+    await pp.goto(`${PLAY}/app/docs/${lesson.doc.id}?set=${lesson.wb}`);
+    await pp.getByRole("button", { name: /start lesson/i }).first().tap();
+    await pp.locator("[data-wb-col]").first().waitFor();
+    // Step through to the end like a student: answer any quick question, then Next.
+    const ended = await until(async () => {
+      if (await pp.locator('[data-wb-block="__done"]').count()) return true;
+      const option = pp.locator(".wb-check button").first();
+      if ((await pp.locator(".wb-check").count()) && (await option.isEnabled().catch(() => false)) && (await pp.getByText("Your turn").count())) await option.tap().catch(() => {});
+      await pp.keyboard.press("ArrowRight");
+      return false;
+    }, 240000, 1200);
+    const notes = await pp.locator("[data-wb-lab-phone]").count();
+    check(`phone: the ${name} plays to the end without stopping at a lab`, ended);
+    check(`phone: the ${name} shows a note in place of each lab (${notes} of ${labs})`, notes === labs);
+    check(`phone: the ${name} opens no lab`, (await pp.locator('[data-testid="lab-card"]').count()) === 0);
+    const note = notes ? await pp.locator("[data-wb-lab-phone]").first().innerText() : "";
+    check(`phone: the note says where the lab opens`, /laptop, desktop or tablet/i.test(note), note.slice(0, 120));
+    await pp.locator("[data-wb-lab-phone]").first().scrollIntoViewIfNeeded().catch(() => {});
+    await pp.screenshot({ path: path.join(OUT, `09-phone-${name.split(" ")[0]}-note.png`) });
+  }
+  check("phone: nothing about labs is sent to the server (so nothing counts in mastery)", labPosts.length === 0, labPosts.slice(0, 2).join(", "));
+  check("phone: Python is never downloaded", python.length === 0, `${python.length} requests`);
+  check("phone: no page errors", perr.length === 0, perr.slice(0, 3).join(" | "));
+  await phone.close();
+}
+
 await browser.close();
 console.log(problems.length ? `\n${problems.length} FAILED of ${results.length}` : `\nall ${results.length} passed`);
 process.exit(problems.length ? 1 : 0);

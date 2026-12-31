@@ -102,12 +102,12 @@ export function CodeLab({ lab, onRun }: { lab: CodeLabSpec; onRun?: (code: strin
               onClick={() => insert(python ? "    " : "  ")}
               aria-label="Indent"
               title="Indent (Tab)"
-              className="inline-flex h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2 text-[12px] font-medium text-[#cfe3c6] transition hover:bg-white/10 sm:h-8"
+              className="inline-flex h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2 text-[12px] font-medium text-[#cfe3c6] transition hover:bg-white/10 sm:pointer-fine:h-8"
             >
               <IndentIncrease className="size-4" strokeWidth={1.75} />
               <span className="hidden sm:inline">Tab</span>
             </button>
-            <Button size="sm" variant="lime" onClick={run} loading={running} icon={<Play className="size-3.5" />} className="h-11 min-w-[4.5rem] sm:h-8">
+            <Button size="sm" variant="lime" onClick={run} loading={running} icon={<Play className="size-3.5" />} className="h-11 min-w-[4.5rem] sm:pointer-fine:h-8">
               Run
             </Button>
           </div>
@@ -133,7 +133,7 @@ export function CodeLab({ lab, onRun }: { lab: CodeLabSpec; onRun?: (code: strin
           aria-label="Your code"
           rows={Math.min(16, Math.max(6, code.split("\n").length + 1))}
           // 16px on phones: smaller text makes mobile browsers zoom in on focus.
-          className="block w-full resize-y bg-transparent px-3 pb-3 font-mono text-[16px] leading-relaxed text-[#f3f0e4] outline-none sm:text-[13.5px]"
+          className="block w-full resize-y bg-transparent px-3 pb-3 font-mono text-[16px] leading-relaxed text-[#f3f0e4] outline-none sm:pointer-fine:text-[13.5px]"
         />
       </div>
       {progress && (running || !result) && (

@@ -49,7 +49,7 @@ export function SheetLab({ lab, onChange, locked }: { lab: SheetLabSpec; onChang
           autoCorrect="off"
           autoComplete="off"
           // 16px on phones: smaller text makes mobile browsers zoom in on focus.
-          className="h-9 min-w-0 flex-1 bg-transparent font-mono text-[16px] outline-none sm:h-7 sm:text-[13.5px]"
+          className="h-9 min-w-0 flex-1 bg-transparent font-mono text-[16px] outline-none sm:pointer-fine:h-7 sm:pointer-fine:text-[13.5px]"
         />
       </div>
       {result.errors[sel] && <p className="text-[12.5px] text-coral">{sel}: {result.errors[sel]}</p>}
@@ -100,7 +100,7 @@ export function SheetLab({ lab, onChange, locked }: { lab: SheetLabSpec; onChang
                         enterKeyHint="next"
                         // One tap edits a cell (no double tap needed); 44px tall on phones so a finger hits the right one.
                         className={cn(
-                          "h-11 w-full bg-transparent px-2 text-[16px] outline-none sm:h-9 sm:text-[13.5px]",
+                          "h-11 w-full bg-transparent px-2 text-[16px] outline-none sm:pointer-fine:h-9 sm:pointer-fine:text-[13.5px]",
                           typeof result.values[name] === "number" && !isEditing && "text-right tabular-nums",
                           given.has(name) && !cells[name]?.startsWith("=") && "font-medium",
                           result.errors[name] && !isEditing && "text-coral",

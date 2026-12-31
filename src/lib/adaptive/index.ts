@@ -219,7 +219,7 @@ export async function nextStep(
   userId: string,
   spaceId: string,
   visibleDocs: string[] | undefined,
-  opts: { useMemory: boolean },
+  opts: { useMemory: boolean; labs?: boolean },
 ): Promise<NextStep & { decision: Decision }> {
   await ensureMemorySchema();
   const settings = await spaceSettings(spaceId);
@@ -230,21 +230,25 @@ export async function nextStep(
     opts.useMemory ? loadStates(userId, spaceId) : Promise.resolve([]),
     opts.useMemory ? loadToday(userId, spaceId) : Promise.resolve({ reteaches: {}, taken: {} }),
   ]);
-  const decision = decide({ catalog, states, settings, today });
+  const decision = decide({ catalog, states, settings, today, labs: opts.labs });
   if (!opts.useMemory) return { id: null, chosen: decision.chosen, alternatives: decision.alternatives, decision };
   const sql = db();
   const keys = decision.chosen.concepts;
+  // A phone's steps never include a lab, so a step logged on a laptop isn't reused on a phone (or the other way):
+  // "Or instead" choices are recorded by their place in the logged list, which differs between the two.
+  const labsOn = opts.labs !== false;
   return sql.begin(async (tx) => {
   // Two requests at once (two tabs, a refetch) log one step, not two.
   await tx`select pg_advisory_xact_lock(hashtext(${`rec:${userId}:${spaceId}`}))`;
   const [recent] = await tx<{ id: string }[]>`
     select id from recommendations where user_id = ${userId} and space_id = ${spaceId} and kind = ${decision.chosen.kind}
-      and concept_keys = ${keys}::text[] and taken_at is null and created_at > now() - interval '20 minutes' order by created_at desc limit 1`;
+      and concept_keys = ${keys}::text[] and taken_at is null and created_at > now() - interval '20 minutes'
+      and coalesce((chosen->>'labs')::boolean, true) = ${labsOn} order by created_at desc limit 1`;
   if (recent) return { id: recent.id, chosen: decision.chosen, alternatives: decision.alternatives, decision };
   const [row] = await tx<{ id: string }[]>`
     insert into recommendations (user_id, space_id, policy_version, kind, concept_keys, reason, chosen, candidates)
     values (${userId}, ${spaceId}, ${POLICY_VERSION}, ${decision.chosen.kind}, ${keys}::text[], ${decision.chosen.reason},
-            ${tx.json({ chosen: decision.chosen, alternatives: decision.alternatives } as never)},
+            ${tx.json({ chosen: decision.chosen, alternatives: decision.alternatives, labs: labsOn } as never)},
             ${tx.json(decision.candidates.map((c) => ({ kind: c.kind, concepts: c.concepts, score: Math.round(c.score * 10) / 10 })) as never)})
     returning id`;
   return { id: row.id, chosen: decision.chosen, alternatives: decision.alternatives, decision };

@@ -89,7 +89,13 @@ await page.screenshot({ path: path.join(OUT, "01-new-student.png") });
 await page.getByTestId("next-step-go").click();
 await page.waitForURL(/\/app\/docs\//);
 check("starting it opens the lesson", new URL(page.url()).searchParams.get("set") === lesson && new URL(page.url()).searchParams.get("section") === "0");
-check("and the step is recorded as taken", q(`select count(*) from recommendations r join users u on u.id = r.user_id where u.email='${student.em}' and r.taken_at is not null and r.taken_choice = 0`) === "1");
+// The page tells the server in the background (keepalive) as it navigates, so give it a moment to land.
+let takenRows = "0";
+for (let i = 0; i < 20 && takenRows !== "1"; i++) {
+  takenRows = q(`select count(*) from recommendations r join users u on u.id = r.user_id where u.email='${student.em}' and r.taken_at is not null and r.taken_choice = 0`);
+  if (takenRows !== "1") await new Promise((r) => setTimeout(r, 250));
+}
+check("and the step is recorded as taken", takenRows === "1", takenRows);
 
 // 2. A mistake on fractions
 const sub = await student.post(`/api/study-sets/${quiz}/attempt`, { answers: { 0: 0, 1: 1, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 } });

@@ -1,6 +1,7 @@
 "use client";
 // "Your next step": the one thing the tutor suggests doing now in this class, with a plain reason, the evidence
 // behind it on request, and two other options. Opening a step tells the server which one was taken.
+import { useLabsHere } from "@/lib/client/device";
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowRight, ChevronDown, Clock, Compass, FlaskConical, SearchCheck } from "lucide-react";
@@ -119,7 +120,9 @@ function taken(id: string | null, choice: number) {
 }
 
 export function NextStepCard({ spaceId, className }: { spaceId: string; className?: string }) {
-  const { data } = useApi<NextResponse>(`/api/spaces/${spaceId}/next`);
+  // Asked once the device is known: a phone gets no lab steps (labs open on a laptop, desktop or tablet).
+  const labsHere = useLabsHere();
+  const { data } = useApi<NextResponse>(labsHere === null ? null : `/api/spaces/${spaceId}/next${labsHere ? "" : "?labs=0"}`);
   const [why, setWhy] = useState(false);
   if (!data) return null;
   const { chosen, alternatives } = data;

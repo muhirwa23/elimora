@@ -40,6 +40,8 @@ export interface Beat {
 /** How a lab ended: a task answered right or wrong, code tests run, or the student moved on. */
 export interface LabOutcome {
   status: "right" | "wrong" | "done" | "skipped";
+  /** Not opened: labs open only on a laptop, desktop or tablet, and this was a phone. Nothing is remembered. */
+  onPhone?: true;
   value?: string;
   passed?: number;
   total?: number;
@@ -506,6 +508,9 @@ export class LessonEngine {
   private readonly setTimer: (f: () => void, ms: number) => unknown;
   private readonly clearTimer: (t: unknown) => void;
 
+  /** Labs open only on a laptop, desktop or tablet; on a phone the lesson goes on past them (see setLabsHere). */
+  private labsHere = true;
+
   constructor(
     private content: WhiteboardContent,
     private deps: EngineDeps,
@@ -702,7 +707,11 @@ export class LessonEngine {
     const beat = this.state.beats[this.state.idx];
     if (!beat || this.state.status !== "playing") return false;
     const labKey = beat.labOf ?? beat.key;
-    if (beat.lab && this.state.labs[labKey] === undefined) {
+    if (beat.lab && this.state.labs[labKey] === undefined && !this.labsHere) {
+      // On a phone the board shows a note in the lab's place and the lesson goes on. The lab isn't marked as skipped
+      // or failed anywhere: nothing goes to the student's memory or mastery.
+      this.set({ labs: { ...this.state.labs, [labKey]: { status: "skipped", onPhone: true } } });
+    } else if (beat.lab && this.state.labs[labKey] === undefined) {
       this.pauseWriteClock();
       this.set({ status: "waiting", waiting: { kind: "lab", key: beat.key } });
       return true;
@@ -866,6 +875,21 @@ export class LessonEngine {
   restart() {
     this.cancelAsk();
     this.start();
+  }
+
+  /** Whether labs open on this device. Turning them off while the tutor waits on a lab moves the lesson on. */
+  setLabsHere(here: boolean) {
+    if (this.labsHere === here) return;
+    this.labsHere = here;
+    const w = this.state.waiting;
+    if (here || this.state.status !== "waiting" || w?.kind !== "lab") return;
+    const i = this.state.beats.findIndex((b) => b.key === w.key);
+    const beat = this.state.beats[i];
+    const step = beat?.labOf ?? beat?.key;
+    if (!beat?.lab || !step) return;
+    this.set({ labs: { ...this.state.labs, [step]: { status: "skipped", onPhone: true } }, status: "playing", waiting: null });
+    if (i + 1 < this.state.beats.length) this.go(i + 1, true);
+    else this.finish();
   }
 
   setRate(rate: number) {

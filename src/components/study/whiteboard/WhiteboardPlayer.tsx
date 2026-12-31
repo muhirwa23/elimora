@@ -13,6 +13,7 @@ import {
   Hand,
   HelpCircle,
   Info,
+  Laptop,
   Layers,
   Maximize2,
   Menu,
@@ -37,6 +38,7 @@ import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { estimateSpeechMs, speechSupported, splitForSpeech, stopAll, unlockSpeech } from "@/lib/client/speech";
 import { forgetLabWork } from "../labs/labWork";
+import { useLabsHere } from "@/lib/client/device";
 import { HeightHold } from "./steadyHeight";
 import { onVoiceStatus, prepareVoiceAhead, speakWithVoice, testVoice, unlockVoice, voiceStatus, type VoiceStatus } from "@/lib/client/voice";
 import { whiteboardStepSchema, type CheckQuestion, type whiteboardSchema } from "@/lib/study/schemas";
@@ -312,6 +314,12 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
       stopAll();
     };
   }, [engine]);
+
+  // Labs open on a laptop, desktop or tablet only; on a phone the lesson goes on past them with a note on the board.
+  const labsHere = useLabsHere();
+  useEffect(() => {
+    if (labsHere !== null) engine.setLabsHere(labsHere);
+  }, [engine, labsHere]);
 
   const offline = !!(content as Content & { offline?: boolean }).offline || !!set.content?.offline;
   const titles = engine.sectionTitles;
@@ -740,9 +748,32 @@ function LabSlot({ beat, st, engine }: { beat: Beat; st: LessonState; engine: Le
   useEffect(() => {
     if (live) ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [live]);
+  const outcome = st.labs[beat.key];
+  // Also when the student pressed Next before the tutor reached the lab: on a phone no lab is drawn at all.
+  const labsHere = useLabsHere();
+  if (outcome?.onPhone || labsHere === false) return <LabOnBiggerScreen beat={beat} />;
   return (
     <div ref={ref} data-wb-key={`${beat.key}/lab`}>
-      <LabCard lab={beat.lab!} live={live} outcome={st.labs[beat.key]} onFinish={(o) => engine.finishLab(o)} />
+      <LabCard lab={beat.lab!} live={live} outcome={outcome} onFinish={(o) => engine.finishLab(o)} />
+    </div>
+  );
+}
+
+/** In a lab's place on a phone: labs open on a laptop, desktop or tablet, and the lesson goes on without it. */
+function LabOnBiggerScreen({ beat }: { beat: Beat }) {
+  const title = beat.lab?.title?.trim();
+  return (
+    <div
+      data-wb-key={`${beat.key}/lab`}
+      data-wb-lab-phone=""
+      role="note"
+      className="mt-3 flex items-start gap-3 rounded-2xl border border-dashed border-line bg-cream/70 px-4 py-3"
+    >
+      <Laptop className="mt-0.5 size-5 shrink-0 text-moss" strokeWidth={1.75} aria-hidden />
+      <p className="text-[14px] leading-snug text-ink">
+        <span className="font-medium">{title ? `The lab “${title}”` : "This lab"} opens on a laptop, desktop or tablet.</span>{" "}
+        <span className="text-muted">Open this lesson there to try it. The lesson carries on here.</span>
+      </p>
     </div>
   );
 }
@@ -934,6 +965,8 @@ function Intro({
   fromStep?: string;
   fromLab?: boolean;
 }) {
+  // A lab link opened on a phone starts the part; the lab itself opens on a laptop, desktop or tablet.
+  const labsHere = useLabsHere();
   const words = content.sections.reduce((a, s) => a + s.steps.reduce((b, x) => b + (x.say ? x.say.split(/\s+/).length : 0), 0), 0);
   const minutes = Math.max(1, Math.round(words / 140 + content.sections.length * 0.15));
   return (
@@ -998,7 +1031,7 @@ function Intro({
                   className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-ink px-5 text-[14px] font-semibold text-paper shadow-[var(--shadow-soft)] transition hover:bg-ink-2 active:scale-[0.98]"
                 >
                   <Play className="size-4 fill-current" strokeWidth={1.75} />
-                  {fromLab ? `Open lab in part ${from + 1}` : `Start at part ${from + 1}`}
+                  {fromLab && labsHere !== false ? `Open lab in part ${from + 1}` : `Start at part ${from + 1}`}
                 </button>
                 <button
                   type="button"
@@ -1167,7 +1200,8 @@ function Board({
         beat: b,
         bi,
         firstOfSection: startsSection(visible, bi),
-        showLab: !!(b.lab && !b.labOf && (bi < st.idx || (bi === st.idx && (st.waiting?.key === b.key || st.labs[b.key] !== undefined)))),
+        // A lab in the lesson's last step stays on the board once the lesson ends, also if Next went past it.
+        showLab: !!(b.lab && !b.labOf && (bi < st.idx || (bi === st.idx && (done || st.waiting?.key === b.key || st.labs[b.key] !== undefined)))),
         showCheck: !!(b.check && shownChecks.has(b.key) && (bi < st.idx || (bi === st.idx && (st.waiting?.key === b.key || st.answers[b.key] !== undefined)))),
         showConfirm: b.kind === "confirm" && bi === st.idx && st.status === "waiting",
         showThinking: b.kind === "question" && st.status === "asking" && bi === st.idx,
@@ -1177,7 +1211,7 @@ function Board({
       out.push(item);
     }
     return out;
-  }, [visible, st.idx, st.waiting?.key, st.labs, st.answers, st.status, shownChecks]);
+  }, [visible, st.idx, st.waiting?.key, st.labs, st.answers, st.status, shownChecks, done]);
 
   // Where each step sits: board and column. Measured after drawing (see the layout effect below); a step keeps its
   // place once it has one, so earlier writing never moves. A new board width starts the layout again.
@@ -1276,6 +1310,14 @@ function Board({
 
   const [activeSheet, setActiveSheet] = useState(0);
   const scrollRaf = useRef<number | null>(null);
+  // The board the student went to by hand, kept as the key of its first step: when the screen changes size the boards
+  // are laid out again and renumbered, and this finds the same writing on its new board.
+  const anchorKey = useRef<string | null>(null);
+  const firstKeyOf = useCallback((idx: number) => sheets[idx]?.cols.flat()[0]?.key ?? null, [sheets]);
+  // A new size throws the old places away; for one drawing every step sits on Board 1 (the browser then scrolls the
+  // boards back to the start) until the steps are measured and placed again. The board in view is put back after that.
+  const sizeChanged = layout.sig !== "" && layout.sig !== sig && layout.map.size > 0;
+  const restorePending = useRef(false);
 
   // Set while the student moves the boards by hand (drag, swipe, wheel, board buttons, clicking a board),
   // so the scroll that follows can unlock follow mode. Programmatic glides never set it.
@@ -1299,6 +1341,7 @@ function Board({
     (idx: number, instant = false, byHand = false) => {
       if (byHand) {
         const target = Math.max(0, Math.min(sheets.length - 1, idx));
+        anchorKey.current = firstKeyOf(target);
         if (target !== focusRef.current) onFollowing(false);
         else onFollowing(true);
       }
@@ -1312,7 +1355,7 @@ function Board({
       track.scrollTo({ left: Math.max(0, targetLeft), behavior: reduce ? "auto" : "smooth" });
       setActiveSheet(clamped);
     },
-    [sheets.length, onFollowing],
+    [sheets.length, onFollowing, firstKeyOf],
   );
 
   useEffect(() => {
@@ -1362,12 +1405,36 @@ function Board({
     return () => cancelAnimationFrame(frame);
   }, [focusKey, focusSheetIdx, sheets.length, st.animRun, width, following]);
 
+  // After the boards are laid out again for a new size, show the same board without a glide: the tutor's board when
+  // following, else the board holding the writing the student went back to.
+  useLayoutEffect(() => {
+    if (sizeChanged) restorePending.current = true;
+  }, [sizeChanged]);
+  useLayoutEffect(() => {
+    if (!restorePending.current || sizeChanged || layout.sig !== sig || !sheets.length) return;
+    const track = trackRef.current;
+    if (!track) return;
+    restorePending.current = false;
+    let idx = focusSheetIdx;
+    if (!followingRef.current) {
+      const key = anchorKey.current;
+      const found = key ? sheets.findIndex((sh) => sh.cols.some((c) => c.some((bl) => bl.key === key))) : -1;
+      idx = found >= 0 ? found : Math.min(activeSheet, sheets.length - 1);
+    }
+    const el = track.querySelector<HTMLElement>(`[data-wb-sheet="${idx}"]`);
+    if (el) track.scrollTo({ left: Math.max(0, el.offsetLeft - (track.clientWidth - el.clientWidth) / 2), behavior: "auto" });
+    // Put back before the browser paints, so Board 1 never flashes up.
+    setActiveSheet(idx);
+  }, [sizeChanged, layout, sig, sheets, focusSheetIdx, activeSheet]);
+
   const onTrackScroll = () => {
     if (scrollRaf.current !== null) return;
     scrollRaf.current = requestAnimationFrame(() => {
       scrollRaf.current = null;
       const track = trackRef.current;
       if (!track) return;
+      // The browser's own scroll while the boards are laid out again isn't the student's choice.
+      if (restorePending.current) return;
       const center = track.scrollLeft + track.clientWidth / 2;
       let best = 0;
       let bestDist = Infinity;
@@ -1381,6 +1448,7 @@ function Board({
       });
       setActiveSheet(best);
       if (manual.current) {
+        anchorKey.current = firstKeyOf(best);
         if (best !== focusRef.current && followingRef.current) onFollowing(false);
         else if (best === focusRef.current && !followingRef.current) onFollowing(true);
       }

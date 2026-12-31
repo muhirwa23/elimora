@@ -253,11 +253,30 @@ function labActionFor(c: CatalogConcept): StepAction | null {
   };
 }
 
-export function decide(input: { catalog: CatalogConcept[]; states: ConceptState[]; settings: AdaptiveSettings; today: Today; now?: Date }): Decision {
+/** A lesson part without its lab, for a device where labs don't open (a phone): nothing leads to a lab there. */
+function withoutLab(c: CatalogConcept): CatalogConcept {
+  if (!c.lesson?.lab && !c.lesson?.hasLab) return c;
+  const { lab: _lab, ...lesson } = c.lesson;
+  void _lab;
+  return { ...c, lesson: { ...lesson, hasLab: false } };
+}
+
+export function decide(input: {
+  catalog: CatalogConcept[];
+  states: ConceptState[];
+  settings: AdaptiveSettings;
+  today: Today;
+  now?: Date;
+  /** False on a phone: labs open only on a laptop, desktop or tablet, so no step leads to one. Default true. */
+  labs?: boolean;
+}): Decision {
   const now = input.now ?? new Date();
   const s = input.settings;
   const hidden = new Set(s.hidden);
-  const catalog = input.catalog.filter((c) => !hidden.has(c.key)).sort((a, b) => a.order - b.order);
+  const catalog = input.catalog
+    .filter((c) => !hidden.has(c.key))
+    .map((c) => (input.labs === false ? withoutLab(c) : c))
+    .sort((a, b) => a.order - b.order);
   const inCatalog = new Set(catalog.map((c) => c.key));
   const byKey = new Map(input.states.map((st) => [st.key, st]));
   const pNow = (st: ConceptState) => sigmoid(abilityNow(st.theta + st.delta, st.lastSeenAt, st.intervalDays, now));

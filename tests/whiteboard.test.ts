@@ -513,6 +513,34 @@ describe("labs in the lesson", () => {
     expect(n.last().text).toBe("Next part.");
   });
 
+  it("on a phone, goes on past a lab without waiting and tells the page nothing (Dec 31: labs open on bigger screens only)", () => {
+    const n = fakeNarrator();
+    const told: unknown[] = [];
+    const e = new LessonEngine(labLesson(), { narrator: n.narrator, onLabResult: (r) => told.push(r) });
+    e.setLabsHere(false);
+    e.start();
+    n.last().end();
+    expect(e.getState().status).not.toBe("waiting");
+    expect(e.getState().labs["s0-0"]).toEqual({ status: "skipped", onPhone: true });
+    vi.advanceTimersByTime(5000);
+    expect(n.last().text).toBe("Next part.");
+    expect(told).toEqual([]);
+  });
+
+  it("moves on if labs are turned off while the tutor waits on one", () => {
+    const n = fakeNarrator();
+    const told: unknown[] = [];
+    const e = new LessonEngine(labLesson(), { narrator: n.narrator, onLabResult: (r) => told.push(r) });
+    e.start();
+    n.last().end();
+    expect(e.getState()).toMatchObject({ status: "waiting", waiting: { kind: "lab" } });
+    e.setLabsHere(false);
+    expect(e.getState()).toMatchObject({ status: "playing", waiting: null });
+    expect(e.getState().labs["s0-0"]).toEqual({ status: "skipped", onPhone: true });
+    expect(n.last().text).toBe("Next part.");
+    expect(told).toEqual([]);
+  });
+
   it("moves on quietly when the student skips the lab", () => {
     const n = fakeNarrator();
     const e = new LessonEngine(labLesson(), { narrator: n.narrator });
