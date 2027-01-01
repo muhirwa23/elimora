@@ -39,3 +39,11 @@ describe("ReadText", () => {
     expect(html).not.toContain("<img");
   });
 });
+
+describe("plainSnippet", () => {
+  it("turns a table and a formula into one plain line for a tooltip", async () => {
+    const { plainSnippet } = await import("@/components/workspace/lib");
+    expect(plainSnippet("$$6CO_2 + 6H_2O$$\n| Factor | Effect |\n|---|---|\n| Light | Faster |")).toBe("6CO_2 + 6H_2O Factor · Effect Light · Faster");
+    expect(plainSnippet("Plain words stay as they are.")).toBe("Plain words stay as they are.");
+  });
+});

@@ -1,4 +1,5 @@
 "use client";
+import { mayBeUnderConsentAge } from "@/lib/age";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
@@ -92,7 +93,8 @@ function SignupForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const thisYear = new Date().getFullYear();
-  const age = birthYear.length === 4 ? thisYear - Number(birthYear) : null;
+  // With only a birth year, someone born 16 years back may still be 15 (see src/lib/age.ts).
+  const maybeChild = birthYear.length === 4 && mayBeUnderConsentAge(Number(birthYear));
 
   useEffect(() => {
     if (code.length < 4) return;
@@ -204,8 +206,8 @@ function SignupForm() {
                 autoComplete="bday-year"
               />
             </label>
-            <p className={cn("mt-1.5 text-[12px]", age !== null && age < 16 ? "rounded-lg bg-amber/15 px-2.5 py-1.5 text-[#7a4a1d]" : "text-muted")}>
-              {age !== null && age < 16
+            <p className={cn("mt-1.5 text-[12px]", maybeChild ? "rounded-lg bg-amber/15 px-2.5 py-1.5 text-[#7a4a1d]" : "text-muted")}>
+              {maybeChild
                 ? "You can join and read your course material now. Your school records a parent's or guardian's consent before the AI tutor opens for you."
                 : "Students under 16 need a parent's or guardian's consent, recorded by their school, before using the AI tutor."}
             </p>

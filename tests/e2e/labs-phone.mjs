@@ -5,7 +5,7 @@
 // typed and keep the focus. Part 4: on a phone the same lesson shows a short note in each lab's place, opens no lab,
 // downloads no Python, tells the server nothing about labs, and carries on to the end.
 //   BASE=http://localhost:3100 OUT=/tmp/labs-phone node tests/e2e/labs-phone.mjs
-// NET=4g adds a 4G-like network (slow Python download); LESSON=deepseek also runs the DeepSeek-style lesson.
+// NET=4g or NET=3g adds a slow network (Python download measured); LESSON=deepseek also runs the DeepSeek-style lesson.
 import fs from "node:fs";
 import path from "node:path";
 import { execSync } from "node:child_process";
@@ -103,7 +103,12 @@ page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => m.type() === "error" && !/Failed to load resource/i.test(m.text()) && errors.push(m.text()));
 const cdp = await student.ctx.newCDPSession(page);
 await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
-if (process.env.NET === "4g") await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 150, downloadThroughput: (9 * 1024 * 1024) / 8, uploadThroughput: (3 * 1024 * 1024) / 8 });
+// NET=4g: about 9 Mbit/s, 150 ms. NET=3g: a weak signal, about 1.6 Mbit/s down, 300 ms.
+const NETS = {
+  "4g": { offline: false, latency: 150, downloadThroughput: (9 * 1024 * 1024) / 8, uploadThroughput: (3 * 1024 * 1024) / 8 },
+  "3g": { offline: false, latency: 300, downloadThroughput: (1.6 * 1024 * 1024) / 8, uploadThroughput: (0.75 * 1024 * 1024) / 8 },
+};
+if (NETS[process.env.NET]) await cdp.send("Network.emulateNetworkConditions", NETS[process.env.NET]);
 const pyodideGets = [];
 page.on("request", (r) => r.url().includes("/pyodide/") && pyodideGets.push(r.url()));
 const shot = (name) => page.screenshot({ path: path.join(OUT, name) });

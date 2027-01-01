@@ -1,3 +1,4 @@
+import { mayBeUnderConsentAge } from "./age";
 import crypto from "node:crypto";
 import type { Sql, TransactionSql } from "postgres";
 import { db } from "./db";
@@ -130,7 +131,7 @@ export async function addMember(
 
 export function guardianConsentNeeded(kind: string, birthYear: number | null): boolean {
   if (birthYear == null) return false;
-  return new Date().getFullYear() - birthYear < 16 && (kind === "school" || kind === "organisation" || kind === "programme" || kind === "university");
+  return mayBeUnderConsentAge(birthYear) && (kind === "school" || kind === "organisation" || kind === "programme" || kind === "university");
 }
 
 // ------------------------------------------------------------------ enrollment codes

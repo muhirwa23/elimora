@@ -621,7 +621,7 @@ async function main() {
     const c = new Client(s.name);
     const email = emailFor(s.name);
     const first = made[s.seats[0].course];
-    const id = await register(c, { mode: "code", code: first.joinCode, name: s.name, email, birthYear: s.minor ? 2011 : 2003 + (idx % 4) });
+    const id = await register(c, { mode: "code", code: first.joinCode, name: s.name, email, birthYear: s.minor ? new Date().getFullYear() - 15 : 2003 + (idx % 4) });
     // The welcome page redeems the code given at sign-up once the email is confirmed; do the same.
     await c.post("/api/enroll", { code: first.joinCode });
     for (const seat of s.seats.slice(1)) await c.post("/api/enroll", { code: made[seat.course].joinCode });

@@ -316,3 +316,26 @@ export function shortTitle(s: string, max = 28): string {
   const c = s.replace(/\s+/g, " ").trim();
   return c.length > max ? c.slice(0, max - 1).trimEnd() + "…" : c;
 }
+
+/**
+ * A passage as one line of plain words, for a tooltip: markdown table rules and pipes, $ signs around formulas and
+ * heading marks go (text read from a photo is stored as markdown).
+ */
+export function plainSnippet(s: string): string {
+  return s
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !/^\|?\s*:?-{2,}[-:|\s]*$/.test(line))
+    .map((line) =>
+      line
+        .replace(/^\|\s*|\s*\|$/g, "")
+        .split(/\s*\|\s*/)
+        .join(" · ")
+        .replace(/\${1,2}/g, "")
+        .replace(/^#{1,6}\s+/, "")
+        .trim(),
+    )
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}

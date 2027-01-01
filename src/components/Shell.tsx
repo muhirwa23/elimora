@@ -158,8 +158,9 @@ export function Shell({ children }: { children: ReactNode }) {
         )}
         <main className={cn("min-w-0 flex-1", !fullBleed && "mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-10 lg:py-9")}>{children}</main>
       </div>
-      {/* "You're offline" note; also sends work saved on this device once the connection is back. */}
-      <OfflineBanner />
+      {/* "You're offline" note; also sends work saved on this device once the connection is back. A timed exam shows
+          its own save status in its top bar, so the note stays out of the way there (it still sends kept work). */}
+      <OfflineBanner quiet={path?.startsWith("/app/attempts/")} />
     </div>
   );
 }

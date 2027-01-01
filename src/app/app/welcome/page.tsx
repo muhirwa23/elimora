@@ -2,6 +2,7 @@
 // The first stop after confirming an email. A code from the sign-up link is used straight away; otherwise the new
 // user says whether they have an enrollment code (their school, university or programme's plan) or are learning on
 // their own. Either way they can add a code later from their home page.
+import { mayBeUnderConsentAge } from "@/lib/age";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -81,7 +82,8 @@ export default function WelcomePage() {
     if (step !== "code") heading.current?.focus();
   }, [step]);
   const thisYear = new Date().getFullYear();
-  const age = birthYear.length === 4 ? thisYear - Number(birthYear) : null;
+  // With only a birth year, someone born 16 years back may still be 15 (see src/lib/age.ts).
+  const maybeChild = birthYear.length === 4 && mayBeUnderConsentAge(Number(birthYear));
 
   // A code from the sign-up link joins at once.
   useEffect(() => {
@@ -270,8 +272,8 @@ export default function WelcomePage() {
                     autoComplete="bday-year"
                   />
                 </label>
-                <p className={cn("mt-1.5 text-[12px]", age !== null && age < 16 ? "rounded-lg bg-amber/15 px-2.5 py-1.5 text-[#7a4a1d]" : "text-ink-3")}>
-                  {age !== null && age < 16
+                <p className={cn("mt-1.5 text-[12px]", maybeChild ? "rounded-lg bg-amber/15 px-2.5 py-1.5 text-[#7a4a1d]" : "text-ink-3")}>
+                  {maybeChild
                     ? "You can join and read your course material now. Your school records a parent's or guardian's consent before the AI tutor opens for you."
                     : "Schools ask for this to protect students under 16."}
                 </p>

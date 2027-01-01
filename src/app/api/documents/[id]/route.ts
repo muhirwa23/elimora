@@ -65,6 +65,12 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/documents/[id]">) 
   if (await recordDocumentView(user.id, id, access === "learn")) await recordActivity(user.id, space.id);
   // A long scan put back in the queue waits for a run with enough time left: the reader's polling starts one.
   if (doc?.status === "queued") kickJobs();
+  // A ready document not yet fully searchable by meaning (the embeddings model's per-minute limit): opening it keeps
+  // that work going (one indexed look-up; a run already going just takes note).
+  else if (doc?.status === "ready") {
+    const [left] = await sql<{ any: boolean }[]>`select exists (select 1 from chunks where document_id = ${id} and embedding is null) as any`;
+    if (left?.any) kickJobs();
+  }
   return Response.json({ document: doc, space: { id: space.id, name: space.name, kind: space.kind }, access, studySets: sets });
 });
 

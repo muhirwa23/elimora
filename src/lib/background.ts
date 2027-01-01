@@ -33,7 +33,11 @@ export async function runDailyUpkeep(force = false): Promise<boolean> {
   }
 }
 
+/** How long one run keeps finishing embeddings after its jobs, inside the function's time (Vercel allows 300 s). */
+const LEFTOVER_RUN_MS = 240_000;
+
 async function drain(state: { running: boolean; again: boolean }): Promise<void> {
+  const started = Date.now();
   await runDailyUpkeep();
   for (;;) {
     state.again = false;
@@ -42,10 +46,15 @@ async function drain(state: { running: boolean; again: boolean }): Promise<void>
     } catch (err) {
       console.error("inline job runner failed", err);
     }
-    // Documents whose embedding stopped part-way (the model was busy for too long) are finished a little at a time.
+    // Documents read but not yet fully searchable by meaning (the embeddings model's per-minute limit) are finished
+    // here, while this run has time left. Any new job (an upload) stops this at once and is run first.
     try {
       const { embedLeftovers } = await import("./ingest");
-      await embedLeftovers(2);
+      const until = started + LEFTOVER_RUN_MS;
+      while (!state.again && Date.now() < until) {
+        const left = until - Date.now();
+        if ((await embedLeftovers(2, { stopWhen: () => state.again || Date.now() >= until, waitBudgetMs: Math.max(0, left) })) === 0) break;
+      }
     } catch (err) {
       console.error("embed leftovers failed", err instanceof Error ? err.message : err);
     }

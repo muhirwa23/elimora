@@ -294,11 +294,9 @@ export async function runIngest(documentId: string, opts: IngestOptions = {}): P
 
   // Embeddings are optional; keyword search works without them. A minor's upload waits for consent: its chunks
   // stay without embeddings (that is the mark) and embedAfterConsent fills them in once consent is recorded.
-  // A busy embeddings model is waited for only as long as the run has left; what is left over is finished later.
-  if (aiOk) {
-    const left = opts.deadline != null && Number.isFinite(opts.deadline) ? opts.deadline - Date.now() - 5_000 : EMBED_WAIT_BUDGET_MS;
-    await embedDocument(documentId, { waitBudgetMs: Math.max(0, Math.min(EMBED_WAIT_BUDGET_MS, left)) });
-  }
+  // The reading job never waits for the embeddings model: it embeds what the per-minute limit allows right now and
+  // ends, so the next uploaded file isn't kept waiting in line. embedLeftovers finishes the rest in the background.
+  if (aiOk) await embedDocument(documentId, { waitBudgetMs: 0 });
 }
 
 async function uploaderConsents(userId: string | null): Promise<boolean> {
@@ -337,15 +335,32 @@ export function embedRetryWait(err: unknown): number | null {
  * tier's per-minute limit) is waited for, up to EMBED_WAIT_BUDGET_MS in all, so a long book still gets every
  * passage embedded. Other failures are logged and stop it; keyword search still works.
  */
-export async function embedDocument(documentId: string, opts: { sleep?: (ms: number) => Promise<void>; waitBudgetMs?: number } = {}): Promise<number> {
+export interface EmbedOptions {
+  sleep?: (ms: number) => Promise<void>;
+  waitBudgetMs?: number;
+  /** Checked before each wait: true stops (new work arrived that matters more). */
+  stopWhen?: () => boolean;
+}
+
+export async function embedDocument(documentId: string, opts: EmbedOptions = {}): Promise<number> {
+  return (await embedDocumentDetailed(documentId, opts)).done;
+}
+
+/** As embedDocument, and also whether it stopped to respect a per-minute limit (paused) rather than failing. */
+export async function embedDocumentDetailed(documentId: string, opts: EmbedOptions = {}): Promise<{ done: number; paused: boolean }> {
   const sql = db();
-  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const pause = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  // A long wait is taken a second at a time when something may need it to stop (a new upload waiting in line).
+  const sleep = async (ms: number) => {
+    if (!opts.stopWhen) return pause(ms);
+    for (let left = ms; left > 0 && !opts.stopWhen(); left -= 1000) await pause(Math.min(1000, left));
+  };
   let budget = opts.waitBudgetMs ?? EMBED_WAIT_BUDGET_MS;
   const [space] = await sql<{ institutionId: string | null }[]>`
     select s.institution_id from documents d join spaces s on s.id = d.space_id where d.id = ${documentId}`;
-  if (!space) return 0;
+  if (!space) return { done: 0, paused: false };
   const provider = await providerFor(space.institutionId);
-  if (!provider?.embeddingModel) return 0;
+  if (!provider?.embeddingModel) return { done: 0, paused: false };
   let done = 0;
   const pace = embedPace(provider);
   const size = embedBatchSize(pace, EMBED_BATCH);
@@ -359,9 +374,9 @@ export async function embedDocument(documentId: string, opts: { sleep?: (ms: num
         for (;;) {
           const wait = await takeEmbedSlots(pace, batch.length, pace.forUploads);
           if (!wait) break;
-          if (wait > budget) {
+          if (wait > budget || opts.stopWhen?.()) {
             console.info(JSON.stringify({ embed: "paused", reason: "per-minute limit", done, left: ids.length - done }));
-            return done;
+            return { done, paused: true };
           }
           budget -= wait;
           await sleep(wait);
@@ -373,10 +388,10 @@ export async function embedDocument(documentId: string, opts: { sleep?: (ms: num
           break;
         } catch (err) {
           const wait = embedRetryWait(err);
-          if (wait !== null && wait > budget) {
+          if (wait !== null && (wait > budget || opts.stopWhen?.())) {
             // Not a failure: the rest is finished later (embedLeftovers), and word search covers it meanwhile.
             console.info(JSON.stringify({ embed: "paused", reason: "model busy", done, left: ids.length - done }));
-            return done;
+            return { done, paused: true };
           }
           if (wait === null) throw err;
           budget -= wait;
@@ -398,7 +413,7 @@ export async function embedDocument(documentId: string, opts: { sleep?: (ms: num
   } catch (err) {
     console.error("embedding failed; keyword search still works", err instanceof Error ? err.message : err);
   }
-  return done;
+  return { done, paused: false };
 }
 
 /** A document whose embedding after consent failed is tried again after this many days... */
@@ -463,28 +478,34 @@ export const LEFTOVER_KEY_PREFIX = "app:embed-leftover:";
 
 /**
  * Finishes embedding documents whose reading stopped part-way (a free tier's per-minute limit outlasted the wait):
- * ready documents, read over 3 minutes ago, with passages still unembedded, whose uploader's material may go to the
+ * ready documents no longer being read, with passages still unembedded, whose uploader's material may go to the
  * AI. Up to `limit` documents a run. A try that embeds nothing waits LEFTOVER_RETRY_MS, and after LEFTOVER_MAX_TRIES
  * it is given up on (keyword search still works). Returns how many documents got new embeddings.
  */
-export async function embedLeftovers(limit = 3): Promise<number> {
+export async function embedLeftovers(limit = 3, opts: { stopWhen?: () => boolean; waitBudgetMs?: number } = {}): Promise<number> {
   const sql = db();
   const now = Date.now();
+  // Not a document still being read (its reading job embeds what it can itself).
   const docs = await sql<{ id: string }[]>`
     select d.id from documents d left join users u on u.id = d.uploaded_by
-    where d.status = 'ready' and d.created_at < now() - interval '3 minutes'
+    where d.status = 'ready'
+      and not exists (select 1 from jobs j where j.kind = 'ingest' and j.status in ('queued', 'running') and j.payload->>'documentId' = d.id::text)
       and (u.id is null or not u.needs_guardian_consent or u.guardian_consent_at is not null)
       and exists (select 1 from chunks c where c.document_id = d.id and c.embedding is null)
       and not exists (select 1 from rate_limits r where r.key = ${LEFTOVER_KEY_PREFIX} || d.id::text and r.last_request > ${now}::bigint)
     order by d.created_at desc limit ${limit}`;
   let n = 0;
   for (const d of docs) {
+    if (opts.stopWhen?.()) break;
     const key = LEFTOVER_KEY_PREFIX + d.id;
-    if ((await embedDocument(d.id, { waitBudgetMs: 60_000 })) > 0) {
+    const r = await embedDocumentDetailed(d.id, { waitBudgetMs: opts.waitBudgetMs ?? 60_000, stopWhen: opts.stopWhen });
+    if (r.done > 0) {
       n++;
       await sql`delete from rate_limits where key = ${key}`;
       continue;
     }
+    // Waiting its turn under the per-minute limit is not a failed try.
+    if (r.paused) break;
     await sql`
       insert into rate_limits (key, count, last_request) values (${key}, 1, ${now + LEFTOVER_RETRY_MS}::bigint)
       on conflict (key) do update set

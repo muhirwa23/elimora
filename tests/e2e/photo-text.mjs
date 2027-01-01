@@ -64,6 +64,16 @@ check(!/\\xrightarrow|\$\$/.test(text), "no LaTeX code left in the page text");
 check(await page.locator("img[alt^='Photo']").count() === 1, "the photo shows above its text");
 check(errors.length === 0, `no page errors ${errors.join(" | ")}`);
 await page.screenshot({ path: path.join(OUT, "photo-text.png"), fullPage: false });
+// Searchable: every passage has its meaning saved, and a question about the photo's table is answered from it.
+await until(async () => q(`select count(*) from chunks where document_id='${doc.id}' and embedding is null`) === "0", 60000);
+check(q(`select count(*) from chunks where document_id='${doc.id}' and embedding is null`) === "0", "every passage is searchable by meaning");
+const { chat } = await call("POST", "/api/chats", { spaceId: space.id, documentId: doc.id });
+const res = await ctx.request.post(`${BASE}/api/chats/${chat.id}/messages`, { headers: hdr, data: { content: "What happens to the rate of photosynthesis as temperature rises?", scope: "document" } });
+const stream = await res.text();
+const done = stream.split("\n").map((l) => l.replace(/^data:\s*/, "")).filter((l) => l.startsWith("{")).map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((m) => m?.type === "done");
+if (!done) console.log("stream:", stream.slice(0, 600));
+else console.log("answer:", String(done.content).slice(0, 300), JSON.stringify(done.citations).slice(0, 300));
+check(!!done && (done.citations ?? []).some((c) => c.documentId === doc.id || c.document_id === doc.id || c.pageNo === 1), `the answer cites the photo (${(done?.citations ?? []).length} citations)`);
 // Phone width: the table fits or scrolls inside its box, the page itself doesn't scroll sideways.
 await page.setViewportSize({ width: 390, height: 844 });
 await page.waitForTimeout(500);

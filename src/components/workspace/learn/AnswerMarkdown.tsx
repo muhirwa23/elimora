@@ -6,7 +6,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { FileText, PlayCircle } from "lucide-react";
-import { clock, linkCitations, resolveCitation, shortTitle, type Citation } from "../lib";
+import { clock, linkCitations, plainSnippet, resolveCitation, shortTitle, type Citation } from "../lib";
 
 const chipClass =
   "mx-0.5 inline-flex h-5 translate-y-[-1px] items-center gap-0.5 rounded-md bg-sage px-1.5 align-middle text-[11px] font-bold text-moss no-underline transition hover:bg-lime hover:text-ink";
@@ -47,7 +47,7 @@ export const AnswerMarkdown = memo(function AnswerMarkdown({
               type="button"
               onClick={() => onCite(c)}
               className={chipClass}
-              title={c.time != null ? `Play from ${clock(c.time)}${c.snippet ? `: ${c.snippet}` : ""}` : c.snippet ? `Page ${c.pageNo}: ${c.snippet}` : `Open page ${c.pageNo}`}
+              title={c.time != null ? `Play from ${clock(c.time)}${c.snippet ? `: ${plainSnippet(c.snippet)}` : ""}` : c.snippet ? `Page ${c.pageNo}: ${plainSnippet(c.snippet)}` : `Open page ${c.pageNo}`}
             >
               {c.time != null ? (
                 <>
