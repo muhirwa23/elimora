@@ -201,8 +201,12 @@ async function loadToday(userId: string, spaceId: string): Promise<Today> {
 }
 
 export async function spaceSettings(spaceId: string): Promise<AdaptiveSettings> {
-  const [s] = await db()<{ settings: Record<string, unknown> }[]>`select settings from spaces where id = ${spaceId}`;
-  return readSettings(s?.settings?.adaptive);
+  return (await spaceSettingsAndKind(spaceId)).settings;
+}
+
+async function spaceSettingsAndKind(spaceId: string): Promise<{ settings: AdaptiveSettings; personal: boolean }> {
+  const [s] = await db()<{ settings: Record<string, unknown>; kind: string }[]>`select settings, kind from spaces where id = ${spaceId}`;
+  return { settings: readSettings(s?.settings?.adaptive), personal: s?.kind === "personal" };
 }
 
 export interface NextStep {
@@ -222,7 +226,7 @@ export async function nextStep(
   opts: { useMemory: boolean; labs?: boolean },
 ): Promise<NextStep & { decision: Decision }> {
   await ensureMemorySchema();
-  const settings = await spaceSettings(spaceId);
+  const { settings, personal } = await spaceSettingsAndKind(spaceId);
   // Without memory (paused, or waiting for a guardian's consent) the step follows the course order alone, and
   // nothing about the student is read or logged.
   const [catalog, states, today] = await Promise.all([
@@ -230,7 +234,7 @@ export async function nextStep(
     opts.useMemory ? loadStates(userId, spaceId) : Promise.resolve([]),
     opts.useMemory ? loadToday(userId, spaceId) : Promise.resolve({ reteaches: {}, taken: {} }),
   ]);
-  const decision = decide({ catalog, states, settings, today, labs: opts.labs });
+  const decision = decide({ catalog, states, settings, today, labs: opts.labs, personal });
   if (!opts.useMemory) return { id: null, chosen: decision.chosen, alternatives: decision.alternatives, decision };
   const sql = db();
   const keys = decision.chosen.concepts;

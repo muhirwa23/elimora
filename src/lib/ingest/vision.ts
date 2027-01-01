@@ -107,7 +107,7 @@ const RULES = `Rules:
 - Copy the words exactly as written, in the language they are written in. Do not summarise, explain, correct or add anything.
 - Keep headings as markdown headings (#, ##), lists as lists, and paragraphs separated by a blank line.
 - Write every table as a markdown table with a header row.
-- Write every formula, equation and chemical equation in LaTeX: $...$ inside a line, $$...$$ on its own line.
+- Write every formula, equation and chemical equation in LaTeX: $...$ inside a line, $$...$$ on its own line. Write a money dollar sign as \\$.
 - For a diagram or picture, write one short line in square brackets saying what it shows, with any labels on it, like [Diagram: a leaf cell, labelled chloroplast, nucleus, vacuole].
 - If a word can't be read, write [unclear]. Never guess words that aren't there.
 - Leave out page furniture that repeats on every page (running headers, footers, watermarks).

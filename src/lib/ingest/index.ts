@@ -1,3 +1,4 @@
+import { embedBatchSize, embedPace, takeEmbedSlots } from "../ai/embed-pace";
 import { db } from "../db";
 import { chunkPages } from "./chunk";
 import type { ParsedDocument } from "./types";
@@ -346,18 +347,38 @@ export async function embedDocument(documentId: string, opts: { sleep?: (ms: num
   const provider = await providerFor(space.institutionId);
   if (!provider?.embeddingModel) return 0;
   let done = 0;
+  const pace = embedPace(provider);
+  const size = embedBatchSize(pace, EMBED_BATCH);
   try {
     const ids = await sql<{ id: number; text: string }[]>`select id, text from chunks where document_id = ${documentId} and embedding is null order by id`;
-    for (let i = 0; i < ids.length; i += EMBED_BATCH) {
-      const batch = ids.slice(i, i + EMBED_BATCH);
+    for (let i = 0; i < ids.length; i += size) {
+      const batch = ids.slice(i, i + size);
       let vecs: number[][] | null;
+      // Wait for room in the provider's per-minute limit (shared with every other upload and question).
+      if (pace) {
+        for (;;) {
+          const wait = await takeEmbedSlots(pace, batch.length, pace.forUploads);
+          if (!wait) break;
+          if (wait > budget) {
+            console.info(JSON.stringify({ embed: "paused", reason: "per-minute limit", done, left: ids.length - done }));
+            return done;
+          }
+          budget -= wait;
+          await sleep(wait);
+        }
+      }
       for (;;) {
         try {
           vecs = await embed(provider, { institutionId: space.institutionId, purpose: "embed" }, batch.map((b) => b.text.slice(0, 6000)));
           break;
         } catch (err) {
           const wait = embedRetryWait(err);
-          if (wait === null || wait > budget) throw err;
+          if (wait !== null && wait > budget) {
+            // Not a failure: the rest is finished later (embedLeftovers), and word search covers it meanwhile.
+            console.info(JSON.stringify({ embed: "paused", reason: "model busy", done, left: ids.length - done }));
+            return done;
+          }
+          if (wait === null) throw err;
           budget -= wait;
           console.info(JSON.stringify({ embed: "waiting", ms: wait, done, left: ids.length - done }));
           await sleep(wait);

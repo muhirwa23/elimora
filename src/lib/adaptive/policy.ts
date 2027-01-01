@@ -269,8 +269,11 @@ export function decide(input: {
   now?: Date;
   /** False on a phone: labs open only on a laptop, desktop or tablet, so no step leads to one. Default true. */
   labs?: boolean;
+  /** A student's own space: no lecturer set the order or the focus, so the reasons don't mention one. */
+  personal?: boolean;
 }): Decision {
   const now = input.now ?? new Date();
+  const personal = input.personal === true;
   const s = input.settings;
   const hidden = new Set(s.hidden);
   const catalog = input.catalog
@@ -448,7 +451,7 @@ export function decide(input: {
       add({
         kind: "focus",
         title: `${c.label}, this week's focus`,
-        why: "Your lecturer picked this for the week.",
+        why: personal ? "You picked this to focus on this week." : "Your lecturer picked this for the week.",
         forTeacher: `This week's focus: ${c.label}`,
         evidence: st?.attempts ? [record(st), ...(action.type === "practice" ? [diff.why] : [])] : ["You haven't practised it yet"],
         concepts: [key],
@@ -463,7 +466,7 @@ export function decide(input: {
         add({
           kind: "lab",
           title: `Try the ${word} on ${c.label}`,
-          why: `Your lecturer picked ${c.label} for this week, and the ${word} lets you practise it hands-on.`,
+          why: `${personal ? "You picked" : "Your lecturer picked"} ${c.label} for this week, and the ${word} lets you practise it hands-on.`,
           forTeacher: `Trying the ${word} on ${c.label} (this week's focus)`,
           evidence: [record(st), `Hands-on ${word} in ${c.docTitle}`],
           concepts: [key],
@@ -635,7 +638,7 @@ export function decide(input: {
       add({
         kind: "start",
         title: `Start with ${unseen.label}`,
-        why: firstOfAll ? "It's where this course begins." : "Your lecturer starts the course here.",
+        why: firstOfAll ? "It's where this course begins." : personal ? "It's where your material begins." : "Your lecturer starts the course here.",
         forTeacher: `Starting with ${unseen.label}`,
         evidence: [where, "The steps adapt as you answer"],
         concepts: [unseen.key],
@@ -672,7 +675,7 @@ export function decide(input: {
           ready === true
             ? `You're doing well with ${before!.label}, so you're ready for the next part.`
             : ready === false
-              ? `It's next in your lecturer's order. ${before!.label} will come back for review.`
+              ? `It's next in ${personal ? "the order of your material" : "your lecturer's order"}. ${before!.label} will come back for review.`
               : "It's the next part of the course.",
         forTeacher: `Moving on to ${unseen.label}`,
         evidence: [where, ...(before && prev?.attempts ? [`${before.label}: ${record(prev)}`] : [])],

@@ -1,3 +1,4 @@
+import { embedPace, takeEmbedSlots } from "./ai/embed-pace";
 import { db } from "./db";
 import { embed, type ProviderConfig } from "./ai/provider";
 
@@ -68,7 +69,10 @@ export async function searchPassages(opts: SearchOpts): Promise<Passage[]> {
     : [];
 
   let semantic: Passage[] = [];
-  if (opts.provider?.embeddingModel) {
+  // A question waits for no one: when the per-minute limit is used up it is answered from word search alone.
+  const pace = opts.provider ? embedPace(opts.provider) : null;
+  const room = opts.provider?.embeddingModel ? (pace ? (await takeEmbedSlots(pace, 1, pace.perMinute).catch(() => 0)) === 0 : true) : false;
+  if (opts.provider?.embeddingModel && room) {
     try {
       const [vec] = (await embed(opts.provider, { institutionId: opts.institutionId ?? null, purpose: "search" }, [opts.query])) ?? [];
       if (vec) {

@@ -5,6 +5,7 @@ import { cn } from "@/components/ui";
 import { chunkTime, clock, collapseSpace, mergeRanges, textHighlightRange } from "../lib";
 import type { Chunk, DocKind, Highlight } from "../types";
 import { HL_COLOR } from "./Overlay";
+import { ReadText } from "./ReadText";
 
 export interface TextPageGroup {
   pageNo: number;
@@ -61,6 +62,7 @@ export const TextPage = memo(function TextPage({
           reading={readingChunk === String(c.id)}
           now={nowChunk === String(c.id)}
           onSeek={onSeek}
+          rich={kind === "image"}
         />
       ))}
     </section>
@@ -75,6 +77,7 @@ function Paragraph({
   reading,
   now,
   onSeek,
+  rich,
 }: {
   chunk: Chunk;
   highlights: Highlight[];
@@ -83,6 +86,8 @@ function Paragraph({
   reading: boolean;
   now?: boolean;
   onSeek?: (t: number) => void;
+  /** Text read from a photo: drawn as markdown with tables and formulas. */
+  rich?: boolean;
 }) {
   const t = onSeek ? chunkTime(chunk) : undefined;
   const text = useMemo(() => collapseSpace(chunk.text), [chunk.text]);
@@ -107,6 +112,25 @@ function Paragraph({
   }, [text, highlights]);
 
   const isHeading = Boolean(chunk.heading && collapseSpace(chunk.heading) === text);
+  if (rich && !isHeading) {
+    // Highlights can't be marked word by word inside a table or formula, so the paragraph shows its colour.
+    const hl = segments?.find((s) => s.mark)?.mark ?? null;
+    return (
+      <div
+        key={flash ? `f-${flashKey}` : "p"}
+        id={`para-${chunk.id}`}
+        data-chunk={String(chunk.id)}
+        className={cn(
+          "-mx-1.5 mb-3 scroll-mt-24 rounded px-1.5 text-[1em] leading-[1.7] text-ink-2 transition-colors",
+          hl && HL_COLOR[hl],
+          flash && "cite-highlight",
+          reading && "bg-sky/30 ring-1 ring-sky/60",
+        )}
+      >
+        <ReadText text={chunk.text} />
+      </div>
+    );
+  }
   const Tag = isHeading ? "h3" : "p";
   return (
     <Tag

@@ -190,8 +190,8 @@ function state(key: string, label: string, o: Partial<ConceptState> = {}): Conce
   };
 }
 
-const run = (states: ConceptState[], o: { settings?: Partial<typeof DEFAULT_SETTINGS>; reteaches?: Record<string, number>; taken?: Record<string, number>; today?: Partial<Today>; cat?: CatalogConcept[]; labs?: boolean } = {}) =>
-  decide({ catalog: o.cat ?? catalog(), states, settings: { ...DEFAULT_SETTINGS, ...o.settings }, today: { reteaches: o.today?.reteaches ?? o.reteaches ?? {}, taken: o.today?.taken ?? o.taken ?? {}, recentTaken: o.today?.recentTaken }, now: NOW, labs: o.labs });
+const run = (states: ConceptState[], o: { settings?: Partial<typeof DEFAULT_SETTINGS>; reteaches?: Record<string, number>; taken?: Record<string, number>; today?: Partial<Today>; cat?: CatalogConcept[]; labs?: boolean; personal?: boolean } = {}) =>
+  decide({ catalog: o.cat ?? catalog(), states, settings: { ...DEFAULT_SETTINGS, ...o.settings }, today: { reteaches: o.today?.reteaches ?? o.reteaches ?? {}, taken: o.today?.taken ?? o.taken ?? {}, recentTaken: o.today?.recentTaken }, now: NOW, labs: o.labs, personal: o.personal });
 
 describe("adaptive next step", () => {
   it("a new student starts at the beginning of the course, with the lesson part that teaches it", () => {
@@ -337,6 +337,14 @@ describe("adaptive next step", () => {
   it("says the follow-my-order step plainly when the part before is still shaky", () => {
     const d = run([state("fractions", "Fractions", { delta: -0.4, last3: [0, 1, 0] })], { settings: { mode: "follow" } });
     expect(d.chosen.why).toBe("It's next in your lecturer's order. Fractions will come back for review.");
+  });
+
+  it("never mentions a lecturer in a student's own space", () => {
+    const shaky = [state("fractions", "Fractions", { delta: -0.4, last3: [0, 1, 0] })];
+    const d = run(shaky, { settings: { mode: "follow" }, personal: true });
+    expect(d.chosen.why).toBe("It's next in the order of your material. Fractions will come back for review.");
+    const all = [d.chosen, ...d.alternatives, ...run([], { personal: true }).alternatives, run([], { personal: true }).chosen];
+    for (const step of all) expect(step.why).not.toMatch(/lecturer/i);
   });
 
   it("guards the model against bad input", () => {

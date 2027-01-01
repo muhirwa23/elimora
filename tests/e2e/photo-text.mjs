@@ -1,0 +1,75 @@
+// Text read from a photo shows as a real table and formula, not as pipes and LaTeX code (desktop and phone width).
+// Run against the dev server with the demo model: (DEMO_DEBUG=1 node tests/e2e/demo-llm.mjs &); node tests/e2e/photo-text.mjs
+import fs from "node:fs";
+import path from "node:path";
+import { execSync } from "node:child_process";
+const { chromium } = await import(process.env.PW_MODULE || "playwright");
+
+const BASE = process.env.BASE || "http://localhost:3100";
+const OUT = process.env.OUT || "/tmp/photo-text";
+const DB = process.env.DATABASE_URL || "postgres://elimora:elimora@localhost/elimora";
+const stamp = Date.now().toString(36);
+fs.mkdirSync(OUT, { recursive: true });
+execSync(`psql "${DB}" -qc "delete from rate_limits"`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const q = (s) => execSync(`psql "${DB}" -tAc "${s.replace(/"/g, '\\"')}"`).toString().trim();
+const mailLink = (to) => q(`select substring(body_text from 'https?://[^[:space:]]+') from mail_outbox where to_email='${to}' and kind='verify_email' order by created_at desc limit 1`);
+const until = async (fn, ms = 60000, every = 400) => {
+  const t = Date.now();
+  while (Date.now() - t < ms) {
+    if (await fn().catch(() => false)) return true;
+    await sleep(every);
+  }
+  return false;
+};
+
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH, args: ["--no-sandbox"] } : {});
+const ip = "198.51.100.90";
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, extraHTTPHeaders: { "x-forwarded-for": ip } });
+const hdr = { origin: BASE, "x-forwarded-for": ip };
+const em = `photo-${stamp}@example.com`;
+const pw = `PhotoPass-${stamp}`;
+const r = await ctx.request.post(`${BASE}/api/register`, { data: { name: "Photo Check", password: pw, mode: "institution", institutionName: `Photo College ${stamp}`, kind: "university", email: em }, headers: hdr });
+if (!r.ok()) throw new Error(`register ${r.status()} ${await r.text()}`);
+await sleep(500);
+await ctx.request.get(BASE + mailLink(em).replace(/^https?:\/\/[^/]+/, ""), { maxRedirects: 0, headers: hdr });
+if (!(await ctx.request.post(`${BASE}/api/auth/sign-in/email`, { data: { email: em, password: pw }, headers: hdr })).ok()) throw new Error("sign in");
+const call = async (method, p, data) => (await ctx.request.fetch(BASE + p, { method, data, headers: hdr })).json().catch(() => ({}));
+await call("PUT", "/api/admin/provider", { name: "Demo", baseUrl: "http://localhost:4020/v1", apiKey: "demo-key", models: [{ id: "demo", label: "Demo" }], defaultModel: "demo", embeddingModel: "demo-embed" });
+await call("POST", "/api/me/onboarding", { done: true }).catch(() => undefined);
+const space = await call("POST", "/api/spaces", { name: "Photo biology" });
+// A tiny real PNG (1x1); the demo model answers with a page of notes holding a table and a formula.
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+const up = await ctx.request.post(`${BASE}/api/spaces/${space.id}/documents`, { headers: hdr, multipart: { file: { name: "notes.png", mimeType: "image/png", buffer: png }, purpose: "material", title: "Photo notes" } });
+const doc = await up.json();
+if (!doc.id) throw new Error(`upload ${up.status()} ${JSON.stringify(doc)}`);
+if (!(await until(async () => q(`select status from documents where id='${doc.id}'`) === "ready", 120000))) throw new Error("the photo never became ready");
+
+const page = await ctx.newPage();
+const errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+await page.goto(`${BASE}/app/docs/${doc.id}`);
+await page.locator("[data-chunk] table").first().waitFor({ timeout: 30000 });
+let pass = 0, fail = 0;
+const check = (ok, what) => {
+  if (ok) pass++;
+  else fail++;
+  console.log(`${ok ? "PASS" : "FAIL"} ${what}`);
+};
+const text = await page.locator("section[data-page]").first().innerText();
+check(await page.locator("[data-chunk] table td").count() >= 6, "the table has real cells");
+check(!/\|\s*---/.test(text) && !/\|\s*Light intensity/.test(text), "no pipe code left in the page text");
+check(await page.locator("[data-chunk] .katex-display").count() === 1, "the equation is drawn as a formula");
+check(!/\\xrightarrow|\$\$/.test(text), "no LaTeX code left in the page text");
+check(await page.locator("img[alt^='Photo']").count() === 1, "the photo shows above its text");
+check(errors.length === 0, `no page errors ${errors.join(" | ")}`);
+await page.screenshot({ path: path.join(OUT, "photo-text.png"), fullPage: false });
+// Phone width: the table fits or scrolls inside its box, the page itself doesn't scroll sideways.
+await page.setViewportSize({ width: 390, height: 844 });
+await page.waitForTimeout(500);
+const wide = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+check(!wide, "no sideways page scroll on a phone");
+await page.screenshot({ path: path.join(OUT, "photo-text-phone.png") });
+console.log(`${pass} passed, ${fail} failed`);
+await browser.close();
+process.exit(fail ? 1 : 0);
