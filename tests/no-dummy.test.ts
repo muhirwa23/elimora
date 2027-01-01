@@ -27,7 +27,7 @@ describe("no dummy content in the app", () => {
     expect(hits).toEqual([]);
   });
 
-  it("shows no made-up scores, percentages or counts on the landing page, and labels its illustrations", () => {
+  it("shows no made-up scores, percentages, counts or lab results on the landing page, and describes its illustrations as such", () => {
     const page = fs.readFileSync(path.resolve(__dirname, "../src/app/page.tsx"), "utf8");
     // Only what a visitor reads: drop class names, inline styles and SVG drawing numbers.
     const shown = page
@@ -42,7 +42,13 @@ describe("no dummy content in the app", () => {
       [/\d{1,3},\d{3}/, "a count like 1,240"],
     ];
     expect(fakes.filter(([re]) => re.test(shown)).map(([, why]) => why)).toEqual([]);
-    expect((page.match(/Illustration/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    // Muhirwa, Jan 1: no example lab results with ticks, and no "Illustration" tag on the pictures. The pictures'
+    // alt text still says they are illustrations, not screenshots of the app.
+    expect(shown).not.toMatch(/✓|sample_mean|=SUM\(/);
+    expect(shown).not.toMatch(/>\s*Illustration\s*</);
+    const alts = [...page.matchAll(/<img[\s\S]*?alt="([^"]*)"/g)].map((m) => m[1]);
+    expect(alts.length).toBeGreaterThanOrEqual(5);
+    for (const alt of alts.filter((a) => a !== "")) expect(alt).toMatch(/^Illustration of|Algojua/);
   });
 
   it("has no landing-page video recorded with the test model", () => {

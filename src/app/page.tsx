@@ -326,9 +326,6 @@ export default function Landing() {
                       <span className="size-1.5 rounded-full bg-moss" />
                       Live board · Voice + 3D
                     </span>
-                    <span className="rounded-full border border-white/50 bg-ink/80 px-2.5 py-1 text-[10.5px] font-medium text-white/90 backdrop-blur-md">
-                      Illustration
-                    </span>
                   </div>
                 </div>
               </div>
@@ -362,9 +359,6 @@ export default function Landing() {
                         <Code2 className="size-3 text-moss" /> Python
                       </span>
                     </div>
-                    <span className="rounded-full border border-white/50 bg-ink/80 px-2.5 py-1 text-[10.5px] font-medium text-white/90 backdrop-blur-md">
-                      Illustration
-                    </span>
                   </div>
                 </div>
 
@@ -378,18 +372,6 @@ export default function Landing() {
                   <p className="mt-3 text-[15.5px] leading-relaxed text-muted">
                     Practice by doing right inside your lesson. Plot equations, build spreadsheet formulas, and run real Python in your browser with instant feedback that updates your tutor&rsquo;s memory.
                   </p>
-                  <div className="mt-6 space-y-2.5">
-                    {[
-                      { label: "Graph Lab", sample: "y = -2x + 4 → (2, 0) ✓" },
-                      { label: "Spreadsheet Lab", sample: "=SUM(C2:C4) → 219 ✓" },
-                      { label: "Python (Pyodide)", sample: "sample_mean() → 81.0 ✓" },
-                    ].map((row) => (
-                      <div key={row.label} className="flex items-center justify-between gap-3 rounded-2xl border border-black/[0.06] bg-white px-4 py-2.5 text-[12.5px]">
-                        <span className="font-bold text-ink">{row.label}</span>
-                        <span className="font-mono text-[11.5px] text-moss">{row.sample}</span>
-                      </div>
-                    ))}
-                  </div>
                 </div>
               </div>
 
