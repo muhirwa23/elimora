@@ -62,6 +62,11 @@ check(!/\|\s*---/.test(text) && !/\|\s*Light intensity/.test(text), "no pipe cod
 check(await page.locator("[data-chunk] .katex-display").count() === 1, "the equation is drawn as a formula");
 check(!/\\xrightarrow|\$\$/.test(text), "no LaTeX code left in the page text");
 check(await page.locator("img[alt^='Photo']").count() === 1, "the photo shows above its text");
+// A number with a thousands comma inside a formula stays whole ("100,000", not "100, 000"): KaTeX draws a
+// punctuation comma with a space (mspace) after it, a comma written as {,} without.
+const inline = page.locator("[data-chunk] .katex:not(.katex-display .katex)").filter({ hasText: "100,000" });
+check(await inline.count() === 1, "the inline formula with 100,000 is drawn");
+check(await inline.locator(".mpunct + .mspace").count() === 0, "100,000 in a formula has no space after its comma");
 check(errors.length === 0, `no page errors ${errors.join(" | ")}`);
 await page.screenshot({ path: path.join(OUT, "photo-text.png"), fullPage: false });
 // Searchable: every passage has its meaning saved, and a question about the photo's table is answered from it.
@@ -74,6 +79,29 @@ const done = stream.split("\n").map((l) => l.replace(/^data:\s*/, "")).filter((l
 if (!done) console.log("stream:", stream.slice(0, 600));
 else console.log("answer:", String(done.content).slice(0, 300), JSON.stringify(done.citations).slice(0, 300));
 check(!!done && (done.citations ?? []).some((c) => c.documentId === doc.id || c.document_id === doc.id || c.pageNo === 1), `the answer cites the photo (${(done?.citations ?? []).length} citations)`);
+// In the chat: two passages of page 1 cited side by side show one chip; the model list offers "Auto" once; the
+// upload box gives the server's own size limit.
+await page.reload();
+const ask = page.getByPlaceholder("Ask your tutor…");
+await ask.waitFor({ timeout: 30000 });
+const modelOpts = await page.locator("select[aria-label='AI model'] option").allInnerTexts();
+check(modelOpts.filter((o) => o.trim() === "Auto").length === 1, `the AI model list offers Auto once (${modelOpts.join(", ")})`);
+await ask.fill("What happens to the rate of photosynthesis as temperature rises?");
+await page.getByRole("button", { name: "Send" }).click();
+const lastAnswer = page.locator(".prose-el").filter({ hasText: "enzymes are damaged" }).last();
+await lastAnswer.waitFor({ timeout: 60000 });
+await page.waitForTimeout(800);
+const sentence = await lastAnswer.evaluate((el) => {
+  const p = [...el.querySelectorAll("p")].find((x) => x.textContent.includes("enzymes are damaged"));
+  return p ? p.innerText : "";
+});
+console.log("answer:", sentence.replace(/\s+/g, " ").slice(0, 240));
+check((sentence.match(/p\.\s1/g) ?? []).length === 2, "side-by-side citations of page 1 show one chip (and the later one its own)");
+check(!/p\.\s1\s*p\.\s1/.test(sentence.replace(/\s+/g, " ")), "no \"p. 1 p. 1\" in the answer");
+check(await lastAnswer.locator(".katex .mpunct + .mspace").count() === 0, "100,000 in the answer's formula has no space after its comma");
+const me = await call("GET", "/api/me");
+check(me.uploadLimitMb === 50, `the server's upload limit reaches the app (${me.uploadLimitMb} MB here, 4 MB on Vercel)`);
+await page.screenshot({ path: path.join(OUT, "photo-chat.png") });
 // Phone width: the table fits or scrolls inside its box, the page itself doesn't scroll sideways.
 await page.setViewportSize({ width: 390, height: 844 });
 await page.waitForTimeout(500);

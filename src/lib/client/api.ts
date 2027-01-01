@@ -74,6 +74,8 @@ export interface Me {
   can: { createCourse: boolean };
   ai: { connected: boolean; models: { id: string; label: string }[]; defaultModel: string | null };
   streak: { weeks: number; daysThisWeek: number; goal: number };
+  /** The largest file the server takes, in MB (4 on Vercel, 50 on the Docker set-up). */
+  uploadLimitMb?: number;
 }
 
 export const useMe = () => useApi<Me>("/api/me");

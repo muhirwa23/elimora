@@ -7,6 +7,7 @@ import { cn } from "@/components/ui";
 import { DIAGRAM_FONT, layoutDiagram, roughRect, wobble } from "./diagram";
 import { mathFit } from "./fit";
 import type { BoardEl } from "./lesson";
+import { keepThousandsInLatex } from "@/lib/math-text";
 
 export interface Timing {
   delay: number;
@@ -166,7 +167,7 @@ function useBoxWidth<T extends HTMLElement>(): [React.RefObject<T | null>, numbe
 function MathBlock({ latex, timing }: { latex: string; timing: Timing | null }) {
   const html = useMemo(() => {
     try {
-      return katex.renderToString(`\\displaystyle ${latex}`, { throwOnError: false, displayMode: false, output: "html", strict: "ignore" });
+      return katex.renderToString(`\\displaystyle ${keepThousandsInLatex(latex)}`, { throwOnError: false, displayMode: false, output: "html", strict: "ignore" });
     } catch {
       return null;
     }

@@ -76,24 +76,44 @@ export function resolveCitation(n: number, citations: Citation[] | undefined | n
 
 const CITE_RE = /\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\](?!\()/g;
 
+/** A run of citation markers next to each other, like "[1][2]" or "[1] [2, 3]". */
+const CITE_RUN_RE = /\[\d{1,2}(?:\s*,\s*\d{1,2})*\](?!\()(?:[ \t]*\[\d{1,2}(?:\s*,\s*\d{1,2})*\](?!\())*/g;
+
 /**
  * Turns citation markers like [3] or [1, 2] into markdown links "[3](#cite-3)" so a custom
  * link renderer can draw page chips. Code spans and fenced code are left alone.
+ *
+ * Markers side by side that point to the same place (two passages of page 1, say) become one chip, because two
+ * chips that both read "p. 1" look like a mistake. `placeOf` gives a marker's place; with none, only a repeated
+ * number is dropped.
  */
-export function linkCitations(markdown: string): string {
+export function linkCitations(markdown: string, placeOf?: (n: number) => string | null): string {
   const parts = markdown.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g);
   return parts
     .map((part, i) => {
       if (i % 2 === 1) return part; // code
-      return part.replace(CITE_RE, (_m, list: string) =>
-        list
-          .split(",")
-          .map((s) => s.trim())
-          .map((n) => `[${n}](#cite-${n})`)
-          .join(""),
-      );
+      return part.replace(CITE_RUN_RE, (run: string) => {
+        const seen = new Set<string>();
+        const out: string[] = [];
+        for (const m of run.matchAll(CITE_RE)) {
+          for (const s of m[1].split(",")) {
+            const n = Number(s.trim());
+            const key = placeOf?.(n) ?? `n:${n}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            out.push(`[${n}](#cite-${n})`);
+          }
+        }
+        return out.join("");
+      });
     })
     .join("");
+}
+
+/** Where a citation points, so two markers for the same page or moment can be told apart from two different ones. */
+export function citationPlace(c: Citation | null): string | null {
+  if (!c) return null;
+  return c.time != null ? `${c.documentId ?? ""}@${Math.round(c.time)}` : `${c.documentId ?? ""}#${c.pageNo}`;
 }
 
 /** Citation numbers used in an answer, in order of first use. */

@@ -734,7 +734,9 @@ export function decide(input: {
     add({
       kind: "explore",
       title: catalog.length ? "You're up to date" : "Nothing to suggest yet",
-      why: catalog.length ? "Nothing is due right now. Go through your review cards or ask the tutor about anything." : "Once this class has lessons or quizzes, your next step shows here.",
+      why: catalog.length ? "Nothing is due right now. Go through your review cards or ask the tutor about anything." : personal
+          ? "Add some material and your next step will show here."
+          : "Once this class has lessons or quizzes, your next step shows here.",
       forTeacher: catalog.length ? "Nothing is due" : "Waiting for lessons or quizzes",
       evidence: [],
       concepts: [],

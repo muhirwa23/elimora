@@ -20,7 +20,7 @@ import {
   X,
   Clapperboard,
 } from "lucide-react";
-import { api, useApi } from "@/lib/client/api";
+import { api, useApi, useMe } from "@/lib/client/api";
 import { ACCEPT_ATTR as MATERIAL_ACCEPT, checkFile, formatBytes, materialKind, type MaterialTab } from "@/components/AddMaterial";
 import { classifyOmniboxInput, documentHandoffHref, MAX_TEXT_CHARS, MIN_TEXT_CHARS, titleFromText, type OmniboxTool } from "@/lib/client/omnibox";
 import { cn } from "@/components/ui";
@@ -191,6 +191,9 @@ export function HomeOmnibox({
 }) {
   const router = useRouter();
   const { data: spacesData } = useApi<{ spaces: SpaceOption[] }>("/api/spaces");
+  // The server's own upload limit (4 MB on Vercel), checked before a file is sent.
+  const { data: me } = useMe();
+  const maxUploadMb = me?.uploadLimitMb;
   const writable = (spacesData?.spaces ?? []).filter((s) => s.access === "manage" || s.access === "contribute");
   const fallback = writable.find((s) => s.kind === "personal" && s.name === "My library") ?? writable.find((s) => s.kind === "personal") ?? writable[0];
   const target = spaceId && writable.some((s) => s.id === spaceId) ? writable.find((s) => s.id === spaceId) : fallback;
@@ -239,7 +242,7 @@ export function HomeOmnibox({
 
   const stageFile = useCallback((f: File | undefined | null) => {
     if (!f) return;
-    const problem = checkFile(f);
+    const problem = checkFile(f, maxUploadMb);
     if (problem) {
       setError(problem);
       return;
@@ -256,7 +259,7 @@ export function HomeOmnibox({
         .catch(() => {});
     }
     window.setTimeout(() => inputRef.current?.focus(), 0);
-  }, []);
+  }, [maxUploadMb]);
 
   const stage = (s: Staged) => {
     previewSeq.current += 1;

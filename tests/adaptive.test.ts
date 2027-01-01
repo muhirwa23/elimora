@@ -347,6 +347,13 @@ describe("adaptive next step", () => {
     for (const step of all) expect(step.why).not.toMatch(/lecturer/i);
   });
 
+  it("never calls a student's own space a class when it is empty", () => {
+    const empty = run([], { personal: true, cat: [] });
+    for (const step of [empty.chosen, ...empty.alternatives]) expect(step.why).not.toMatch(/\bclass\b/i);
+    expect(empty.chosen.why).toBe("Add some material and your next step will show here.");
+    expect(run([], { cat: [] }).chosen.why).toBe("Once this class has lessons or quizzes, your next step shows here.");
+  });
+
   it("guards the model against bad input", () => {
     const s0: ModelState = { theta: 0.5, thetaN: 3, delta: 0.2, deltaN: 3 };
     expect(observe(s0, { b: Number.NaN, g: 0, outcome: 1, weight: 1 }).next).toEqual(s0);

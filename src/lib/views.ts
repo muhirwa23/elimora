@@ -1,3 +1,4 @@
+import { uploadLimitMb } from "./upload-limit";
 import { db } from "./db";
 import { activeMemberships, can, isStaff, type Viewer } from "./auth";
 import { providerFor } from "./ai/provider";
@@ -80,6 +81,7 @@ export async function mePayload(user: Viewer) {
       ? { connected: true, models: [{ id: "auto", label: "Auto" }, ...provider.models], defaultModel: provider.defaultModel }
       : { connected: false, models: [{ id: "auto", label: "Auto" }], defaultModel: null },
     streak: await streak(user.id),
+    uploadLimitMb: uploadLimitMb(),
   };
 }
 

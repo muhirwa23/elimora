@@ -297,6 +297,8 @@ function answer(kind, prompt) {
   if (kind !== "chat") return JSON.stringify(other[kind]);
   const scripted = evalAnswer(prompt);
   if (scripted) return scripted;
+  // Two passages of the same photo cited side by side: the answer should show one "p. 1" chip, not two.
+  if (/rate of photosynthesis/i.test(prompt)) return `The rate goes up with temperature until about 35 °C, then the enzymes are damaged [${cite(prompt, "Temperature")}][${cite(prompt, "chloroplasts")}]. A year of running the greenhouse costs $100,000 \\times 1.05 = 105,000$ RWF [${cite(prompt, "greenhouse")}].\n<<<next>>>\n["Why do enzymes stop working?"]`;
   const a = cite(prompt, "Muscle cells");
   const b = cite(prompt, "cristae");
   return `Muscle cells use a lot of energy to contract, and that energy comes from **aerobic respiration**, which happens in the mitochondria [${a}]. Each mitochondrion has a folded inner membrane that gives a large surface for making **ATP** [${b}], so the more energy a cell uses, the more mitochondria it needs [${a}].\n<<<next>>>\n["What happens when muscles run out of oxygen?", "How much ATP does one glucose make?"]`;
@@ -344,6 +346,8 @@ function visionAnswer(prompt, isPdf) {
       "Plants make their own food in the chloroplasts of leaf cells. Chlorophyll absorbs light energy, which is used to turn carbon dioxide and water into glucose and oxygen.",
       "",
       "$$6CO_2 + 6H_2O \\xrightarrow{\\text{light}} C_6H_{12}O_6 + 6O_2$$",
+      "",
+      "A greenhouse costs $C = 100,000 \\times 1.05 = 105,000$ RWF to run for a year.",
       "",
       "| Factor | Effect on the rate |",
       "|---|---|",

@@ -151,7 +151,8 @@ export function ChatTab(props: ChatTabProps) {
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
-  const models = me?.ai.models ?? [];
+  // The list already has its own "Auto" choice (no model picked), so the server's "auto" entry is left out.
+  const models = (me?.ai.models ?? []).filter((m) => m.id !== "auto");
   const connected = me?.ai.connected ?? true;
   const needsConsent = me?.user.needsGuardianConsent ?? false;
 

@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { Clapperboard, FileUp, Link2, Type, UploadCloud, X } from "lucide-react";
-import { useApi } from "@/lib/client/api";
+import { useApi, useMe } from "@/lib/client/api";
 import { Button, cn, ErrorNote, Input, Label, Modal, Segmented, Textarea } from "./ui";
 
 export type MaterialPurpose = "material" | "past_paper" | "syllabus";
@@ -134,10 +134,13 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
   const [prepare, setPrepare] = useState(true);
   const showPrepare = target?.kind === "class" && target.access === "manage" && effectivePurpose === "material";
   const sendPrepare = showPrepare && prepare;
+  // The server's own limit (4 MB on Vercel), so a file that is too big is caught here, before it is sent.
+  const { data: me } = useMe();
+  const maxMb = me?.uploadLimitMb ?? MAX_UPLOAD_MB;
 
   function choose(f: File | undefined | null) {
     if (!f) return;
-    const problem = checkFile(f);
+    const problem = checkFile(f, maxMb);
     setError(problem);
     setFile(problem ? null : f);
     // A photo's file name ("IMG_2041") says nothing; the server names it from the notes it reads.
@@ -339,7 +342,7 @@ function AddMaterialBody({ spaceId, onAdded, defaultPurpose = "material", allowS
                 <UploadCloud className="size-5" />
               </span>
               <span className="text-[15px] font-bold">Drop a file here or tap to choose</span>
-              <span className="mt-1 text-[13px] text-muted">PDF, Word, PowerPoint, .txt or a photo of notes · up to {MAX_UPLOAD_MB} MB</span>
+              <span className="mt-1 text-[13px] text-muted">PDF, Word, PowerPoint, .txt or a photo of notes · up to {maxMb} MB</span>
               <span className="mt-0.5 text-[12px] text-muted">Scans and photos are read by the AI. Take photos straight on, in good light.</span>
               <input ref={inputRef} type="file" accept={ACCEPT_ATTR} className="sr-only" onChange={(e) => choose(e.target.files?.[0])} />
             </label>

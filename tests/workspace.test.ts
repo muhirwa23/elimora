@@ -50,6 +50,16 @@ describe("citations", () => {
     expect(linkCitations("code `a[1]` and\n```\nx[2]\n```\nok [1]")).toBe("code `a[1]` and\n```\nx[2]\n```\nok [1](#cite-1)");
     expect(linkCitations("[1](http://x)")).toBe("[1](http://x)");
   });
+  it("draws one chip for markers side by side that point to the same page", () => {
+    const place = (n: number) => ({ 1: "d#1", 2: "d#1", 3: "d#4" })[n] ?? null;
+    expect(linkCitations("It is 105,000 RWF [1][2].", place)).toBe("It is 105,000 RWF [1](#cite-1).");
+    expect(linkCitations("Both [1, 2, 3]", place)).toBe("Both [1](#cite-1)[3](#cite-3)");
+    expect(linkCitations("Seen [1] [2] here", place)).toBe("Seen [1](#cite-1) here");
+    // Apart in the text, each keeps its chip.
+    expect(linkCitations("A [1]. B [2].", place)).toBe("A [1](#cite-1). B [2](#cite-2).");
+    // Without places, only a repeated number is dropped.
+    expect(linkCitations("x [1][1][2]")).toBe("x [1](#cite-1)[2](#cite-2)");
+  });
   it("lists citation numbers in order", () => {
     expect(citationNumbers("a [3] b [1] c [3] [1, 2]")).toEqual([3, 1, 2]);
   });

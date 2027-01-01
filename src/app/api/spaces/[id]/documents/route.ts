@@ -18,13 +18,9 @@ import { VIDEO_CONSENT_MESSAGE } from "@/lib/ingest";
 import { parsePrepareFlag, requestPrepare, shouldPrepareOnUpload } from "@/lib/setup";
 import { imageMimeOf, MAX_VISION_BYTES, NO_VISION_PHOTO, PHOTO_CONSENT_MESSAGE, visionTarget } from "@/lib/ingest/vision";
 import { ensureImageDocumentsSchema } from "@/lib/schema-0020";
+import { uploadLimitMb } from "@/lib/upload-limit";
 
-const DEFAULT_MAX_UPLOAD_MB = process.env.VERCEL === "1" ? 4 : 50;
-const parsedMaxUploadMb = Number(process.env.MAX_UPLOAD_MB);
-const MAX_MB =
-  process.env.MAX_UPLOAD_MB && Number.isFinite(parsedMaxUploadMb) && parsedMaxUploadMb > 0
-    ? parsedMaxUploadMb
-    : DEFAULT_MAX_UPLOAD_MB;
+const MAX_MB = uploadLimitMb();
 
 const KIND_BY_EXT: Record<string, "pdf" | "docx" | "pptx" | "text" | "image"> = {
   pdf: "pdf",

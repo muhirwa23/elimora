@@ -6,6 +6,7 @@ import rehypeKatex from "rehype-katex";
 import remarkMath from "remark-math";
 import { api } from "@/lib/client/api";
 import { cn } from "@/components/ui";
+import { keepThousandsTogether } from "@/lib/math-text";
 
 /** Shown when a set was made without an AI model. */
 export function OfflineNote({ show }: { show?: boolean }) {
@@ -29,7 +30,7 @@ export const InlineText = memo(function InlineText({ text, className }: { text: 
   return (
     <span className={cn("[&_code]:rounded-[5px] [&_code]:bg-sage [&_code]:px-1 [&_code]:text-[0.9em] [&_strong]:font-semibold", className)}>
       <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]} components={components} disallowedElements={BLOCKS} unwrapDisallowed>
-        {text}
+        {keepThousandsTogether(text)}
       </ReactMarkdown>
     </span>
   );

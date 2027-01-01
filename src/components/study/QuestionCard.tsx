@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { Question, QuestionType } from "@/lib/study/schemas";
 // Relative import so the pure helpers below can be unit tested without the "@" alias.
 import { cn, Textarea, Input } from "../ui";
+import { keepThousandsTogether } from "@/lib/math-text";
 
 /* ------------------------------------------------------------------ */
 /* Types                                                               */
@@ -275,7 +276,7 @@ export function Md({ text, inline, className }: { text: string; inline?: boolean
       rehypePlugins={[rehypeKatex]}
       components={inline ? { p: ({ children }) => <span>{children}</span> } : undefined}
     >
-      {prepMath(text)}
+      {keepThousandsTogether(prepMath(text))}
     </ReactMarkdown>
   );
   if (inline) return <span className={cn("prose-el inline [&_.katex]:text-[1.02em]", className)}>{md}</span>;

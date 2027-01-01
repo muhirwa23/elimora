@@ -5,8 +5,9 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
+import { keepThousandsTogether } from "@/lib/math-text";
 import { FileText, PlayCircle } from "lucide-react";
-import { clock, linkCitations, plainSnippet, resolveCitation, shortTitle, type Citation } from "../lib";
+import { citationPlace, clock, linkCitations, plainSnippet, resolveCitation, shortTitle, type Citation } from "../lib";
 
 const chipClass =
   "mx-0.5 inline-flex h-5 translate-y-[-1px] items-center gap-0.5 rounded-md bg-sage px-1.5 align-middle text-[11px] font-bold text-moss no-underline transition hover:bg-lime hover:text-ink";
@@ -23,7 +24,10 @@ export const AnswerMarkdown = memo(function AnswerMarkdown({
   docId: string;
   onCite: (c: Citation) => void;
 }) {
-  const source = useMemo(() => linkCitations(content), [content]);
+  const source = useMemo(
+    () => linkCitations(keepThousandsTogether(content), (n) => citationPlace(resolveCitation(n, citations))),
+    [content, citations],
+  );
   const components = useMemo<Components>(
     () => ({
       a({ href, children, ...rest }) {

@@ -4,6 +4,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
+import { keepThousandsTogether } from "@/lib/math-text";
 
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
 
@@ -54,7 +55,7 @@ export function readTextMarkdown(text: string): string {
     prose.push(t);
   }
   flush();
-  return blocks.join("\n\n");
+  return keepThousandsTogether(blocks.join("\n\n"));
 }
 
 // A wide table scrolls inside its own box on a phone instead of pushing the page sideways.
