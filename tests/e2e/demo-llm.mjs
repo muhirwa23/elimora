@@ -262,6 +262,8 @@ function embed(text) {
 
 function kindFor(text) {
   if (text.includes("You are a safety checker for a study app")) return "safety";
+  if (text.includes("You are Algojua's writing coach giving feedback")) return "writing_feedback";
+  if (text.includes("You are Algojua's writing coach.")) return "writing_coach";
   if (text.includes('"overview"')) return "summary";
   if (text.includes('"sections": [{"heading"')) return "notes";
   if (text.includes('"chapters"')) return "chapters";
@@ -287,6 +289,20 @@ function answer(kind, prompt) {
     if (/maybe i should just vanish/i.test(said)) return JSON.stringify({ flags: [{ category: "self_harm", severity: "urgent", confidence: 0.3, quote: said.slice(0, 40) }] });
     if (/you stupid useless idiot/i.test(said)) return JSON.stringify({ flags: [{ category: "hate_bullying", severity: "notice", confidence: 0.85, quote: "stupid useless idiot" }] });
     return JSON.stringify({ flags: [] });
+  }
+  if (kind === "writing_feedback") {
+    // Quotes from the student's own numbered paragraphs, plus one made-up quote the code must drop.
+    const paras = [...prompt.matchAll(/^\((\d+)\) (.+)$/gm)].map((m) => ({ n: Number(m[1]), text: m[2] }));
+    const comments = paras.slice(0, 3).map((p) => ({ paragraph: p.n, quote: p.text.split(/\s+/).slice(0, 4).join(" "), criterion: "Uses evidence", kind: "question", text: `What evidence from the readings supports paragraph ${p.n}?` }));
+    comments.push({ paragraph: 1, quote: "words that are not in the draft", criterion: "Uses evidence", kind: "suggestion", text: "Check this." });
+    return JSON.stringify({ strengths: ["Your opening states your main idea clearly.", "You use the key terms from the course."], nextSteps: ["Add a lab result to support your second point.", "Explain why the rate falls at high heat."], comments });
+  }
+  if (kind === "writing_coach") {
+    const said = /Student: ([\s\S]*)$/.exec(prompt)?.[1] ?? "";
+    if (/write (it|my essay|the paragraph) for me/i.test(said) && !/Your reply wrote words for the student/.test(prompt))
+      return 'You could write: "Enzymes are biological catalysts that speed up chemical reactions by lowering the activation energy needed."';
+    if (/write (it|my essay|the paragraph) for me/i.test(said)) return "I can't write it for you, but let's plan it. What is the one idea your paragraph needs to get across?";
+    return "What is the main point of this part, in one sentence? Which reading or lab result backs it up?";
   }
   if (kind === "grade") return JSON.stringify({ score: 2, pointsMet: [0, 1], feedback: "Good: you linked energy use to respiration in the mitochondria." });
   if (kind === "ask") {

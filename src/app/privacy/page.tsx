@@ -161,7 +161,7 @@ export default function PrivacyPage() {
             </dl>
             <p>
               Some staff views are written in your school&apos;s activity log: opening a student&apos;s record or their
-              written test answers, a course&apos;s class list and questions, students&apos; next steps, common
+              written test answers or handed-in writing, a course&apos;s class list and questions, students&apos; next steps, common
               mistakes, a test&apos;s results and a course&apos;s results, and downloading the student list. The log
               keeps who looked, when, and which student or course, not what was shown. The same view is listed once
               every 30 minutes. If a staff member later deletes their account, these lines stay, without their name.
@@ -183,6 +183,25 @@ export default function PrivacyPage() {
               each time they open a flag it is written in the activity log. A safety contact can pause a
               student&apos;s tutor, and the student can appeal once. Parents and guardians are not told automatically.
               Flags are kept for 12 months, then deleted.
+            </p>
+          </Section>
+
+          <Section id="writing" title="Writing tasks and the writing coach">
+            <p>
+              When a lecturer sets a writing task, the student plans and writes it in Algojua. Their work saves as they
+              type, and a copy is kept on their own device until it reaches the server. If the lecturer allows it, a
+              writing coach asks questions and gives feedback; it is told never to write the work for the student, and
+              its feedback is checked before it is shown. What the student writes to the coach, and their draft when
+              they ask for feedback, goes to the AI model with phone numbers and ID numbers taken out, and through the
+              same safety check as messages to the tutor.
+            </p>
+            <p>
+              Once the student hands the work in, the course&apos;s lecturers can read it with a record of how it was
+              written: time spent in each stage, how many sittings, saved versions, and large pastes. For a paste we
+              keep only its size, its first 100 characters and whether it was the student&apos;s own earlier text, never
+              the pasted text itself. The record is not an AI-detection score. Each time a lecturer opens a student&apos;s
+              work it is written in the school&apos;s activity log. The work is kept with the student&apos;s account and is
+              part of their data download.
             </p>
           </Section>
 

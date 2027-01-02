@@ -21,11 +21,13 @@ export type StudentViewKind =
   /** A course's students with their average score and mastery (institution portal). */
   | "course results"
   /** "This week" for a course: the students who need help, with reasons. */
-  | "class this week";
+  | "class this week"
+  /** One student's writing submission with its process record (writing coach). */
+  | "writing submission";
 
 /** Every kind, for tests and for the notice that lists what is logged. */
 export const STUDENT_VIEW_KINDS: readonly StudentViewKind[] = [
-  "course questions", "student profile", "student next steps", "class mistakes", "exam answers", "test results", "course results", "class this week",
+  "course questions", "student profile", "student next steps", "class mistakes", "exam answers", "test results", "course results", "class this week", "writing submission",
 ];
 
 /** Page polling within this window counts as the same look and isn't logged again. */

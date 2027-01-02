@@ -55,6 +55,10 @@ describe("privacy notice", () => {
       { phrase: /Sign-in records: deleted when they expire/, files: ["src/lib/privacy/retention.ts"] },
       { phrase: /Safety checks on messages to the tutor/, files: ["src/lib/safety/check.ts", "src/lib/safety/rules.ts", "src/app/api/chats/[id]/messages/route.ts"], screen: "safety-note" },
       { phrase: /student can appeal once/, files: ["src/app/api/me/safety/appeal/route.ts"], screen: "/api/me/safety/appeal" },
+      { phrase: /Writing tasks and the writing coach/, files: ["src/lib/writing/coach.ts", "src/app/api/writing/[taskId]/coach/route.ts"], screen: "/coach`" },
+      { phrase: /a copy is kept on their own device/, files: ["src/components/writing/useAutosave.ts"], screen: "loadRestore(initial)" },
+      { phrase: /never\s+the pasted text itself/, files: ["src/lib/writing/store.ts"] },
+      { phrase: /not an AI-detection score/, files: ["src/components/writing/ProcessRecord.tsx"] },
     ];
     for (const c of claims) {
       if (!c.phrase.test(page)) continue;
@@ -69,6 +73,7 @@ describe("privacy notice", () => {
     const logged: { phrase: RegExp; file: string; what: string }[] = [
       { phrase: /student&apos;s record/, file: "src/app/api/institution/students/[userId]/route.ts", what: "student profile" },
       { phrase: /written test answers/, file: "src/app/api/attempts/[id]/mark/route.ts", what: "exam answers" },
+      { phrase: /handed-in writing/, file: "src/app/api/writing/work/[workId]/route.ts", what: "writing submission" },
       { phrase: /class list and questions/, file: "src/app/api/spaces/[id]/dashboard/route.ts", what: "course questions" },
       { phrase: /next steps/, file: "src/app/api/spaces/[id]/adaptive/route.ts", what: "student next steps" },
       { phrase: /common\s+mistakes/, file: "src/app/api/spaces/[id]/memory/route.ts", what: "class mistakes" },
@@ -86,6 +91,13 @@ describe("privacy notice", () => {
     if (/downloading the student list/.test(section)) expect(read("src/app/api/institution/export/route.ts")).toContain('"report.export"');
     // The notice must not claim that every view is logged.
     expect(page).not.toMatch(/When staff open students&apos; work or progress, this is written/);
+  });
+
+  it("keeps the paste text out of the writing record, as the page says", () => {
+    const store = read("src/lib/writing/store.ts");
+    expect(store).toMatch(/kind: "paste", detail: \{ words: p\.words, preview: String\(p\.preview \?\? ""\)\.slice\(0, 100\), fromOwn/);
+    expect(store).not.toMatch(/detail: \{[^}]*text: p\.text/);
+    expect(read("src/lib/privacy/rights.ts")).toContain("writing_work w");
   });
 
   it("says how long safety flags are kept, as the daily clean-up does", () => {

@@ -7,6 +7,7 @@ import { ensureUserDeletionSchema } from "../schema-0014";
 import { HttpError } from "../http";
 import { APP_TIME_ZONE } from "../timezone";
 import { ensureInvitationsKeepInviterSchema } from "./schema-0017";
+import { ensureWritingSchema } from "../schema-0026";
 import { ensureExamIntegritySchema } from "../schema-0024";
 
 /** How recent the sign-in must be before an account can be deleted. */
@@ -122,6 +123,8 @@ export const STAFF_ACTIONS_ON_OTHERS: ReadonlySet<string> = new Set([
   "report.export", "report.export_courses",
   "course.enrol", "course.unenrol", "course.staff_add", "course.staff_remove",
   "invitation.create", "invitation.cancel",
+  "safety.flag_viewed", "safety.flag_handled", "safety.flag_cleared", "safety.tutor_paused", "safety.tutor_unpaused",
+  "writing.marked", "writing.reopened",
 ]);
 
 export const keepsActor = (action: string) => STAFF_ACTIONS_ON_OTHERS.has(action);
@@ -279,6 +282,16 @@ export async function buildExport(user: Viewer, now: Date = new Date()) {
     });
   }
 
+  await ensureWritingSchema();
+  const writing = await sql`
+    select t.title as task, s.name as course, w.stage, w.restatement, w.outline, w.body, w.reflection, w.feedback_rounds, w.started_at,
+           w.submitted_at, w.late, case when w.marked_at is not null then w.mark end as mark, w.marked_at,
+           (select coalesce(json_agg(json_build_object('role', m.role, 'stage', m.stage, 'text', m.content, 'at', m.created_at) order by m.created_at), '[]'::json)
+              from writing_messages m where m.work_id = w.id) as coach_conversation,
+           (select coalesce(json_agg(json_build_object('kind', e.kind, 'detail', e.detail, 'at', e.created_at) order by e.created_at), '[]'::json)
+              from writing_events e where e.work_id = w.id) as writing_record
+    from writing_work w join writing_tasks t on t.id = w.task_id join spaces s on s.id = t.space_id where w.user_id = ${uid} order by w.started_at`;
+
   const activityDays = await sql`select day::text as day, events from activity_days where user_id = ${uid} order by day`;
   const documentViews = await sql`
     select d.title as document, v.* from document_views v join documents d on d.id = v.document_id where v.user_id = ${uid}`;
@@ -308,6 +321,7 @@ export async function buildExport(user: Viewer, now: Date = new Date()) {
     },
     recommendations: { truncated: recTotal > recommendations.length, total: recTotal, items: omitUser(recommendations) },
     mistakeFixExercises: omitUser(mistakeFix),
+    writing,
     highlights,
     documents: { truncated: textTruncated, items: documents },
     activityDays,

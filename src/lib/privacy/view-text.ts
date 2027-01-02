@@ -23,6 +23,8 @@ export function studentViewText(detail: Record<string, unknown>, names: { studen
       return `viewed each student's results${course}`;
     case "class this week":
       return `viewed this week's summary and the students who need help${course}`;
+    case "writing submission":
+      return `opened the writing and its record of ${student}${course}`;
     default:
       return "viewed students' work";
   }

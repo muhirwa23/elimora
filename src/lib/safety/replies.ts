@@ -1,5 +1,5 @@
-// The fixed replies a student sees in place of an AI answer when a message is flagged. Proposed wording: Muhirwa
-// approves the final text before a school pilot. Numbers are from the Rwanda government's emergency numbers page
+// The fixed replies a student sees in place of an AI answer when a message is flagged. Wording approved by Muhirwa
+// on Jan 2, 2027 (116 for school students, 114 for university students, 112 for danger). Numbers are from the Rwanda government's emergency numbers page
 // (https://www.gov.rw/emergency, read Jan 2, 2027): 112 emergency, 116 Child Help Line, 114 health services,
 // 3512 gender-based violence. Check them again before each release.
 import type { SafetyCategory } from "./rules";

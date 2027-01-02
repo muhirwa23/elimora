@@ -4,7 +4,7 @@ import { db } from "../db";
 import { ensureSafetySchema } from "../schema-0025";
 import { alertRecipients, sendNotice } from "./people";
 
-/** How long flags are kept. Proposed: 12 months (Muhirwa and a lawyer to confirm, Law 058/2021). */
+/** How long flags are kept: 12 months (Muhirwa's choice, Jan 2, 2027; a lawyer to confirm under Law 058/2021). */
 export const FLAG_KEEP_DAYS = 365;
 /** Read notices are kept this long. */
 export const NOTICE_KEEP_DAYS = 90;
