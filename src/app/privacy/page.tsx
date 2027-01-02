@@ -133,6 +133,13 @@ export default function PrivacyPage() {
               mistakes you made before on that idea. It does not send your name or email. It also takes out email
               addresses, phone numbers, ID numbers and card numbers that it finds in the text.
             </p>
+            <p>
+              <strong>Labs in lessons.</strong> When you press &ldquo;Review my code&rdquo; in a code lab, your code and
+              its test results go to the AI service for feedback. Algojua keeps the feedback and a fingerprint of the
+              code (so the same code gets the same feedback), not the code itself, though the feedback can quote a line
+              of it back to you. Your lecturer sees only counts, and the feedback is in your data download.
+              &ldquo;Ask about my graph&rdquo; sends where your points are on the graph, not anything you typed.
+            </p>
             <List
               items={[
                 <><strong>DeepSeek</strong>, a company in China, writes most answers, quizzes and lessons, and marks written answers.</>,

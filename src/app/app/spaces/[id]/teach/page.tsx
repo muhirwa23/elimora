@@ -186,6 +186,7 @@ export default function TeachPage() {
       </div>
 
       <ClassMemory spaceId={space.id} />
+      <CodeReviews spaceId={space.id} />
 
       <AdaptivePath spaceId={space.id} />
 
@@ -600,6 +601,36 @@ function ClassMemory({ spaceId }: { spaceId: string }) {
           ({personal.mistakes} cases), and {rate(none.repeatRate)} when it didn&apos;t ({none.mistakes} cases).
         </p>
       )}
+    </Card>
+  );
+}
+
+interface CodeReviewsData { labs: { studySetId: string; title: string; step: string; reviews: number; students: number; kinds: { name: string; n: number }[]; failing: { name: string; n: number }[] }[] }
+
+const REVIEW_KIND: Record<string, string> = { error: "error messages", logic: "logic", "missed case": "missed cases", clarity: "clarity" };
+
+/** Code lab reviews in this course (guide 08): how often students asked, and what came up most. Counts only. */
+function CodeReviews({ spaceId }: { spaceId: string }) {
+  const { data } = useApi<CodeReviewsData>(`/api/spaces/${spaceId}/code-reviews`);
+  if (!data?.labs.length) return null;
+  return (
+    <Card className="p-5" data-testid="code-reviews">
+      <h2 className="text-[16px] font-bold">Code lab reviews</h2>
+      <p className="mb-4 text-[13px] text-muted">How often students asked for a review of their code in a lesson, and what the reviews pointed to most. Students&apos; code isn&apos;t shown here.</p>
+      <ul className="grid gap-3">
+        {data.labs.map((l) => (
+          <li key={`${l.studySetId}:${l.step}`} className="rounded-xl border border-line px-3 py-2.5 text-[14px]">
+            <div className="flex items-baseline gap-2">
+              <span className="min-w-0 flex-1 truncate font-semibold">{l.title}</span>
+              <span className="text-[12px] text-muted">
+                {l.reviews} {l.reviews === 1 ? "review" : "reviews"} by {l.students} {l.students === 1 ? "student" : "students"}
+              </span>
+            </div>
+            {l.kinds.length > 0 && <p className="mt-1 text-[13px] text-ink-2">Most common issues: {l.kinds.map((k) => `${REVIEW_KIND[k.name] ?? k.name} (${k.n})`).join(", ")}</p>}
+            {l.failing.length > 0 && <p className="mt-0.5 text-[13px] text-ink-2">Tests failed most: {l.failing.map((f) => `${f.name} (${f.n})`).join(", ")}</p>}
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }

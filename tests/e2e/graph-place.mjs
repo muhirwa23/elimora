@@ -147,7 +147,10 @@ check("the arrow keys move P one snap step at a time", /^Point P at 3, 0/.test(a
 await g.getByRole("button", { name: "Check" }).click();
 check("P on the root is right", (await fb.innerText().catch(() => "")).startsWith("Right: f(3) is 0"));
 check("…and the lab is solved", await until(async () => (await g.getByText("Solved").count()) > 0, 5000));
-const rec = q(`select outcome || '|' || coalesce(detail->>'work','') from learner_events e where e.user_id='${uid}' and e.kind='lab' order by e.id desc limit 1`);
+// The card shows the result at once and tells the server in the background, so wait for the row.
+const lastLab = () => q(`select outcome || '|' || coalesce(detail->>'work','') from learner_events e where e.user_id='${uid}' and e.kind='lab' order by e.id desc limit 1`);
+await until(async () => lastLab() === "1|P at (3, 0)", 5000);
+const rec = lastLab();
 check("the server recorded it as right, with where P was", rec === "1|P at (3, 0)", rec);
 
 // The slope lab.

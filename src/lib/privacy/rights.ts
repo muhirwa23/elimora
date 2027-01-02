@@ -7,6 +7,7 @@ import { ensureUserDeletionSchema } from "../schema-0014";
 import { HttpError } from "../http";
 import { APP_TIME_ZONE } from "../timezone";
 import { ensureInvitationsKeepInviterSchema } from "./schema-0017";
+import { ensureCodeReviewSchema } from "../schema-0027";
 import { ensureWritingSchema } from "../schema-0026";
 import { ensureExamIntegritySchema } from "../schema-0024";
 
@@ -292,6 +293,11 @@ export async function buildExport(user: Viewer, now: Date = new Date()) {
               from writing_events e where e.work_id = w.id) as writing_record
     from writing_work w join writing_tasks t on t.id = w.task_id join spaces s on s.id = t.space_id where w.user_id = ${uid} order by w.started_at`;
 
+  await ensureCodeReviewSchema();
+  const codeReviews = await sql`
+    select st.title as lesson, r.step, r.language, r.passed as tests_passed, r.total as tests_total, r.review, r.failing as failed_tests, r.created_at
+    from code_reviews r join study_sets st on st.id = r.study_set_id where r.user_id = ${uid} and r.review is not null order by r.created_at`;
+
   const activityDays = await sql`select day::text as day, events from activity_days where user_id = ${uid} order by day`;
   const documentViews = await sql`
     select d.title as document, v.* from document_views v join documents d on d.id = v.document_id where v.user_id = ${uid}`;
@@ -322,6 +328,7 @@ export async function buildExport(user: Viewer, now: Date = new Date()) {
     recommendations: { truncated: recTotal > recommendations.length, total: recTotal, items: omitUser(recommendations) },
     mistakeFixExercises: omitUser(mistakeFix),
     writing,
+    codeReviews,
     highlights,
     documents: { truncated: textTruncated, items: documents },
     activityDays,

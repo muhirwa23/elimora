@@ -1,0 +1,446 @@
+[
+ {
+  "id": "py01",
+  "language": "python",
+  "task": "Return the sum of a list.",
+  "code": "def total(nums):\n    s = 0\n    for i in range(1, len(nums)):\n        s += nums[i]\n    return s\n",
+  "tests": [
+   {
+    "call": "total([1, 2, 3])",
+    "expect": "6"
+   },
+   {
+    "call": "total([])",
+    "expect": "0"
+   }
+  ],
+  "bugLine": 3,
+  "kind": "logic"
+ },
+ {
+  "id": "py02",
+  "language": "python",
+  "task": "Return the largest number in a list.",
+  "code": "def biggest(nums):\n    best = 0\n    for n in nums:\n        if n > best:\n            best = n\n    return best\n",
+  "tests": [
+   {
+    "call": "biggest([3, 7, 2])",
+    "expect": "7"
+   },
+   {
+    "call": "biggest([-5, -2, -9])",
+    "expect": "-2"
+   }
+  ],
+  "bugLine": 2,
+  "kind": "missed case"
+ },
+ {
+  "id": "py03",
+  "language": "python",
+  "task": "Return True if n is even.",
+  "code": "def is_even(n):\n    return n % 2 == 1\n",
+  "tests": [
+   {
+    "call": "is_even(4)",
+    "expect": "true"
+   },
+   {
+    "call": "is_even(7)",
+    "expect": "false"
+   }
+  ],
+  "bugLine": 2,
+  "kind": "logic"
+ },
+ {
+  "id": "py04",
+  "language": "python",
+  "task": "Return the average of a list.",
+  "code": "def average(nums):\n    return sum(nums) / len(nums) - 1\n",
+  "tests": [
+   {
+    "call": "average([2, 4, 6])",
+    "expect": "4"
+   }
+  ],
+  "bugLine": 2,
+  "kind": "logic"
+ },
+ {
+  "id": "py05",
+  "language": "python",
+  "task": "Count the vowels in a word.",
+  "code": "def vowels(word):\n    count = 0\n    for ch in word:\n        if ch in \"aeiou\":\n            count += 1\n    return count\n",
+  "tests": [
+   {
+    "call": "vowels(\"Apple\")",
+    "expect": "2"
+   },
+   {
+    "call": "vowels(\"sky\")",
+    "expect": "0"
+   }
+  ],
+  "bugLine": 4,
+  "kind": "missed case"
+ },
+ {
+  "id": "py06",
+  "language": "python",
+  "task": "Return n factorial.",
+  "code": "def fact(n):\n    result = 1\n    for i in range(1, n):\n        result *= i\n    return result\n",
+  "tests": [
+   {
+    "call": "fact(5)",
+    "expect": "120"
+   },
+   {
+    "call": "fact(0)",
+    "expect": "1"
+   }
+  ],
+  "bugLine": 3,
+  "kind": "logic"
+ },
+ {
+  "id": "py07",
+  "language": "python",
+  "task": "Reverse a string.",
+  "code": "def rev(s):\n    out = \"\"\n    for ch in s:\n        out = out + ch\n    return out\n",
+  "tests": [
+   {
+    "call": "rev(\"abc\")",
+    "expect": "\"cba\""
+   }
+  ],
+  "bugLine": 4,
+  "kind": "logic"
+ },
+ {
+  "id": "py08",
+  "language": "python",
+  "task": "Return the price after a percent discount.",
+  "code": "def discount(price, pct):\n    return price - pct\n",
+  "tests": [
+   {
+    "call": "discount(200, 10)",
+    "expect": "180"
+   }
+  ],
+  "bugLine": 2,
+  "kind": "logic"
+ },
+ {
+  "id": "py09",
+  "language": "python",
+  "task": "Return the number of items above a limit.",
+  "code": "def above(nums, limit):\n    c = 0\n    for n in nums:\n        if n >= limit:\n            c += 1\n    return c\n",
+  "tests": [
+   {
+    "call": "above([1, 5, 10], 5)",
+    "expect": "1"
+   }
+  ],
+  "bugLine": 4,
+  "kind": "logic"
+ },
+ {
+  "id": "py10",
+  "language": "python",
+  "task": "Return the first word of a sentence.",
+  "code": "def first_word(s):\n    return s.split(\" \")[1]\n",
+  "tests": [
+   {
+    "call": "first_word(\"hello big world\")",
+    "expect": "\"hello\""
+   }
+  ],
+  "bugLine": 2,
+  "kind": "logic"
+ },
+ {
+  "id": "py11",
+  "language": "python",
+  "task": "Return True if a number is prime.",
+  "code": "def is_prime(n):\n    for d in range(2, n):\n        if n % d == 0:\n            return False\n    return True\n",
+  "tests": [
+   {
+    "call": "is_prime(7)",
+    "expect": "true"
+   },
+   {
+    "call": "is_prime(1)",
+    "expect": "false"
+   }
+  ],
+  "bugLine": 2,
+  "kind": "missed case"
+ },
+ {
+  "id": "py12",
+  "language": "python",
+  "task": "Return the total cost with 18% VAT.",
+  "code": "def with_vat(cost):\n    return cost * 18\n",
+  "tests": [
+   {
+    "call": "with_vat(100)",
+    "expect": "118"
+   }
+  ],
+  "bugLine": 2,
+  "kind": "logic"
+ },
+ {
+  "id": "py13",
+  "language": "python",
+  "task": "Return the list of squares from 1 to n.",
+  "code": "def squares(n):\n    out = []\n    for i in range(1, n + 1):\n        out.append(i * 2)\n    return out\n",
+  "tests": [
+   {
+    "call": "squares(3)",
+    "expect": "[1, 4, 9]"
+   }
+  ],
+  "bugLine": 4,
+  "kind": "logic"
+ },
+ {
+  "id": "py14",
+  "language": "python",
+  "task": "Print the sum of two numbers and return it.",
+  "code": "def add(a, b)\n    return a + b\n",
+  "tests": [
+   {
+    "call": "add(2, 3)",
+    "expect": "5"
+   }
+  ],
+  "bugLine": 1,
+  "kind": "error"
+ },
+ {
+  "id": "py15",
+  "language": "python",
+  "task": "Return the count of times x appears.",
+  "code": "def count_x(items, x):\n    n = 0\n    i = 0\n    while i < len(items):\n        if items[i] == x:\n            n += 1\n    return n\n",
+  "tests": [
+   {
+    "call": "count_x([1, 2, 1], 1)",
+    "expect": "2"
+   }
+  ],
+  "bugLine": 4,
+  "kind": "logic"
+ },
+ {
+  "id": "ja16",
+  "language": "javascript",
+  "task": "Return the sum of an array.",
+  "code": "function total(nums) {\n  let s = 0;\n  for (let i = 1; i < nums.length; i++) {\n    s += nums[i];\n  }\n  return s;\n}\n",
+  "tests": [
+   {
+    "call": "total([1, 2, 3])",
+    "expect": "6"
+   }
+  ],
+  "bugLine": 3,
+  "kind": "logic"
+ },
+ {
+  "id": "ja17",
+  "language": "javascript",
+  "task": "Return the largest number.",
+  "code": "function biggest(nums) {\n  let best = 0;\n  for (const n of nums) {\n    if (n > best) best = n;\n  }\n  return best;\n}\n",
+  "tests": [
+   {
+    "call": "biggest([-3, -1, -7])",
+    "expect": "-1"
+   }
+  ],
+  "bugLine": 2,
+  "kind": "missed case"
+ },
+ {
+  "id": "ja18",
+  "language": "javascript",
+  "task": "Return true if n is even.",
+  "code": "function isEven(n) {\n  return n % 2 === 1;\n}\n",
+  "tests": [
+   {
+    "call": "isEven(4)",
+    "expect": "true"
+   }
+  ],
+  "bugLine": 2,
+  "kind": "logic"
+ },
+ {
+  "id": "ja19",
+  "language": "javascript",
+  "task": "Return the average.",
+  "code": "function average(nums) {\n  let s = 0;\n  for (const n of nums) s += n;\n  return s / nums.length + 1;\n}\n",
+  "tests": [
+   {
+    "call": "average([2, 4, 6])",
+    "expect": "4"
+   }
+  ],
+  "bugLine": 4,
+  "kind": "logic"
+ },
+ {
+  "id": "ja20",
+  "language": "javascript",
+  "task": "Return n factorial.",
+  "code": "function fact(n) {\n  let r = 1;\n  for (let i = 1; i < n; i++) r *= i;\n  return r;\n}\n",
+  "tests": [
+   {
+    "call": "fact(5)",
+    "expect": "120"
+   }
+  ],
+  "bugLine": 3,
+  "kind": "logic"
+ },
+ {
+  "id": "ja21",
+  "language": "javascript",
+  "task": "Reverse a string.",
+  "code": "function rev(s) {\n  let out = \"\";\n  for (const ch of s) out = out + ch;\n  return out;\n}\n",
+  "tests": [
+   {
+    "call": "rev(\"abc\")",
+    "expect": "\"cba\""
+   }
+  ],
+  "bugLine": 3,
+  "kind": "logic"
+ },
+ {
+  "id": "ja22",
+  "language": "javascript",
+  "task": "Return the price after a percent discount.",
+  "code": "function discount(price, pct) {\n  return price - pct;\n}\n",
+  "tests": [
+   {
+    "call": "discount(200, 10)",
+    "expect": "180"
+   }
+  ],
+  "bugLine": 2,
+  "kind": "logic"
+ },
+ {
+  "id": "ja23",
+  "language": "javascript",
+  "task": "Count numbers above a limit.",
+  "code": "function above(nums, limit) {\n  let c = 0;\n  for (const n of nums) if (n >= limit) c++;\n  return c;\n}\n",
+  "tests": [
+   {
+    "call": "above([1, 5, 10], 5)",
+    "expect": "1"
+   }
+  ],
+  "bugLine": 3,
+  "kind": "logic"
+ },
+ {
+  "id": "ja24",
+  "language": "javascript",
+  "task": "Return the first word.",
+  "code": "function firstWord(s) {\n  return s.split(\" \")[1];\n}\n",
+  "tests": [
+   {
+    "call": "firstWord(\"hello big world\")",
+    "expect": "\"hello\""
+   }
+  ],
+  "bugLine": 2,
+  "kind": "logic"
+ },
+ {
+  "id": "ja25",
+  "language": "javascript",
+  "task": "Return true if prime.",
+  "code": "function isPrime(n) {\n  for (let d = 2; d < n; d++) {\n    if (n % d === 0) return false;\n  }\n  return true;\n}\n",
+  "tests": [
+   {
+    "call": "isPrime(1)",
+    "expect": "false"
+   }
+  ],
+  "bugLine": 2,
+  "kind": "missed case"
+ },
+ {
+  "id": "ja26",
+  "language": "javascript",
+  "task": "Return the cost with 18% VAT.",
+  "code": "function withVat(cost) {\n  return cost * 18;\n}\n",
+  "tests": [
+   {
+    "call": "withVat(100)",
+    "expect": "118"
+   }
+  ],
+  "bugLine": 2,
+  "kind": "logic"
+ },
+ {
+  "id": "ja27",
+  "language": "javascript",
+  "task": "Return squares from 1 to n.",
+  "code": "function squares(n) {\n  const out = [];\n  for (let i = 1; i <= n; i++) out.push(i * 2);\n  return out;\n}\n",
+  "tests": [
+   {
+    "call": "squares(3)",
+    "expect": "[1, 4, 9]"
+   }
+  ],
+  "bugLine": 3,
+  "kind": "logic"
+ },
+ {
+  "id": "ja28",
+  "language": "javascript",
+  "task": "Add two numbers.",
+  "code": "function add(a, b) {\n  return a + b\n",
+  "tests": [
+   {
+    "call": "add(2, 3)",
+    "expect": "5"
+   }
+  ],
+  "bugLine": 3,
+  "kind": "error"
+ },
+ {
+  "id": "ja29",
+  "language": "javascript",
+  "task": "Count how often x appears.",
+  "code": "function countX(items, x) {\n  let n = 0;\n  let i = 0;\n  while (i < items.length) {\n    if (items[i] === x) n++;\n  }\n  return n;\n}\n",
+  "tests": [
+   {
+    "call": "countX([1, 2, 1], 1)",
+    "expect": "2"
+   }
+  ],
+  "bugLine": 4,
+  "kind": "logic"
+ },
+ {
+  "id": "ja30",
+  "language": "javascript",
+  "task": "Return the number of characters without spaces.",
+  "code": "function letters(s) {\n  return s.length;\n}\n",
+  "tests": [
+   {
+    "call": "letters(\"a b c\")",
+    "expect": "3"
+   }
+  ],
+  "bugLine": 2,
+  "kind": "missed case"
+ }
+]

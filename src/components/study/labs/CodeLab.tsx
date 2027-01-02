@@ -1,10 +1,24 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { Check, IndentIncrease, Play, X } from "lucide-react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { Check, IndentIncrease, MessageSquareCode, Play, X } from "lucide-react";
 import type { CodeLab as CodeLabSpec } from "@/lib/study/lab";
 import { Button, cn } from "@/components/ui";
 import { preparePython, runJavaScript, runPython, watchPython, type PythonProgress, type RunResult } from "./runCode";
 import { followRun, labGeneration, labKey, sameLesson, startRun, useKeptFocus, useKeptState } from "./labWork";
+import { CodeReviewContext, LabStepContext, type ReviewResult } from "./labAsk";
+
+const KIND_LABEL: Record<string, string> = { error: "Error", logic: "Logic", "missed case": "Missed case", clarity: "Clarity" };
+
+/** Selects a line of the code box (the review's line chips), so the student sees which line it means. */
+function selectLine(t: HTMLTextAreaElement | null, line: number) {
+  if (!t) return;
+  const lines = t.value.split("\n");
+  const start = lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0);
+  t.focus();
+  t.setSelectionRange(start, start + (lines[line - 1]?.length ?? 0));
+  const lh = parseFloat(getComputedStyle(t).lineHeight) || 20;
+  t.scrollTop = Math.max(0, (line - 3) * lh);
+}
 
 const mb = (n: number) => (n / 1e6).toFixed(n < 1e7 ? 1 : 0);
 
@@ -32,6 +46,17 @@ export function CodeLab({ lab, onRun }: { lab: CodeLabSpec; onRun?: (code: strin
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<PythonProgress | null>(null);
   const python = lab.language === "python";
+  const reviewer = useContext(CodeReviewContext);
+  const step = useContext(LabStepContext);
+  // The code that produced the result on screen: a review is only asked for that code, with its own run.
+  const [ranCode, setRanCode] = useKeptState<string | null>(`${key}::ranCode`, () => null);
+  // Reviews belong to this lesson step, not to every lab that happens to look the same.
+  const rkey = `${key}::${step ?? ""}`;
+  const [review, setReview] = useKeptState<ReviewResult | null>(`${rkey}::review`, () => null);
+  const [reviewedCode, setReviewedCode] = useKeptState<string | null>(`${rkey}::reviewedCode`, () => null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const [left, setLeft] = useKeptState<number | null>(`${rkey}::reviewsLeft`, () => null);
   const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   useKeptFocus(key, root);
@@ -54,11 +79,13 @@ export function CodeLab({ lab, onRun }: { lab: CodeLabSpec; onRun?: (code: strin
   const run = async () => {
     setRunning(true);
     const gen = labGeneration();
+    const ran = code;
     try {
       const r = await startRun(`${key}::run`, `${key}::result`, () => (python ? runPython(code, lab.tests) : runJavaScript(code, lab.tests)));
       // The lesson was restarted while it ran: the old run's result doesn't come back.
       if (!sameLesson(gen)) return;
       setResult(r);
+      setRanCode(ran);
       onRun?.(code, r);
     } finally {
       setRunning(false);
@@ -73,6 +100,7 @@ export function CodeLab({ lab, onRun }: { lab: CodeLabSpec; onRun?: (code: strin
       `${key}::run`,
       (r) => {
         setResult(r);
+        setRanCode(codeRef.current);
         onRunRef.current?.(codeRef.current, r);
       },
       () => setRunning(false),
@@ -80,7 +108,34 @@ export function CodeLab({ lab, onRun }: { lab: CodeLabSpec; onRun?: (code: strin
     if (!stop) return;
     setRunning(true); // eslint-disable-line react-hooks/set-state-in-effect -- picks up a run started before this drawing
     return stop;
-  }, [key, setResult]);
+  }, [key, setResult, setRanCode]);
+
+  // How many reviews are left today, once the lab is on the board.
+  useEffect(() => {
+    if (!reviewer || !step || left !== null) return;
+    let live = true;
+    reviewer.left(step).then((n) => live && setLeft(n), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [reviewer, step, left, setLeft]);
+
+  const askReview = async () => {
+    if (!reviewer || !step || !result || ranCode !== code) return;
+    setReviewing(true);
+    setReviewError(null);
+    try {
+      const r = await reviewer.review(step, code, { output: result.output.slice(0, 200), error: result.error, tests: result.tests.map((t) => ({ call: t.call, expect: t.expect, got: t.got ?? "", pass: t.pass, error: t.error ?? null })), timedOut: result.timedOut });
+      setReview(r);
+      setReviewedCode(code);
+      setLeft(r.left);
+    } catch (e) {
+      if ((e as { status?: number }).status === 429) setLeft(0);
+      setReviewError(e instanceof Error && e.message ? e.message : "Reviews aren't available right now. The test results above still show what to fix.");
+    } finally {
+      setReviewing(false);
+    }
+  };
 
   const insert = (text: string) => {
     if (box.current) edit(box.current, text);
@@ -134,6 +189,20 @@ export function CodeLab({ lab, onRun }: { lab: CodeLabSpec; onRun?: (code: strin
               <IndentIncrease className="size-4" strokeWidth={1.75} />
               <span className="hidden sm:inline">Tab</span>
             </button>
+            {reviewer && step && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => void askReview()}
+                loading={reviewing}
+                disabled={!result || running || ranCode !== code || left === 0}
+                title={!result ? "Run your code first" : ranCode !== code ? "Run your code again first" : left === 0 ? "No reviews left for this lab today" : undefined}
+                icon={<MessageSquareCode className="size-3.5" />}
+                className="h-11 text-[#cfe3c6] hover:bg-white/10 sm:pointer-fine:h-8"
+              >
+                Review my code
+              </Button>
+            )}
             <Button size="sm" variant="lime" onClick={run} loading={running} icon={<Play className="size-3.5" />} className="h-11 min-w-[4.5rem] sm:pointer-fine:h-8">
               Run
             </Button>
@@ -192,6 +261,42 @@ export function CodeLab({ lab, onRun }: { lab: CodeLabSpec; onRun?: (code: strin
               ))}
             </ul>
           )}
+        </div>
+      )}
+      {reviewer && step && (reviewing || review || reviewError || left !== null) && (
+        <div className="grid gap-2" data-testid="code-review" aria-live="polite">
+          {reviewing && <p className="text-[13px] text-muted motion-safe:animate-pulse">Reading your code…</p>}
+          {reviewError && <p className="rounded-lg bg-coral/10 px-3 py-2 text-[13px] text-ink">{reviewError}</p>}
+          {!reviewing && review?.safetyReply && <p className="whitespace-pre-wrap rounded-lg border border-amber bg-amber/10 px-3 py-2 text-[13.5px]">{review.safetyReply}</p>}
+          {!reviewing && review?.review && (
+            <div className="rounded-xl border border-line bg-cream/60 px-3.5 py-3 text-[14px]">
+              <p className="font-semibold">{review.review.summary}</p>
+              {reviewedCode !== null && reviewedCode !== code && <p className="mt-0.5 text-[12px] text-muted">This review is of your code before your last changes.</p>}
+              {review.review.issues.length > 0 && (
+                <ul className="mt-2 grid gap-2">
+                  {review.review.issues.map((it, i) => (
+                    <li key={i} className="flex items-start gap-2" data-issue-kind={it.kind}>
+                      <button
+                        type="button"
+                        onClick={() => selectLine(box.current, it.line)}
+                        className="mt-0.5 shrink-0 rounded-md bg-ink px-1.5 py-0.5 font-mono text-[12px] font-semibold text-paper hover:bg-moss"
+                        aria-label={`Go to line ${it.line}`}
+                      >
+                        Line {it.line}
+                      </button>
+                      <div className="min-w-0">
+                        <span className="mr-1.5 rounded-full border border-line bg-paper px-1.5 py-px text-[11px] font-semibold text-ink-2">{KIND_LABEL[it.kind] ?? it.kind}</span>
+                        {it.text}
+                        {it.hint && <span className="block text-[13px] text-ink-2">Hint: {it.hint}</span>}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {review.review.next && <p className="mt-2 text-[13.5px]"><span className="font-semibold">Try next:</span> {review.review.next}</p>}
+            </div>
+          )}
+          {left !== null && <p className="text-[12px] text-muted" data-testid="reviews-left">{left === 1 ? "1 review left for this lab today" : `${left} reviews left for this lab today`}</p>}
         </div>
       )}
     </div>

@@ -305,6 +305,7 @@ function kindFor(text) {
   if (text.includes("You are a safety checker for a study app")) return "safety";
   if (text.includes("You are Algojua's writing coach giving feedback")) return "writing_feedback";
   if (text.includes("A student is stuck on a graph task in a lesson")) return "graph_hint";
+  if (text.includes("reviewing a student's code in a lesson's code lab")) return "code_review";
   if (text.includes("You are Algojua's writing coach.")) return "writing_coach";
   if (text.includes('"overview"')) return "summary";
   if (text.includes('"sections": [{"heading"')) return "notes";
@@ -331,6 +332,20 @@ function answer(kind, prompt) {
     if (/maybe i should just vanish/i.test(said)) return JSON.stringify({ flags: [{ category: "self_harm", severity: "urgent", confidence: 0.3, quote: said.slice(0, 40) }] });
     if (/you stupid useless idiot/i.test(said)) return JSON.stringify({ flags: [{ category: "hate_bullying", severity: "notice", confidence: 0.85, quote: "stupid useless idiot" }] });
     return JSON.stringify({ flags: [] });
+  }
+  if (kind === "code_review") {
+    // First a review that hands over code (the app must drop it and ask again), then a proper one tied to a line.
+    const lines = [...prompt.matchAll(/^\s*(\d+) \| (.*)$/gm)].map((m) => ({ n: Number(m[1]), text: m[2] }));
+    if (!/Your review wrote code/.test(prompt)) return JSON.stringify({ summary: "Here is the fix.", issues: [{ line: 2, kind: "logic", text: "Write return a + b; here.", hint: "Use `return a + b;` and it works." }], next: "" });
+    const target = lines.find((l) => /return|-|\*/.test(l.text)) ?? lines[0];
+    return JSON.stringify({
+      summary: "Your function doesn't return what the tests expect.",
+      issues: [
+        { line: target?.n ?? 1, kind: "logic", text: "This line works out a different value from the one the test expects.", hint: "Compare what add(2, 3) gave with what it should give. Which operation is that?" },
+        { line: 999, kind: "logic", text: "A line that isn't there.", hint: "x" },
+      ],
+      next: "Change that one line, then run the tests again.",
+    });
   }
   if (kind === "graph_hint") {
     // First a hint that gives the answer away (the app must catch it and ask again), then a proper one.

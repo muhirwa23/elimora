@@ -38,7 +38,7 @@ import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { estimateSpeechMs, speechSupported, splitForSpeech, stopAll, unlockSpeech } from "@/lib/client/speech";
 import { forgetLabWork } from "../labs/labWork";
-import { AskFnContext, LabAskContext, type AskAboutGraph } from "../labs/labAsk";
+import { AskFnContext, CodeReviewContext, LabAskContext, LabStepContext, type AskAboutGraph, type CodeReviewer, type ReviewResult } from "../labs/labAsk";
 import { useLabsHere } from "@/lib/client/device";
 import { isOnline } from "@/lib/client/offline";
 import { askFailureMessage, postQuestion } from "./askRequest";
@@ -227,6 +227,23 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
       if (!res.ok) throw new Error(data.error || `request failed (${res.status})`);
       return data.steps?.map((s) => s.say ?? "").filter(Boolean).join(" ") || "Look closely at where your point is now, and at what the check said.";
     },
+    [set.id],
+  );
+  // "Review my code" in a code lab (guide 08).
+  const reviewer = useMemo<CodeReviewer>(
+    () => ({
+      review: async (step, code, run) => {
+        const res = await fetch(`/api/study-sets/${set.id}/lab/review`, { method: "POST", headers: { "content-type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ step, code, run }) });
+        const data = (await res.json().catch(() => ({}))) as ReviewResult & { error?: string };
+        if (!res.ok) throw Object.assign(new Error(data.error || `request failed (${res.status})`), { status: res.status });
+        return data;
+      },
+      left: async (step) => {
+        const res = await fetch(`/api/study-sets/${set.id}/lab/review?step=${encodeURIComponent(step)}`, { credentials: "same-origin" });
+        const data = (await res.json().catch(() => ({}))) as { left?: number };
+        return typeof data.left === "number" ? data.left : 3;
+      },
+    }),
     [set.id],
   );
   const [engine] = useState(
@@ -683,6 +700,7 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
       <div className={cn("wb-board relative min-h-0 flex-1 overflow-hidden", started && "wb-stage")}>
         {started && (
           <AskFnContext.Provider value={askGraph}>
+          <CodeReviewContext.Provider value={reviewer}>
           <Board
             st={st}
             titles={titles}
@@ -698,6 +716,7 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
             following={following}
             onFollowing={setFollowing}
           />
+          </CodeReviewContext.Provider>
           </AskFnContext.Provider>
         )}
 
@@ -800,9 +819,11 @@ function LabSlot({ beat, st, engine }: { beat: Beat; st: LessonState; engine: Le
   if (outcome?.onPhone || labsHere === false) return <LabOnBiggerScreen beat={beat} />;
   return (
     <div ref={ref} data-wb-key={`${beat.key}/lab`}>
-      <LabAskContext.Provider value={askFn ? { ask: askFn, step: beat.labOf ?? beat.key } : null}>
-        <LabCard lab={beat.lab!} live={live} outcome={outcome} onFinish={(o) => engine.finishLab(o)} />
-      </LabAskContext.Provider>
+      <LabStepContext.Provider value={beat.labOf ?? beat.key}>
+        <LabAskContext.Provider value={askFn ? { ask: askFn, step: beat.labOf ?? beat.key } : null}>
+          <LabCard lab={beat.lab!} live={live} outcome={outcome} onFinish={(o) => engine.finishLab(o)} />
+        </LabAskContext.Provider>
+      </LabStepContext.Provider>
     </div>
   );
 }
