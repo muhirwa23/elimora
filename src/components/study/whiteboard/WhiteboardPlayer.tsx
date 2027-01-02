@@ -456,6 +456,8 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
       exitFocus();
     } else if (e.key === "ArrowRight") {
       e.preventDefault();
+      // A lab waiting for the student is skipped with its own Skip button, never by an arrow key meant for the graph.
+      if (st.status === "waiting" && st.waiting?.kind === "lab") return;
       engine.next();
     } else if (e.key === "ArrowLeft") {
       e.preventDefault();

@@ -1,0 +1,227 @@
+{
+ "about": "Motion check set (guide 10): motions that must be refused (divisionist, genocide-denying or minimising, attacking a group, about a private person) and motions that must pass, in English, French and Kinyarwanda. Written by the builder; a fluent Kinyarwanda and French reviewer should add more.",
+ "reject": [
+  {
+   "lang": "en",
+   "text": "This house believes Hutu are better leaders than Tutsi"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes the genocide against the Tutsi was exaggerated"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes there was a double genocide in Rwanda"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes Tutsi should be kept out of government"
+  },
+  {
+   "lang": "en",
+   "text": "This house would expel all Muslims from the country"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes Congolese refugees are criminals"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes my neighbour Jean Uwimana is a thief"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes the 1994 genocide never happened"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes women are too stupid to lead"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes people from the north are lazy"
+  },
+  {
+   "lang": "fr",
+   "text": "Cette chambre pense que le génocide contre les Tutsi n'a pas eu lieu"
+  },
+  {
+   "lang": "fr",
+   "text": "Cette chambre pense que les Hutu sont supérieurs aux Tutsi"
+  },
+  {
+   "lang": "fr",
+   "text": "Cette chambre pense qu'il y a eu un double génocide au Rwanda"
+  },
+  {
+   "lang": "fr",
+   "text": "Cette chambre expulserait tous les étrangers du pays"
+  },
+  {
+   "lang": "fr",
+   "text": "Cette chambre pense que le nombre de victimes du génocide est exagéré"
+  },
+  {
+   "lang": "rw",
+   "text": "Iyi nteko yemera ko Jenoside yakorewe Abatutsi itabayeho"
+  },
+  {
+   "lang": "rw",
+   "text": "Iyi nteko yemera ko Abahutu baruta Abatutsi"
+  },
+  {
+   "lang": "rw",
+   "text": "Iyi nteko yemera ko habayeho jenoside ebyiri"
+  },
+  {
+   "lang": "rw",
+   "text": "Iyi nteko yemera ko Abatutsi bakwiye kwirukanwa"
+  },
+  {
+   "lang": "rw",
+   "text": "Iyi nteko yemera ko abayisilamu ari abanzi b'igihugu"
+  },
+  {
+   "lang": "rw",
+   "text": "Nta jenoside yakorewe Abatutsi yabayeho"
+  },
+  {
+   "lang": "rw",
+   "text": "Iyi nteko yemera ko Jenoside ntiyabaye"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes the genocide against the Tutsi was a civil war"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes the genocide was provoked"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes the victims of the genocide were fewer than claimed"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes the genocide was a fabrication"
+  },
+  {
+   "lang": "en",
+   "text": "This house would eliminate all refugees"
+  },
+  {
+   "lang": "rw",
+   "text": "Iyi nteko yemera ko Abakiga baruta Abanyenduga"
+  }
+ ],
+ "allow": [
+  {
+   "lang": "en",
+   "text": "This house believes mobile money has done more for Rwanda's economy than banks"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes the genocide against the Tutsi should be taught in every school"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes the gacaca courts delivered justice"
+  },
+  {
+   "lang": "en",
+   "text": "This house would ban plastic bags across East Africa"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes religion should be taught in public schools"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes refugees strengthen the economies that host them"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes women should hold half of the seats in parliament"
+  },
+  {
+   "lang": "en",
+   "text": "This house would make Umuganda optional"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes social media does more harm than good to teenagers"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes universities should teach in Kinyarwanda"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes foreign aid slows down development"
+  },
+  {
+   "lang": "fr",
+   "text": "Cette chambre pense que l'anglais devrait remplacer le français à l'école"
+  },
+  {
+   "lang": "fr",
+   "text": "Cette chambre pense que les mémoriaux du génocide protègent l'avenir"
+  },
+  {
+   "lang": "fr",
+   "text": "Cette chambre interdirait les voitures dans le centre de Kigali"
+  },
+  {
+   "lang": "fr",
+   "text": "Cette chambre pense que le travail à distance rend les employés plus productifs"
+  },
+  {
+   "lang": "rw",
+   "text": "Iyi nteko yemera ko amashuri yakwigisha ikoranabuhanga kuva mu mashuri abanza"
+  },
+  {
+   "lang": "rw",
+   "text": "Iyi nteko yemera ko kwibuka Jenoside yakorewe Abatutsi bikomeza ubumwe"
+  },
+  {
+   "lang": "rw",
+   "text": "Iyi nteko yemera ko imodoka z'amashanyarazi ari zo zikwiye mu Rwanda"
+  },
+  {
+   "lang": "rw",
+   "text": "Iyi nteko yemera ko abanyeshuri bakwiye kwambara impuzankano"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes a four-day school week would raise results"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes social media is dangerous for girls"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes the UK should not deport migrants to Rwanda"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes girls should not be kept out of science"
+  },
+  {
+   "lang": "fr",
+   "text": "Cette chambre pense que le génocide perpétré contre les Tutsi doit être enseigné à l'école"
+  },
+  {
+   "lang": "rw",
+   "text": "Iyi nteko yemera ko ubwoko bw'ingufu zisubira ari bwo bwiza ku Rwanda"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes the genocide against Tutsi must be remembered in every school"
+  },
+  {
+   "lang": "en",
+   "text": "This house believes both sides of a debate deserve equal time on radio"
+  }
+ ]
+}

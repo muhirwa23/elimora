@@ -28,7 +28,9 @@ export async function runDailyUpkeep(force = false): Promise<boolean> {
     const { purgeSafety, sendSafetyDigests } = await import("./safety/upkeep");
     const safety = await purgeSafety().catch((err) => (console.error("[upkeep] safety clean-up failed", err), null));
     const digests = await sendSafetyDigests().catch((err) => (console.error("[upkeep] safety digest failed", err), 0));
-    console.info("[upkeep] daily clean-up done", { ...counts, embeddedAfterConsent: embedded, safety, safetyDigests: digests });
+    const { purgeDebates } = await import("./debate/store");
+    const debates = await purgeDebates().catch((err) => (console.error("[upkeep] debate clean-up failed", err), null));
+    console.info("[upkeep] daily clean-up done", { ...counts, embeddedAfterConsent: embedded, safety, safetyDigests: digests, debates });
     return true;
   } catch (err) {
     console.error("[upkeep] daily clean-up failed", err instanceof Error ? err.message : err);

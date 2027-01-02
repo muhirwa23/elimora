@@ -139,6 +139,12 @@ check("the server decides: a 'right' from the browser for a wrong spot is record
 const bad = await student.call("POST", `/api/study-sets/${wb}/lab`, { step: labs[0].step, status: "right", state: { points: Object.fromEntries("ABCDEFGHIJK".split("").map((c) => [c, [0, 0]])), params: {} } });
 check("…and refuses more than 20 values", bad.status === 400);
 
+// An arrow key pressed with nothing focused doesn't skip past the lab waiting for the student.
+await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null));
+await page.keyboard.press("ArrowRight");
+await sleep(500);
+check("an arrow key with the point not selected doesn't skip the lab", (await g.getByRole("button", { name: "Check" }).count()) === 1 && (await P.getAttribute("aria-label"))?.startsWith("Point P at 1.5"));
+
 // Arrow keys: from 1.5 to 3 is 15 steps of 0.1.
 await P.focus();
 for (let i = 0; i < 15; i++) await page.keyboard.press("ArrowRight");

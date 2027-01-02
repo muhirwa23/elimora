@@ -187,6 +187,7 @@ export default function TeachPage() {
 
       <ClassMemory spaceId={space.id} />
       <CodeReviews spaceId={space.id} />
+      <DebateSummary spaceId={space.id} />
 
       <AdaptivePath spaceId={space.id} />
 
@@ -631,6 +632,41 @@ function CodeReviews({ spaceId }: { spaceId: string }) {
           </li>
         ))}
       </ul>
+    </Card>
+  );
+}
+
+interface DebateSummaryData { motions: { motionId: string | null; motion: string; sessions: number; students: number; levels: { criterion: string; level: string; n: number }[] }[] }
+
+const DEBATE_CRITERIA: [string, string][] = [["claims", "Clear claims"], ["evidence", "Evidence"], ["rebuttal", "Answering the other side"], ["reasoning", "Reasoning"]];
+
+/** Debate practice per motion: finished sessions and how many reached each level on each criterion. Never what students wrote. */
+function DebateSummary({ spaceId }: { spaceId: string }) {
+  const { data } = useApi<DebateSummaryData>(`/api/spaces/${spaceId}/debate/summary`);
+  if (!data?.motions.length) return null;
+  const n = (m: DebateSummaryData["motions"][number], c: string, l: string) => m.levels.find((x) => x.criterion === c && x.level === l)?.n ?? 0;
+  return (
+    <Card className="p-5" data-testid="debate-summary">
+      <h2 className="text-[16px] font-bold">Debate practice</h2>
+      <p className="mb-4 text-[13px] text-muted">Finished practice debates, and how many reached each level. What students wrote isn&apos;t shown here.</p>
+      <div className="grid gap-4">
+        {data.motions.map((m) => (
+          <div key={m.motionId ?? m.motion} className="grid gap-2">
+            <div className="flex items-baseline gap-2">
+              <span className="min-w-0 flex-1 text-[14px] font-semibold">{m.motion}</span>
+              <span className="text-[12px] text-muted">{m.sessions} {m.sessions === 1 ? "debate" : "debates"} by {m.students} {m.students === 1 ? "student" : "students"}</span>
+            </div>
+            <table className="w-full text-[13px]">
+              <thead><tr className="text-left text-muted"><th className="font-normal">Criterion</th><th className="font-normal">Starting</th><th className="font-normal">Developing</th><th className="font-normal">Strong</th></tr></thead>
+              <tbody>
+                {DEBATE_CRITERIA.map(([id, name]) => (
+                  <tr key={id} className="border-t border-line"><td className="py-1">{name}</td><td>{n(m, id, "starting")}</td><td>{n(m, id, "developing")}</td><td>{n(m, id, "strong")}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      </div>
     </Card>
   );
 }

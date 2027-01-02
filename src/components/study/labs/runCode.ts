@@ -219,7 +219,9 @@ self.onmessage = async (e) => {
       // A function that prints its answer instead of returning it still shows the right answer.
       const said = out.slice(from).join("\\n");
       if (!pass && none && said) pass = printedMatches(said, t.expect);
-      results.push({ call: t.call, expect: t.expect, got: none && said ? said : shown, pass });
+      // Shown the Python way (None, True) rather than as JSON (null, true), though compared as before.
+      const pyShown = py.runPython("repr(__algojua_v) if __algojua_v is None or isinstance(__algojua_v, bool) else __algojua_show(__algojua_v)", { globals: ns });
+      results.push({ call: t.call, expect: t.expect, got: none && said ? said : pyShown, pass });
     } catch (err) {
       results.push({ call: t.call, expect: t.expect, got: "", pass: false, error: short(err) });
     }

@@ -140,6 +140,13 @@ export default function PrivacyPage() {
               of it back to you. Your lecturer sees only counts, and the feedback is in your data download.
               &ldquo;Ask about my graph&rdquo; sends where your points are on the graph, not anything you typed.
             </p>
+            <p>
+              <strong>Debate practice.</strong> When you practise a debate, what you write goes to the AI service,
+              which argues the other side using your course files and then gives feedback. A motion you write yourself
+              is checked first, and motions that attack a group of people, set Rwandans against each other or deny the
+              1994 Genocide against the Tutsi are refused. Your lecturer sees only how many students practised and how
+              many reached each level, never what you wrote.
+            </p>
             <List
               items={[
                 <><strong>DeepSeek</strong>, a company in China, writes most answers, quizzes and lessons, and marks written answers.</>,
@@ -237,6 +244,7 @@ export default function PrivacyPage() {
               items={[
                 "Your account, chats, answers and files: until you delete them or your account.",
                 "The detailed record of each answer the tutor remembers: 12 months, or 6 months for secondary school students. A remembered mistake is cleared after 6 months.",
+                "Debate practice: 12 months after your last turn.",
                 "The text of account emails: cleared after 30 days.",
                 "Sign-in records: deleted when they expire, 7 days after you last used Algojua on that device.",
                 "On the planned server in Rwanda, nightly backup copies are kept for 14 days.",

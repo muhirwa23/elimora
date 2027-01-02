@@ -59,6 +59,8 @@ describe("privacy notice", () => {
       { phrase: /a copy is kept on their own device/, files: ["src/components/writing/useAutosave.ts"], screen: "loadRestore(initial)" },
       { phrase: /never\s+the pasted text itself/, files: ["src/lib/writing/store.ts"] },
       { phrase: /not an AI-detection score/, files: ["src/components/writing/ProcessRecord.tsx"] },
+      { phrase: /Debate practice\./, files: ["src/lib/debate/ai.ts", "src/app/api/debate/[sessionId]/turn/route.ts"], screen: "/turn`" },
+      { phrase: /Debate practice: 12 months/, files: ["src/lib/debate/store.ts"] },
     ];
     for (const c of claims) {
       if (!c.phrase.test(page)) continue;

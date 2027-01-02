@@ -161,6 +161,9 @@ await until(async () => (await pyLab.locator("[data-pass]").count()) === 2, 1200
 const asGiven = await pyLab.getByTestId("code-result").innerText().catch(() => "");
 check("the starter runs as given, with no error of its own (its tests just fail)", !/IndentationError|SyntaxError/.test(asGiven) && (await pyLab.locator('[data-pass="false"]').count()) === 2, asGiven.replace(/\n/g, " / ").slice(0, 160));
 await page.screenshot({ path: path.join(OUT, "06-python-starter.png") });
+await pyLab.getByLabel("Your code").fill("def square(n):\n    n * n");
+await pyLab.getByRole("button", { name: "Run" }).click();
+check("a Python function with no return shows None, the Python way", await until(async () => /square\(4\) → None/.test(await pyLab.getByTestId("code-result").innerText()), 60000, 500), (await pyLab.getByTestId("code-result").innerText().catch(() => "")).replace(/\n/g, " / ").slice(0, 160));
 await pyLab.getByLabel("Your code").fill(`def square(n):\n    print("squaring", n)\n    return n * n\nimport js\ntry:\n    r = await js.fetch("${BASE}/api/me")\n    print("net:", r.status)\nexcept Exception as e:\n    print("net: blocked")`);
 const tPy = Date.now();
 await pyLab.getByRole("button", { name: "Run" }).click();

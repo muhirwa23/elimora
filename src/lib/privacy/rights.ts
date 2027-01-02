@@ -8,6 +8,7 @@ import { HttpError } from "../http";
 import { APP_TIME_ZONE } from "../timezone";
 import { ensureInvitationsKeepInviterSchema } from "./schema-0017";
 import { ensureCodeReviewSchema } from "../schema-0027";
+import { ensureDebateSchema } from "../schema-0028";
 import { ensureWritingSchema } from "../schema-0026";
 import { ensureExamIntegritySchema } from "../schema-0024";
 
@@ -298,6 +299,11 @@ export async function buildExport(user: Viewer, now: Date = new Date()) {
     select st.title as lesson, r.step, r.language, r.passed as tests_passed, r.total as tests_total, r.review, r.failing as failed_tests, r.created_at
     from code_reviews r join study_sets st on st.id = r.study_set_id where r.user_id = ${uid} and r.review is not null order by r.created_at`;
 
+  await ensureDebateSchema();
+  const debates = await sql`
+    select s.name as course, d.motion_text as motion, d.side, d.rounds, d.status, d.turns, d.feedback, d.created_at, d.updated_at
+    from debate_sessions d join spaces s on s.id = d.space_id where d.user_id = ${uid} order by d.created_at`;
+
   const activityDays = await sql`select day::text as day, events from activity_days where user_id = ${uid} order by day`;
   const documentViews = await sql`
     select d.title as document, v.* from document_views v join documents d on d.id = v.document_id where v.user_id = ${uid}`;
@@ -329,6 +335,7 @@ export async function buildExport(user: Viewer, now: Date = new Date()) {
     mistakeFixExercises: omitUser(mistakeFix),
     writing,
     codeReviews,
+    debates,
     highlights,
     documents: { truncated: textTruncated, items: documents },
     activityDays,

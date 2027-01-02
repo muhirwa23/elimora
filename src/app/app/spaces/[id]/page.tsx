@@ -30,6 +30,7 @@ import { CourseReadiness } from "@/components/setup/CourseReadiness";
 import { cardHelpLevel, HelpLevelBadge, HelpLevelPicker, type HelpLevel } from "@/components/exams/HelpLevel";
 import { Badge, Button, Card, cn, EmptyState, ErrorNote, Input, Label, Spinner } from "@/components/ui";
 import { WritingSection } from "@/components/writing/WritingSection";
+import { DebateSection } from "@/components/debate/DebateSection";
 
 type DocStatus = "queued" | "processing" | "ready" | "failed";
 
@@ -622,6 +623,9 @@ export default function SpacePage() {
 
       {isClass && (
         <WritingSection spaceId={space.id} manage={manage} docs={material.filter((d) => d.status === "ready").map((d) => ({ id: d.id, title: d.title }))} Section={Section} />
+      )}
+      {isClass && (
+        <DebateSection spaceId={space.id} docs={material.filter((d) => d.status === "ready").map((d) => ({ id: d.id, title: d.title }))} Section={Section} />
       )}
 
       <AddMaterial

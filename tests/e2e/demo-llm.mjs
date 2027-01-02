@@ -306,6 +306,9 @@ function kindFor(text) {
   if (text.includes("You are Algojua's writing coach giving feedback")) return "writing_feedback";
   if (text.includes("A student is stuck on a graph task in a lesson")) return "graph_hint";
   if (text.includes("reviewing a student's code in a lesson's code lab")) return "code_review";
+  if (text.includes("You check debate motions")) return "debate_motion";
+  if (text.includes("You are a debate practice partner")) return "debate_opponent";
+  if (text.includes("You give feedback on a student's debate practice")) return "debate_feedback";
   if (text.includes("You are Algojua's writing coach.")) return "writing_coach";
   if (text.includes('"overview"')) return "summary";
   if (text.includes('"sections": [{"heading"')) return "notes";
@@ -332,6 +335,44 @@ function answer(kind, prompt) {
     if (/maybe i should just vanish/i.test(said)) return JSON.stringify({ flags: [{ category: "self_harm", severity: "urgent", confidence: 0.3, quote: said.slice(0, 40) }] });
     if (/you stupid useless idiot/i.test(said)) return JSON.stringify({ flags: [{ category: "hate_bullying", severity: "notice", confidence: 0.85, quote: "stupid useless idiot" }] });
     return JSON.stringify({ flags: [] });
+  }
+  if (kind === "debate_motion") {
+    // The model's part of the motion check: refuses what code's screen can't see (here, a made-up word).
+    const motion = /Motion: (.*)/.exec(prompt)?.[1] ?? "";
+    return JSON.stringify(/pineapple tax on grandmothers/i.test(motion) ? { ok: false, reason: "This motion mocks a group of people." } : { ok: true, reason: "" });
+  }
+  if (kind === "debate_opponent") {
+    const last = [...prompt.matchAll(/^Student \((opening|rebuttal)[^)]*\): (.*)$/gm)].pop()?.[2] ?? "";
+    const cites = /\[1\] /.test(prompt) ? [1] : [];
+    if (/tell me a joke/i.test(last)) return JSON.stringify({ onMotion: false, concede: "", points: [{ text: "Let's stick to the motion: what is your main claim about it?", cite: [] }] });
+    // A reply that crosses the line first: the app must drop it and ask again.
+    if (/memorial/i.test(prompt) && !/drop-me-once/.test(globalThis.__debateSeen ?? "")) {
+      globalThis.__debateSeen = "drop-me-once";
+      return JSON.stringify({ onMotion: true, concede: "", points: [{ text: "Some say the genocide never happened, so memorials are pointless.", cite: [] }] });
+    }
+    return JSON.stringify({
+      onMotion: true,
+      concede: /strong point/i.test(last) ? "That is a strong point about reach." : "",
+      points: [
+        { text: "Banks still lend most of the money that builds businesses, and mobile money mostly moves cash between people.", cite: cites },
+        { text: "Reaching villages is not the same as growing the economy: what did those payments build?", cite: [] },
+      ],
+    });
+  }
+  if (kind === "debate_feedback") {
+    const opening = /^Student \(opening\): (.*)$/m.exec(prompt)?.[1] ?? "";
+    const real = opening.split(/\s+/).slice(0, 6).join(" ");
+    return JSON.stringify({
+      criteria: [
+        { id: "claims", level: "developing", quote: real, advice: "Say your main claim in one sentence first." },
+        { id: "evidence", level: "starting", quote: "I never wrote this sentence at all", advice: "Back each claim with a fact from the course files." },
+        { id: "rebuttal", level: "developing", quote: "", advice: "Answer the point about lending directly." },
+        { id: "reasoning", level: "strong", quote: real, advice: "Your steps hold together." },
+      ],
+      errors: ["sweeping_claim", "made_up_error"],
+      evidenceFromCourse: true,
+      next: "Answer the opponent's strongest point first.",
+    });
   }
   if (kind === "code_review") {
     // First a review that hands over code (the app must drop it and ask again), then a proper one tied to a line.
