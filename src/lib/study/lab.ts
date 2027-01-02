@@ -2,6 +2,7 @@
 // lesson waits. Shared by the server (lesson checks, answer keys) and the browser.
 import { z } from "zod";
 import { colName, compileMath, evaluateSheet, ExprError, formatNumber, parseCellName } from "./expr";
+import { placeProblem } from "./place";
 
 const str = z.coerce.string().transform((s) => s.trim());
 const num = z.coerce.number().refine(Number.isFinite, "must be a number");
@@ -30,6 +31,18 @@ const taskSchema = z.object({
   cell: z.string().regex(/^[A-Za-z]{1,2}\d{1,3}$/).optional().catch(undefined),
   solution: str.pipe(z.string().max(200)).optional().catch(undefined),
   explain: str.pipe(z.string().max(300)).optional().catch(undefined),
+  /** Graph: a place task, checked exactly in code (place.ts): put a point at a root, a value, a slope, or set a slider. */
+  place: z
+    .object({
+      kind: z.enum(["root", "valueIs", "slopeIs", "through", "intersection"]),
+      point: z.string().regex(/^[A-Z]$/).optional().catch(undefined),
+      other: z.string().regex(/^[A-Z]$/).optional().catch(undefined),
+      param: z.string().regex(/^[a-wyzA-WYZ]$/).optional().catch(undefined),
+      target: num.optional().catch(undefined),
+      at: z.tuple([num, num]).optional().catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
 });
 
 /** A code test: an expression and the value it must give. An empty call checks what the program prints instead. */
@@ -42,7 +55,29 @@ const graphSchema = z.object({
   params: z.array(paramSchema).max(3).catch([]).default([]),
   xRange: z.tuple([num, num]).catch([-10, 10]).default([-10, 10]),
   yRange: z.tuple([num, num]).optional().catch(undefined),
-  points: z.array(z.object({ x: num, y: num, label: str.pipe(z.string().max(30)).optional() })).max(6).catch([]).default([]),
+  /** Points on the graph. Without an id, or with move "fixed", a point stays where the lesson put it (as before Jan 2). */
+  points: z
+    .array(
+      z.object({
+        id: z.string().regex(/^[A-Z]$/).optional().catch(undefined),
+        x: num,
+        y: num,
+        label: str.pipe(z.string().max(30)).optional(),
+        move: z.enum(["fixed", "free", "onCurve"]).catch("fixed").default("fixed"),
+        curve: z.coerce.number().int().min(0).max(2).optional().catch(undefined),
+      }),
+    )
+    .max(6)
+    .catch([])
+    .default([]),
+  /** The grid step a dragged point snaps to; about a fortieth of the graph when left out. */
+  snap: num.optional().catch(undefined),
+  /** Live readings under the graph: a point's coordinates, the slope or distance between two, a curve's value at a point. */
+  readings: z
+    .array(z.object({ kind: z.enum(["coords", "slope", "distance", "valueAt"]), of: z.array(z.string().regex(/^[A-Z]$/)).min(1).max(2), curve: z.coerce.number().int().min(0).max(2).optional().catch(undefined) }))
+    .max(4)
+    .catch([])
+    .default([]),
   editable: z.coerce.boolean().catch(true).default(true),
   task: taskSchema.nullish().catch(null),
 });
@@ -64,6 +99,14 @@ const codeSchema = z.object({
   tests: z.array(testSchema).max(6).catch([]).default([]),
   task: taskSchema.pick({ prompt: true, explain: true }).nullish().catch(null),
 });
+
+/** Where a student's movable points and sliders are, as the browser sends it (at most 20 numbers). */
+export const graphStateSchema = z
+  .object({
+    points: z.record(z.string().regex(/^[A-Z]$/), z.tuple([z.number().finite(), z.number().finite()])).default({}),
+    params: z.record(z.string().regex(/^[a-zA-Z]$/), z.number().finite()).default({}),
+  })
+  .refine((s) => Object.keys(s.points).length * 2 + Object.keys(s.params).length <= 20, "Too many values.");
 
 export const labRawSchema = z.discriminatedUnion("kind", [graphSchema, sheetSchema, codeSchema]);
 export type Lab = z.infer<typeof labRawSchema>;
@@ -319,10 +362,34 @@ export function normaliseLab(raw: unknown): Lab | null {
       if (lab.yRange && !(lab.yRange[1] > lab.yRange[0])) lab.yRange = undefined;
       lab.params = lab.params
         .filter((p) => p.max > p.min)
-        .map((p) => ({ ...p, value: Math.min(p.max, Math.max(p.min, p.value)), step: p.step && p.step > 0 ? p.step : (p.max - p.min) / 100 }));
+        .map((p) => {
+          const step = p.step && p.step > 0 ? p.step : (p.max - p.min) / 100;
+          // The starting value sits on the slider's own step, as the slider shows it and the placement check reads it.
+          const clamped = Math.min(p.max, Math.max(p.min, p.value));
+          const value = Math.min(p.max, Math.max(p.min, Math.round((clamped - p.min) / step) * step + p.min));
+          return { ...p, value: Math.round(value * 1e9) / 1e9, step };
+        });
       const names = ["x", ...lab.params.map((p) => p.name)];
       const fns = lab.functions.map((f) => compileMath(f.expr, names));
-      if (lab.task) {
+      // Movable points need a name; a point sliding on a curve that isn't there slides on the first one.
+      lab.points = lab.points.map((p) => ({
+        ...p,
+        move: p.id ? p.move : "fixed",
+        curve: p.move === "onCurve" ? (p.curve !== undefined && p.curve < lab.functions.length ? p.curve : 0) : undefined,
+      }));
+      if (lab.snap !== undefined && !(lab.snap > 0 && lab.snap <= (x1 - x0) / 4)) lab.snap = undefined;
+      const ids = new Set(lab.points.map((p) => p.id).filter(Boolean));
+      lab.readings = lab.readings.filter((r) => r.of.every((id) => ids.has(id)) && (r.kind === "coords" || r.kind === "valueAt" ? r.of.length >= 1 : r.of.length === 2));
+      if (lab.task?.place) {
+        // A place task is checked by placement, not by a number: no answer key from atX. The formulas stay as the
+        // lesson wrote them, since the server checks against those.
+        lab.task = { ...lab.task, atX: undefined, answer: undefined };
+        lab.editable = false;
+      }
+      // Reject a lab whose movable points clash with its sliders or whose place task has no answer inside the graph.
+      // Labs with only fixed points are left as they were before movable points existed.
+      if ((lab.task?.place || lab.points.some((p) => p.move !== "fixed")) && placeProblem(lab)) return null;
+      if (lab.task && !lab.task.place) {
         if (lab.task.atX !== undefined) {
           const vars = Object.fromEntries([["x", lab.task.atX], ...lab.params.map((p) => [p.name, p.value])]);
           const y = fns[0](vars);
@@ -334,6 +401,7 @@ export function normaliseLab(raw: unknown): Lab | null {
       return lab;
     }
     if (lab.kind === "sheet") {
+      if (lab.task?.place) lab.task = { ...lab.task, place: undefined };
       // Keep only cells inside the grid.
       lab.cells = Object.fromEntries(
         Object.entries(lab.cells)
@@ -728,6 +796,8 @@ export function labGuide(): string {
     "params":[{"name": one letter (not x),"min":number,"max":number,"value":number}] (0-3 sliders),"xRange":[min,max],
     "points"?:[{"x","y","label"}],"task":{"prompt": what to find with the graph,"atX": x value whose y they must read off (the answer is computed for you),"unit"?:string,"explain": one sentence}}
      Use for functions, rates of change, motion, supply and demand, growth and decay.
+     For roots, gradients, linear models or break-even, the student can instead MOVE a point: give "points" with "id" (one capital letter, not a slider's letter),"move":"onCurve" (slides along "curve", an index into functions) or "free", and "readings"?:[{"kind":"coords"|"slope"|"distance"|"valueAt","of":[point ids, 1 or 2],"curve"?:0}], and a task with "place" instead of "atX":
+       "place":{"kind":"root","point":"P"} (drag P to where the first curve crosses zero), {"kind":"valueIs","point":"P","target":number}, {"kind":"slopeIs","point":"P","other":"Q","target":number}, {"kind":"through","param":"a","at":[x,y]} (set slider a so the graph passes through (x,y)), or {"kind":"intersection","point":"P"} (two functions). The answer must lie inside xRange; start the point away from it. Algojua checks the placement itself. At most one place task per section.
    {"kind":"sheet","title":string,"cols":2-6,"rows":2-14,"cells":{"A1":"Item","B1":"Cost","A2":"Rent","B2":"50000",...},
     "task":{"prompt": what to work out,"cell": the empty cell where the student writes the formula or number,"solution": the right formula for that cell, like "=SUM(B2:B5)","unit"?:string,"explain": one sentence}}
      Use for budgets, accounting, statistics, percentages, tables of numbers. "cells" is an object keyed by cell name; numbers are plain digits ("50000", "0.15"), with units and % in the heading, not in the cell. Formulas: + - * / ^ %, SUM, AVERAGE, MIN, MAX, COUNT, MEDIAN, ROUND (no IF, VLOOKUP or other functions).

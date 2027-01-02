@@ -47,6 +47,8 @@ export interface LabOutcome {
   total?: number;
   /** A short note of what they did (their formula, code or sheet), for the tutor's memory. */
   work?: string;
+  /** Graph place tasks: where the points and sliders were, for the server's own check. */
+  state?: { points: Record<string, [number, number]>; params: Record<string, number> };
 }
 
 export type Status = "intro" | "playing" | "paused" | "asking" | "waiting" | "done";
@@ -468,6 +470,11 @@ export function labFeedback(lab: Lab, o: LabOutcome): string {
     return `${o.passed ?? 0} of ${o.total ?? 0} tests pass, so not quite yet.${why} You can keep working on it in the lab.`;
   }
   const t = lab.task;
+  if (lab.kind === "graph" && t?.place) {
+    // The lab itself showed the exact check; the tutor says how it went and why, without reading out the spot.
+    const why = t.explain ? ` ${sentence(t.explain, false)}` : "";
+    return o.status === "right" ? `That's right.${why}` : `Not quite yet.${why} You can keep trying it on the graph.`;
+  }
   if (!t || t.answer === undefined) return "";
   const ans = labAnswerText(t, formatAnswer);
   const why = t.explain ? ` ${sentence(t.explain, false)}` : "";

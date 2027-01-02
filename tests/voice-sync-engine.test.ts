@@ -256,7 +256,7 @@ describe("a voice that never starts doesn't stop the lesson", () => {
   it("waits on a lab step instead of skipping it", () => {
     const withLab: WhiteboardContent = {
       title: "T",
-      sections: [{ title: "A", steps: [{ say: "Try it on the graph below.", board: [], mark: null, pages: [], lab: { kind: "graph", title: "Line", functions: [{ expr: "2*x+1" }], params: [], xRange: [-5, 5], points: [], editable: true, task: { prompt: "y at 3?", atX: 3 } } }, { say: "Next.", board: [], mark: null, pages: [] }] }],
+      sections: [{ title: "A", steps: [{ say: "Try it on the graph below.", board: [], mark: null, pages: [], lab: { kind: "graph", title: "Line", functions: [{ expr: "2*x+1" }], params: [], xRange: [-5, 5], points: [], readings: [], editable: true, task: { prompt: "y at 3?", atX: 3 } } }, { say: "Next.", board: [], mark: null, pages: [] }] }],
     };
     const n = manualNarrator();
     const e = new LessonEngine(withLab, { narrator: n.narrator });

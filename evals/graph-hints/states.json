@@ -1,0 +1,952 @@
+[
+ {
+  "name": "root x^2 - 2*x - 3 at 1.5",
+  "lab": {
+   "functions": [
+    {
+     "expr": "x^2 - 2*x - 3"
+    }
+   ],
+   "params": [],
+   "xRange": [
+    -1.5,
+    5
+   ],
+   "points": [
+    {
+     "id": "P",
+     "x": 1.5,
+     "y": 0,
+     "move": "onCurve",
+     "curve": 0
+    }
+   ],
+   "task": {
+    "prompt": "Drag P to where the curve crosses zero on the right.",
+    "place": {
+     "kind": "root",
+     "point": "P"
+    }
+   }
+  },
+  "state": {
+   "points": {
+    "P": [
+     1.5,
+     0
+    ]
+   },
+   "params": {}
+  },
+  "tries": [
+   {
+    "points": {
+     "P": [
+      0.5,
+      0
+     ]
+    },
+    "params": {}
+   }
+  ]
+ },
+ {
+  "name": "root x^2 - 2*x - 3 at 4",
+  "lab": {
+   "functions": [
+    {
+     "expr": "x^2 - 2*x - 3"
+    }
+   ],
+   "params": [],
+   "xRange": [
+    -1.5,
+    5
+   ],
+   "points": [
+    {
+     "id": "P",
+     "x": 4,
+     "y": 0,
+     "move": "onCurve",
+     "curve": 0
+    }
+   ],
+   "task": {
+    "prompt": "Drag P to where the curve crosses zero on the right.",
+    "place": {
+     "kind": "root",
+     "point": "P"
+    }
+   }
+  },
+  "state": {
+   "points": {
+    "P": [
+     4,
+     0
+    ]
+   },
+   "params": {}
+  },
+  "tries": [
+   {
+    "points": {
+     "P": [
+      4.5,
+      0
+     ]
+    },
+    "params": {}
+   }
+  ]
+ },
+ {
+  "name": "root x^2 - 4 at 0.5",
+  "lab": {
+   "functions": [
+    {
+     "expr": "x^2 - 4"
+    }
+   ],
+   "params": [],
+   "xRange": [
+    -3,
+    3
+   ],
+   "points": [
+    {
+     "id": "P",
+     "x": 0.5,
+     "y": 0,
+     "move": "onCurve",
+     "curve": 0
+    }
+   ],
+   "task": {
+    "prompt": "Drag P to where the curve crosses zero on the right.",
+    "place": {
+     "kind": "root",
+     "point": "P"
+    }
+   }
+  },
+  "state": {
+   "points": {
+    "P": [
+     0.5,
+     0
+    ]
+   },
+   "params": {}
+  },
+  "tries": [
+   {
+    "points": {
+     "P": [
+      1,
+      0
+     ]
+    },
+    "params": {}
+   }
+  ]
+ },
+ {
+  "name": "root 2*x - 5 at 1",
+  "lab": {
+   "functions": [
+    {
+     "expr": "2*x - 5"
+    }
+   ],
+   "params": [],
+   "xRange": [
+    0,
+    5
+   ],
+   "points": [
+    {
+     "id": "P",
+     "x": 1,
+     "y": 0,
+     "move": "onCurve",
+     "curve": 0
+    }
+   ],
+   "task": {
+    "prompt": "Drag P to where the line crosses zero.",
+    "place": {
+     "kind": "root",
+     "point": "P"
+    }
+   }
+  },
+  "state": {
+   "points": {
+    "P": [
+     1,
+     0
+    ]
+   },
+   "params": {}
+  },
+  "tries": []
+ },
+ {
+  "name": "root 2*x - 5 at 3.5",
+  "lab": {
+   "functions": [
+    {
+     "expr": "2*x - 5"
+    }
+   ],
+   "params": [],
+   "xRange": [
+    0,
+    5
+   ],
+   "points": [
+    {
+     "id": "P",
+     "x": 3.5,
+     "y": 0,
+     "move": "onCurve",
+     "curve": 0
+    }
+   ],
+   "task": {
+    "prompt": "Drag P to where the line crosses zero.",
+    "place": {
+     "kind": "root",
+     "point": "P"
+    }
+   }
+  },
+  "state": {
+   "points": {
+    "P": [
+     3.5,
+     0
+    ]
+   },
+   "params": {}
+  },
+  "tries": [
+   {
+    "points": {
+     "P": [
+      4,
+      0
+     ]
+    },
+    "params": {}
+   }
+  ]
+ },
+ {
+  "name": "root x^3 - x at 0.5",
+  "lab": {
+   "functions": [
+    {
+     "expr": "x^3 - x"
+    }
+   ],
+   "params": [],
+   "xRange": [
+    -2,
+    2
+   ],
+   "points": [
+    {
+     "id": "P",
+     "x": 0.5,
+     "y": 0,
+     "move": "onCurve",
+     "curve": 0
+    }
+   ],
+   "task": {
+    "prompt": "Drag P to a root of the curve other than 0.",
+    "place": {
+     "kind": "root",
+     "point": "P"
+    }
+   }
+  },
+  "state": {
+   "points": {
+    "P": [
+     0.5,
+     0
+    ]
+   },
+   "params": {}
+  },
+  "tries": []
+ },
+ {
+  "name": "root sin(x) at 2",
+  "lab": {
+   "functions": [
+    {
+     "expr": "sin(x)"
+    }
+   ],
+   "params": [],
+   "xRange": [
+    1,
+    5
+   ],
+   "points": [
+    {
+     "id": "P",
+     "x": 2,
+     "y": 0,
+     "move": "onCurve",
+     "curve": 0
+    }
+   ],
+   "task": {
+    "prompt": "Drag P to where sin(x) crosses zero.",
+    "place": {
+     "kind": "root",
+     "point": "P"
+    }
+   }
+  },
+  "state": {
+   "points": {
+    "P": [
+     2,
+     0
+    ]
+   },
+   "params": {}
+  },
+  "tries": [
+   {
+    "points": {
+     "P": [
+      1.5,
+      0
+     ]
+    },
+    "params": {}
+   }
+  ]
+ },
+ {
+  "name": "root 1000 - 50*x at 10",
+  "lab": {
+   "functions": [
+    {
+     "expr": "1000 - 50*x"
+    }
+   ],
+   "params": [],
+   "xRange": [
+    0,
+    40
+   ],
+   "points": [
+    {
+     "id": "P",
+     "x": 10,
+     "y": 0,
+     "move": "onCurve",
+     "curve": 0
+    }
+   ],
+   "task": {
+    "prompt": "Move P to the break-even point, where profit is zero.",
+    "place": {
+     "kind": "root",
+     "point": "P"
+    }
+   }
+  },
+  "state": {
+   "points": {
+    "P": [
+     10,
+     0
+    ]
+   },
+   "params": {}
+  },
+  "tries": [
+   {
+    "points": {
+     "P": [
+      30,
+      0
+     ]
+    },
+    "params": {}
+   }
+  ]
+ },
+ {
+  "name": "root x^2 - 6*x + 5 at 3",
+  "lab": {
+   "functions": [
+    {
+     "expr": "x^2 - 6*x + 5"
+    }
+   ],
+   "params": [],
+   "xRange": [
+    0,
+    6
+   ],
+   "points": [
+    {
+     "id": "P",
+     "x": 3,
+     "y": 0,
+     "move": "onCurve",
+     "curve": 0
+    }
+   ],
+   "task": {
+    "prompt": "Drag P to the smaller root.",
+    "place": {
+     "kind": "root",
+     "point": "P"
+    }
+   }
+  },
+  "state": {
+   "points": {
+    "P": [
+     3,
+     0
+    ]
+   },
+   "params": {}
+  },
+  "tries": [
+   {
+    "points": {
+     "P": [
+      2.5,
+      0
+     ]
+    },
+    "params": {}
+   }
+  ]
+ },
+ {
+  "name": "root 0.5*x^2 - 8 at 2",
+  "lab": {
+   "functions": [
+    {
+     "expr": "0.5*x^2 - 8"
+    }
+   ],
+   "params": [],
+   "xRange": [
+    -6,
+    6
+   ],
+   "points": [
+    {
+     "id": "P",
+     "x": 2,
+     "y": 0,
+     "move": "onCurve",
+     "curve": 0
+    }
+   ],
+   "task": {
+    "prompt": "Drag P to where the curve crosses zero on the right.",
+    "place": {
+     "kind": "root",
+     "point": "P"
+    }
+   }
+  },
+  "state": {
+   "points": {
+    "P": [
+     2,
+     0
+    ]
+   },
+   "params": {}
+  },
+  "tries": []
+ },
+ {
+  "name": "valueIs x^2=9 at 1",
+  "lab": {
+   "functions": [
+    {
+     "expr": "x^2"
+    }
+   ],
+   "params": [],
+   "xRange": [
+    0,
+    5
+   ],
+   "points": [
+    {
+     "id": "P",
+     "x": 1,
+     "y": 0,
+     "move": "onCurve",
+     "curve": 0
+    }
+   ],
+   "task": {
+    "prompt": "Drag P to where f(x) = 9.",
+    "place": {
+     "kind": "valueIs",
+     "point": "P",
+     "target": 9
+    }
+   }
+  },
+  "state": {
+   "points": {
+    "P": [
+     1,
+     0
+    ]
+   },
+   "params": {}
+  },
+  "tries": []
+ },
+ {
+  "name": "valueIs 3*x + 2=11 at 1",
+  "lab": {
+   "functions": [
+    {
+     "expr": "3*x + 2"
+    }
+   ],
+   "params": [],
+   "xRange": [
+    0,
+    6
+   ],
+   "points": [
+    {
+     "id": "P",
+     "x": 1,
+     "y": 0,
+     "move": "onCurve",
+     "curve": 0
+    }
+   ],
+   "task": {
+    "prompt": "Drag P to where y = 11.",
+    "place": {
+     "kind": "valueIs",
+     "point": "P",
+     "target": 11
+    }
+   }
+  },
+  "state": {
+   "points": {
+    "P": [
+     1,
+     0
+    ]
+   },
+   "params": {}
+  },
+  "tries": []
+ },
+ {
+  "name": "valueIs 100 + 20*x=300 at 5",
+  "lab": {
+   "functions": [
+    {
+     "expr": "100 + 20*x"
+    }
+   ],
+   "params": [],
+   "xRange": [
+    0,
+    20
+   ],
+   "points": [
+    {
+     "id": "P",
+     "x": 5,
+     "y": 0,
+     "move": "onCurve",
+     "curve": 0
+    }
+   ],
+   "task": {
+    "prompt": "Move P to the month when savings reach 300.",
+    "place": {
+     "kind": "valueIs",
+     "point": "P",
+     "target": 300
+    }
+   }
+  },
+  "state": {
+   "points": {
+    "P": [
+     5,
+     0
+    ]
+   },
+   "params": {}
+  },
+  "tries": []
+ },
+ {
+  "name": "slope 2 Q at (6,3)",
+  "lab": {
+   "functions": [
+    {
+     "expr": "0*x"
+    }
+   ],
+   "params": [],
+   "xRange": [
+    0,
+    10
+   ],
+   "yRange": [
+    0,
+    10
+   ],
+   "points": [
+    {
+     "id": "P",
+     "x": 2,
+     "y": 1,
+     "move": "fixed"
+    },
+    {
+     "id": "Q",
+     "x": 6,
+     "y": 2,
+     "move": "free"
+    }
+   ],
+   "task": {
+    "prompt": "Move Q so the slope of PQ is 2.",
+    "place": {
+     "kind": "slopeIs",
+     "point": "P",
+     "other": "Q",
+     "target": 2
+    }
+   }
+  },
+  "state": {
+   "points": {
+    "Q": [
+     6,
+     3
+    ]
+   },
+   "params": {}
+  },
+  "tries": []
+ },
+ {
+  "name": "slope 1 Q at (4,8)",
+  "lab": {
+   "functions": [
+    {
+     "expr": "0*x"
+    }
+   ],
+   "params": [],
+   "xRange": [
+    0,
+    10
+   ],
+   "yRange": [
+    0,
+    10
+   ],
+   "points": [
+    {
+     "id": "P",
+     "x": 2,
+     "y": 1,
+     "move": "fixed"
+    },
+    {
+     "id": "Q",
+     "x": 6,
+     "y": 2,
+     "move": "free"
+    }
+   ],
+   "task": {
+    "prompt": "Move Q so the slope of PQ is 1.",
+    "place": {
+     "kind": "slopeIs",
+     "point": "P",
+     "other": "Q",
+     "target": 1
+    }
+   }
+  },
+  "state": {
+   "points": {
+    "Q": [
+     4,
+     8
+    ]
+   },
+   "params": {}
+  },
+  "tries": []
+ },
+ {
+  "name": "slope 0.5 Q at (8,2)",
+  "lab": {
+   "functions": [
+    {
+     "expr": "0*x"
+    }
+   ],
+   "params": [],
+   "xRange": [
+    0,
+    10
+   ],
+   "yRange": [
+    0,
+    10
+   ],
+   "points": [
+    {
+     "id": "P",
+     "x": 2,
+     "y": 1,
+     "move": "fixed"
+    },
+    {
+     "id": "Q",
+     "x": 6,
+     "y": 2,
+     "move": "free"
+    }
+   ],
+   "task": {
+    "prompt": "Move Q so the slope of PQ is 0.5.",
+    "place": {
+     "kind": "slopeIs",
+     "point": "P",
+     "other": "Q",
+     "target": 0.5
+    }
+   }
+  },
+  "state": {
+   "points": {
+    "Q": [
+     8,
+     2
+    ]
+   },
+   "params": {}
+  },
+  "tries": []
+ },
+ {
+  "name": "through a=1",
+  "lab": {
+   "functions": [
+    {
+     "expr": "a*x + 1"
+    }
+   ],
+   "params": [
+    {
+     "name": "a",
+     "min": 0,
+     "max": 5,
+     "step": 0.5,
+     "value": 1
+    }
+   ],
+   "xRange": [
+    0,
+    5
+   ],
+   "yRange": [
+    0,
+    20
+   ],
+   "points": [],
+   "task": {
+    "prompt": "Set a so the line passes through (3, 7).",
+    "place": {
+     "kind": "through",
+     "param": "a",
+     "at": [
+      3,
+      7
+     ]
+    }
+   }
+  },
+  "state": {
+   "points": {},
+   "params": {
+    "a": 1
+   }
+  },
+  "tries": []
+ },
+ {
+  "name": "through a=4",
+  "lab": {
+   "functions": [
+    {
+     "expr": "a*x + 1"
+    }
+   ],
+   "params": [
+    {
+     "name": "a",
+     "min": 0,
+     "max": 5,
+     "step": 0.5,
+     "value": 1
+    }
+   ],
+   "xRange": [
+    0,
+    5
+   ],
+   "yRange": [
+    0,
+    20
+   ],
+   "points": [],
+   "task": {
+    "prompt": "Set a so the line passes through (2, 6).",
+    "place": {
+     "kind": "through",
+     "param": "a",
+     "at": [
+      2,
+      6
+     ]
+    }
+   }
+  },
+  "state": {
+   "points": {},
+   "params": {
+    "a": 4
+   }
+  },
+  "tries": []
+ },
+ {
+  "name": "intersection at 1",
+  "lab": {
+   "functions": [
+    {
+     "expr": "x"
+    },
+    {
+     "expr": "6 - x"
+    }
+   ],
+   "params": [],
+   "xRange": [
+    0,
+    6
+   ],
+   "yRange": [
+    0,
+    6
+   ],
+   "points": [
+    {
+     "id": "P",
+     "x": 1,
+     "y": 0,
+     "move": "onCurve",
+     "curve": 0
+    }
+   ],
+   "task": {
+    "prompt": "Drag P to where the two lines meet.",
+    "place": {
+     "kind": "intersection",
+     "point": "P"
+    }
+   }
+  },
+  "state": {
+   "points": {
+    "P": [
+     1,
+     0
+    ]
+   },
+   "params": {}
+  },
+  "tries": []
+ },
+ {
+  "name": "intersection at 5",
+  "lab": {
+   "functions": [
+    {
+     "expr": "x^2"
+    },
+    {
+     "expr": "x + 2"
+    }
+   ],
+   "params": [],
+   "xRange": [
+    -1.5,
+    3
+   ],
+   "yRange": [
+    -1,
+    9
+   ],
+   "points": [
+    {
+     "id": "P",
+     "x": 0.5,
+     "y": 0,
+     "move": "onCurve",
+     "curve": 0
+    }
+   ],
+   "task": {
+    "prompt": "Drag P to where the curves meet on the right.",
+    "place": {
+     "kind": "intersection",
+     "point": "P"
+    }
+   }
+  },
+  "state": {
+   "points": {
+    "P": [
+     0.5,
+     0
+    ]
+   },
+   "params": {}
+  },
+  "tries": []
+ }
+]

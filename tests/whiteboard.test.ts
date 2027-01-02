@@ -490,7 +490,7 @@ describe("labs in the lesson", () => {
   const labLesson = (): WhiteboardContent => ({
     title: "T",
     sections: [{ title: "Lines", steps: [
-      { say: "Try it on the graph.", board: [], mark: null, pages: [], lab: { kind: "graph", title: "Line", functions: [{ expr: "2*x+1" }], params: [], xRange: [-5, 5], points: [], editable: true, task: { prompt: "y at 3?", answer: 7, tolerance: 0.01, explain: "2 times 3 plus 1." } } },
+      { say: "Try it on the graph.", board: [], mark: null, pages: [], lab: { kind: "graph", title: "Line", functions: [{ expr: "2*x+1" }], params: [], xRange: [-5, 5], points: [], readings: [], editable: true, task: { prompt: "y at 3?", answer: 7, tolerance: 0.01, explain: "2 times 3 plus 1." } } },
       { say: "Next part.", board: [], mark: null, pages: [] },
     ] }],
   });

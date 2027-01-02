@@ -1,11 +1,13 @@
 "use client";
-import { useRef } from "react";
-import { Check, CheckCircle2, LineChart, Table2, Terminal, X } from "lucide-react";
+import { useContext, useRef, useState } from "react";
+import { Check, CheckCircle2, LineChart, MessageCircleQuestion, Table2, Terminal, X } from "lucide-react";
 import { checkLabAnswer, labAnswerText, type Lab } from "@/lib/study/lab";
+import { checkPlacement, type GraphState } from "@/lib/study/place";
+import { LabAskContext } from "./labAsk";
 import { formatNumber } from "@/lib/study/expr";
 import type { LabOutcome } from "@/components/study/whiteboard/lesson";
 import { Button, cn } from "@/components/ui";
-import { GraphLab, type GraphWork } from "./GraphLab";
+import { GraphLab, startPoints, type GraphWork } from "./GraphLab";
 import { SheetLab } from "./SheetLab";
 import { CodeLab } from "./CodeLab";
 import type { RunResult } from "./runCode";
@@ -30,6 +32,44 @@ export default function LabCard({ lab, live, outcome, onFinish }: { lab: Lab; li
   const sheetCell = lab.kind === "sheet" && lab.task?.cell ? lab.task.cell : null;
   const hasAnswer = lab.kind !== "code" && task?.answer !== undefined;
   const finished = !!outcome;
+  // Graph place tasks: the student moves points until the exact check in code says yes; tries are kept for the hint.
+  const place = lab.kind === "graph" ? lab.task?.place : undefined;
+  const [gstate, setGState] = useKeptState<GraphState | null>(`${key}::gstate`, () => null);
+  const [tries, setTries] = useKeptState<GraphState[]>(`${key}::tries`, () => []);
+  const [said, setSaid] = useKeptState<{ ok: boolean; message: string } | null>(`${key}::said`, () => null);
+  const [hint, setHint] = useKeptState<string | null>(`${key}::hint`, () => null);
+  const [asking, setAsking] = useState(false);
+  const askCtx = useContext(LabAskContext);
+  const stateNow = (): GraphState =>
+    gstate ?? (lab.kind === "graph" ? { points: startPoints(lab), params: Object.fromEntries(lab.params.map((p) => [p.name, p.value])) } : { points: {}, params: {} });
+  const checkPlace = () => {
+    if (lab.kind !== "graph" || !place) return;
+    const state = stateNow();
+    const r = checkPlacement(lab, state);
+    if (!r) return;
+    setSaid({ ok: r.ok, message: r.message });
+    if (!r.counts) return;
+    if (r.ok) onFinish({ status: "right", work: r.work, state });
+    else setTries((t) => [...t, state].slice(-5));
+  };
+  const askAboutGraph = async () => {
+    if (!askCtx) return;
+    setAsking(true);
+    try {
+      setHint(await askCtx.ask(askCtx.step, stateNow(), tries.slice(-3)));
+    } catch (e) {
+      setHint(e instanceof Error && e.message ? `I couldn't get a hint just now (${e.message}). Try again in a moment.` : "I couldn't get a hint just now. Try again in a moment.");
+    } finally {
+      setAsking(false);
+    }
+  };
+  const giveUp = () => {
+    if (lab.kind !== "graph") return;
+    const state = stateNow();
+    const r = checkPlacement(lab, state);
+    // The server decides from the positions either way; the words the tutor says match what it will record.
+    onFinish({ status: r?.ok && r.counts ? "right" : "wrong", work: r?.work, state });
+  };
 
   const submit = () => {
     if (!task || task.answer === undefined || lab.kind === "code") return;
@@ -85,6 +125,13 @@ export default function LabCard({ lab, live, outcome, onFinish }: { lab: Lab; li
         {lab.kind === "graph" && (
           <GraphLab
             lab={lab}
+            initial={gstate}
+            locked={!!place && finished && outcome?.status === "right"}
+            slidersFixed={!!place && place.kind !== "through"}
+            onState={(s) => {
+              setGState(s);
+              setSaid(null);
+            }}
             onChange={(w: GraphWork) => {
               setWork(`${w.exprs.join("; ")}${Object.keys(w.params).length ? ` with ${Object.entries(w.params).map(([k, v]) => `${k}=${formatNumber(v)}`).join(", ")}` : ""}`);
             }}
@@ -114,7 +161,41 @@ export default function LabCard({ lab, live, outcome, onFinish }: { lab: Lab; li
         )}
       </div>
 
-      {live && !finished && (
+      {place && said && (
+        <p role="status" data-place-feedback={said.ok ? "right" : "wrong"} className={cn("mt-3 rounded-xl px-3.5 py-2.5 text-[13.5px] text-ink", said.ok ? "border border-moss/30 bg-lime/35" : "border border-coral/40 bg-coral/10")}>
+          {said.message}
+        </p>
+      )}
+      {place && hint && (
+        <div className="mt-3 flex items-start gap-2 rounded-xl border border-line bg-cream px-3.5 py-2.5 text-[14px] text-ink" data-graph-hint="">
+          <MessageCircleQuestion className="mt-0.5 size-4 shrink-0 text-moss" strokeWidth={1.75} />
+          <p>{hint}</p>
+        </div>
+      )}
+
+      {live && !finished && place && (
+        <div ref={footer} className="mt-3 flex flex-wrap items-center gap-2">
+          <Button variant="primary" onClick={checkPlace} className="h-11 sm:pointer-fine:h-10">
+            Check
+          </Button>
+          {tries.length >= 1 && askCtx && (
+            <Button variant="outline" loading={asking} onClick={() => void askAboutGraph()} icon={<MessageCircleQuestion className="size-4" />} className="h-11 sm:pointer-fine:h-10">
+              Ask about my graph
+            </Button>
+          )}
+          {tries.length >= 2 && (
+            <Button variant="ghost" onClick={giveUp} className="h-11 sm:pointer-fine:h-10">
+              Move on
+            </Button>
+          )}
+          <Button variant="ghost" onClick={() => onFinish({ status: "skipped" })} className="h-11 sm:pointer-fine:h-10">
+            Skip
+          </Button>
+          <span className="w-full text-[12px] text-muted">Drag the point, or select it and use the arrow keys.</span>
+        </div>
+      )}
+
+      {live && !finished && !place && (
         <div ref={footer} className="mt-3 flex flex-wrap items-center gap-2">
           {hasAnswer && (
             <>
@@ -153,7 +234,7 @@ export default function LabCard({ lab, live, outcome, onFinish }: { lab: Lab; li
         </div>
       )}
 
-      {finished && outcome.status !== "skipped" && (outcome.status === "right" || outcome.status === "wrong") && (
+      {finished && !place && outcome.status !== "skipped" && (outcome.status === "right" || outcome.status === "wrong") && (
         <div role="status" className={cn("mt-3 flex items-start gap-2 rounded-xl px-3.5 py-2.5 text-[13.5px] text-ink", outcome.status === "right" ? "border border-moss/30 bg-lime/35" : "border border-coral/40 bg-coral/15")} data-lab-outcome={outcome.status}>
           {outcome.status === "right" ? <Check className="mt-0.5 size-4 shrink-0 text-moss" strokeWidth={1.75} /> : <X className="mt-0.5 size-4 shrink-0 text-coral" strokeWidth={1.75} />}
           <p>

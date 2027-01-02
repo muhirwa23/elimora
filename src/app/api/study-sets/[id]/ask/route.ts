@@ -12,6 +12,8 @@ import { memoryForTurn, recordTurn, safely } from "@/lib/memory";
 import { answerSteps, echoesBoard } from "@/lib/study/ask";
 import { assertTutorAllowed } from "@/lib/integrity";
 import { HINTS_ONLY_RULES } from "@/lib/tutor";
+import { graphStateSchema, normaliseLab } from "@/lib/study/lab";
+import { graphHint } from "@/lib/study/graph-hint";
 import { checkStudentText } from "@/lib/safety/check";
 import { activePause } from "@/lib/safety/people";
 import { PAUSED_TITLE } from "@/lib/safety/replies";
@@ -19,7 +21,13 @@ import { PAUSED_TITLE } from "@/lib/safety/replies";
 // A busy model can be slow; the call itself gives up after 75 seconds and tries the backup model first.
 export const maxDuration = 120;
 
-const body = z.object({ question: z.string().trim().min(1).max(1000), sectionTitle: z.string().max(200).optional(), recent: z.string().max(3000).optional() });
+const body = z.object({
+  question: z.string().trim().min(1).max(1000),
+  sectionTitle: z.string().max(200).optional(),
+  recent: z.string().max(3000).optional(),
+  /** "Ask about my graph": which lab, where the student's points are now, and up to 3 earlier tries. */
+  graph: z.object({ step: z.string().regex(/^s\d{1,3}-\d{1,3}$/), state: graphStateSchema, tries: z.array(graphStateSchema).max(3).default([]) }).optional(),
+});
 const answerSchema = z.object({ steps: z.array(whiteboardStepSchema).min(1).max(3) });
 
 /** A question asked in the middle of a whiteboard lesson becomes one or two extra board steps. */
@@ -27,7 +35,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/as
   const user = await requireUser();
   const { id } = await ctx.params;
   const input = body.parse(await readJson(req));
-  const [set] = await db()<{ spaceId: string; documentId: string; kind: string }[]>`select space_id, document_id, kind from study_sets where id = ${id}`;
+  const [set] = await db()<{ spaceId: string; documentId: string; kind: string; content: { sections?: { steps?: { lab?: unknown }[] }[] } | null }[]>`select space_id, document_id, kind, content from study_sets where id = ${id}`;
   if (!set || set.kind !== "whiteboard") throw notFound();
   const { space } = await studySetAccess(user, set, id);
   if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent first.");
@@ -50,6 +58,18 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/as
   });
   if (safety.action === "reply" && safety.reply) {
     return Response.json({ steps: [{ say: safety.reply, board: [{ id: `q${Date.now()}`, type: "note", text: safety.reply }], mark: null, pages: [] }], safety: { severity: safety.severity } });
+  }
+  if (input.graph) {
+    // The lab is read from the lesson itself, not from the browser; the student's points are placed by its rules.
+    const [si, ti] = input.graph.step.slice(1).split("-").map(Number);
+    const lab = normaliseLab(set.content?.sections?.[si]?.steps?.[ti]?.lab ?? null);
+    if (!lab || lab.kind !== "graph" || !lab.task?.place) throw new HttpError(400, "That graph task isn't in this lesson.", "no_lab");
+    if (!provider) return Response.json({ steps: [{ say: "Hints aren't available right now. Look at what the check said about your point, and which way it should move.", board: [], mark: null, pages: [] }] });
+    const say = await graphHint(provider, { institutionId: space.institutionId, userId: user.id }, lab, input.graph.state, input.graph.tries, tutor === "hints").catch((err) => {
+      console.error("graph hint failed", err);
+      throw new HttpError(502, friendlyAiError(err), "ai_failed");
+    });
+    return Response.json({ steps: [{ say, board: [], mark: null, pages: [] }] });
   }
   const passages = await searchPassages({ spaceId: set.spaceId, query: input.question + " " + (input.sectionTitle ?? ""), documentIds: [set.documentId], limit: 5, provider, institutionId: space.institutionId });
   if (!provider) {

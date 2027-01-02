@@ -16,6 +16,10 @@ export function safeMistakeText(raw: string | null | undefined): string | null {
   if (/^Said (true|false) when it is (true|false)\.$/.test(text)) return text;
   if (/^Left it blank; (the answer is "[\s\S]*"|it is (true|false))\.$/.test(text)) return text;
   if (/^Code passed \d+ of \d+ tests in the lab\.$/.test(text)) return text;
+  // Graph place tasks: written by the app from the positions it checked (numbers and a point's letter only).
+  if (/^Placed [A-Z] at \(-?[\d.,]+, -?[\d.,]+\) in the graph lab\.$/.test(text)) return text;
+  if (/^Set [a-zA-Z] to -?[\d.,]+ in the graph lab\.$/.test(text)) return text;
+  if (text === "Didn't place the point in the graph lab.") return text;
   // The student's own typed answer is dropped; the right answer (the question's key) stays.
   const fill = /^Wrote "[\s\S]*" instead of ("[^"]*")\.$/.exec(text);
   if (fill) return `Wrote a different answer instead of ${fill[1]}.`;

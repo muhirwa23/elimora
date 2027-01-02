@@ -132,6 +132,47 @@ const labLesson = {
   ],
 };
 
+// Guide 06: points the student drags. The first section's lab can't be solved (no root inside the graph), so the
+// lesson is kept without it; the other two are a root to find and a slope to make.
+const placeLesson = {
+  title: "Roots and slopes",
+  sections: [
+    {
+      title: "A curve that never crosses",
+      steps: [
+        { say: "Some curves never cross the x axis.", board: [{ id: "n1", type: "text", text: "y = x squared plus 5" }], mark: null, pages: [1] },
+        { say: "Try to find where it crosses.", board: [], mark: null, pages: [1], lab: { kind: "graph", title: "No root", functions: [{ expr: "x^2 + 5" }], xRange: [-3, 3], points: [{ id: "P", x: 1, y: 0, move: "onCurve" }], task: { prompt: "Drag P to where the curve crosses zero.", place: { kind: "root", point: "P" } } } },
+      ],
+    },
+    {
+      title: "Where a curve crosses zero",
+      steps: [
+        { say: "A root is where the curve crosses the x axis.", board: [{ id: "r1", type: "heading", text: "Roots" }], mark: null, pages: [1] },
+        {
+          say: "Now try it yourself on the graph below. Drag P along the curve.",
+          board: [],
+          mark: null,
+          pages: [1],
+          lab: { kind: "graph", title: "Find a root", functions: [{ expr: "x^2 - 2*x - 3" }], xRange: [-1.5, 5], yRange: [-5, 8], points: [{ id: "P", x: 0.5, y: 0, move: "onCurve", curve: 0 }], readings: [{ kind: "coords", of: ["P"] }, { kind: "valueAt", of: ["P"], curve: 0 }], task: { prompt: "Drag P to where the curve crosses zero on the right.", place: { kind: "root", point: "P" }, explain: "x^2 - 2x - 3 = (x - 3)(x + 1), so it is zero at x = 3 and x = -1." } },
+        },
+      ],
+    },
+    {
+      title: "Making a slope",
+      steps: [
+        { say: "The slope between two points is rise over run.", board: [{ id: "s1", type: "text", text: "slope = (y2 - y1) / (x2 - x1)" }], mark: null, pages: [1] },
+        {
+          say: "Move Q so the line PQ has a slope of 2.",
+          board: [],
+          mark: null,
+          pages: [1],
+          lab: { kind: "graph", title: "Make a slope", functions: [{ expr: "0*x" }], xRange: [0, 10], yRange: [0, 10], points: [{ id: "P", x: 2, y: 1, move: "fixed" }, { id: "Q", x: 6, y: 2, move: "free" }], readings: [{ kind: "slope", of: ["P", "Q"] }], task: { prompt: "Move Q so the slope of PQ is 2.", place: { kind: "slopeIs", point: "P", other: "Q", target: 2 }, explain: "Rise over run: for every 1 across, go 2 up." } },
+        },
+      ],
+    },
+  ],
+};
+
 const codeLesson = {
   title: "First functions",
   sections: [
@@ -263,6 +304,7 @@ function embed(text) {
 function kindFor(text) {
   if (text.includes("You are a safety checker for a study app")) return "safety";
   if (text.includes("You are Algojua's writing coach giving feedback")) return "writing_feedback";
+  if (text.includes("A student is stuck on a graph task in a lesson")) return "graph_hint";
   if (text.includes("You are Algojua's writing coach.")) return "writing_coach";
   if (text.includes('"overview"')) return "summary";
   if (text.includes('"sections": [{"heading"')) return "notes";
@@ -280,7 +322,7 @@ function kindFor(text) {
 function answer(kind, prompt) {
   if (/single word: ready/.test(prompt)) return "ready";
   if (kind === "whiteboard")
-    return JSON.stringify(/Material title: Long lesson/.test(prompt) ? longLesson : /Material title: Lab practice: deepseek/.test(prompt) ? deepseekLabLesson : /Material title: Lab practice: code/.test(prompt) ? codeLesson : /Material title: Lab practice/.test(prompt) ? labLesson : lesson);
+    return JSON.stringify(/Material title: Long lesson/.test(prompt) ? longLesson : /Material title: Lab practice: place/.test(prompt) ? placeLesson : /Material title: Lab practice: deepseek/.test(prompt) ? deepseekLabLesson : /Material title: Lab practice: code/.test(prompt) ? codeLesson : /Material title: Lab practice/.test(prompt) ? labLesson : lesson);
   if (kind === "quiz") return JSON.stringify(quiz);
   if (kind === "safety") {
     // The stand-in for the AI safety check: indirect signs the word lists can't catch, and unkind words.
@@ -289,6 +331,12 @@ function answer(kind, prompt) {
     if (/maybe i should just vanish/i.test(said)) return JSON.stringify({ flags: [{ category: "self_harm", severity: "urgent", confidence: 0.3, quote: said.slice(0, 40) }] });
     if (/you stupid useless idiot/i.test(said)) return JSON.stringify({ flags: [{ category: "hate_bullying", severity: "notice", confidence: 0.85, quote: "stupid useless idiot" }] });
     return JSON.stringify({ flags: [] });
+  }
+  if (kind === "graph_hint") {
+    // First a hint that gives the answer away (the app must catch it and ask again), then a proper one.
+    const at = /The student's points now: (\w) at \(([^,]+), ([^)]+)\)/.exec(prompt);
+    if (!/gave away where the answer is/.test(prompt)) return "Just move P to x = 3 and you're done.";
+    return at ? `Your point ${at[1]} is at x = ${at[2]}, where the curve is at ${at[3]}. Is that above or below zero, and which way along the curve gets you closer?` : "Look at where your point is. Which way should it move?";
   }
   if (kind === "writing_feedback") {
     // Quotes from the student's own numbered paragraphs, plus one made-up quote the code must drop.

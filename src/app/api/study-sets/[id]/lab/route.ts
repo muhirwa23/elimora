@@ -5,7 +5,8 @@ import { recordActivity, studySetAccess } from "@/lib/access";
 import { badRequest, notFound, readJson, route } from "@/lib/http";
 import { recordOutcomes, safely } from "@/lib/memory";
 import { scrub } from "@/lib/memory/core";
-import { checkLabAnswer, describeLab, labAnswerText, normaliseLab, type Lab } from "@/lib/study/lab";
+import { checkLabAnswer, describeLab, graphStateSchema as graphState, labAnswerText, normaliseLab, type Lab } from "@/lib/study/lab";
+import { checkPlacement, fmt, resolveState } from "@/lib/study/place";
 
 const body = z.object({
   step: z.string().regex(/^s\d{1,3}-\d{1,3}$/),
@@ -15,6 +16,8 @@ const body = z.object({
   total: z.number().int().min(0).max(20).optional(),
   work: z.string().max(300).optional(),
   clientId: z.string().max(64).optional(),
+  /** Graph place tasks: where the student's points and sliders were. Checked here; the browser's "right" is ignored. */
+  state: graphState.optional(),
 });
 
 interface Content {
@@ -54,6 +57,16 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/la
       weight = 0.5;
       if (passed < total) mistake = `Code passed ${passed} of ${total} tests in the lab.`;
     }
+  } else if (lab.kind === "graph" && lab.task?.place && (input.status === "right" || input.status === "wrong")) {
+    // The placement is judged here from the points' positions, by the lesson's rules (fixed points stay put, points
+    // on a curve sit on it, sliders stay in range). Without positions there is nothing right to record.
+    const result = input.state ? checkPlacement(lab, input.state) : null;
+    // A spot the check can't judge (the curve isn't defined there) is no outcome at all.
+    if (!result || result.counts) {
+      outcome = result?.ok ? 1 : 0;
+      if (outcome === 0) mistake = placeMistake(lab, input.state ?? null);
+    }
+    if (result) input.work = result.work;
   } else if (lab.task?.answer !== undefined && (input.status === "right" || input.status === "wrong")) {
     const ok = checkLabAnswer(lab.task, input.value ?? "");
     outcome = ok ? 1 : 0;
@@ -82,3 +95,15 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/la
   await recordActivity(user.id, set.spaceId);
   return Response.json({ remembered: saved === true, correct: outcome === null ? null : outcome >= 0.7 });
 });
+
+/** The wrong spot in words the app writes itself, so the class view can count the most common one. */
+function placeMistake(lab: Extract<Lab, { kind: "graph" }>, state: z.infer<typeof graphState> | null): string {
+  const place = lab.task!.place!;
+  if (!state) return "Didn't place the point in the graph lab.";
+  const r = resolveState(lab, state);
+  if (place.kind === "through" && place.param) return `Set ${place.param} to ${fmt(r.params[place.param] ?? NaN)} in the graph lab.`;
+  const id = place.kind === "slopeIs" ? (place.other ?? place.point) : place.point;
+  const p = id ? r.points[id] : undefined;
+  if (!id || !p || !Number.isFinite(p.y)) return "Didn't place the point in the graph lab.";
+  return `Placed ${id} at (${fmt(p.x)}, ${fmt(p.y)}) in the graph lab.`;
+}

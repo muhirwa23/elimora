@@ -32,12 +32,13 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { z } from "zod";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { estimateSpeechMs, speechSupported, splitForSpeech, stopAll, unlockSpeech } from "@/lib/client/speech";
 import { forgetLabWork } from "../labs/labWork";
+import { AskFnContext, LabAskContext, type AskAboutGraph } from "../labs/labAsk";
 import { useLabsHere } from "@/lib/client/device";
 import { isOnline } from "@/lib/client/offline";
 import { askFailureMessage, postQuestion } from "./askRequest";
@@ -218,6 +219,16 @@ function useCanListen() {
 /* ------------------------------------------------------------------ */
 
 function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
+  // "Ask about my graph" in a lab: one hint from the tutor about the student's current graph (guide 06).
+  const askGraph = useCallback<AskAboutGraph>(
+    async (step, state, tries) => {
+      const res = await postQuestion(`/api/study-sets/${set.id}/ask`, { question: "Can you give me a hint about my graph?", graph: { step, state, tries } });
+      const data = (await res.json().catch(() => ({}))) as { steps?: { say?: string }[]; error?: string };
+      if (!res.ok) throw new Error(data.error || `request failed (${res.status})`);
+      return data.steps?.map((s) => s.say ?? "").filter(Boolean).join(" ") || "Look closely at where your point is now, and at what the check said.";
+    },
+    [set.id],
+  );
   const [engine] = useState(
     () =>
       new LessonEngine(content as WhiteboardContent, {
@@ -671,6 +682,7 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
       {/* Full-bleed Spatial Dark Studio Canvas */}
       <div className={cn("wb-board relative min-h-0 flex-1 overflow-hidden", started && "wb-stage")}>
         {started && (
+          <AskFnContext.Provider value={askGraph}>
           <Board
             st={st}
             titles={titles}
@@ -686,6 +698,7 @@ function Player({ set, content, onJump, onOpenTool }: StudyViewProps<Content>) {
             following={following}
             onFollowing={setFollowing}
           />
+          </AskFnContext.Provider>
         )}
 
         {!started && (
@@ -774,6 +787,7 @@ const LabCard = dynamic(() => import("../labs/LabCard"), {
 
 /** A lab on the board: live while the tutor waits on it (also when it comes back after a student's question). */
 function LabSlot({ beat, st, engine }: { beat: Beat; st: LessonState; engine: LessonEngine }) {
+  const askFn = useContext(AskFnContext);
   const w = st.status === "waiting" && st.waiting?.kind === "lab" ? st.waiting.key : null;
   const live = !!w && (w === beat.key || st.beats.some((b) => b.key === w && b.labOf === beat.key));
   const ref = useRef<HTMLDivElement>(null);
@@ -786,7 +800,9 @@ function LabSlot({ beat, st, engine }: { beat: Beat; st: LessonState; engine: Le
   if (outcome?.onPhone || labsHere === false) return <LabOnBiggerScreen beat={beat} />;
   return (
     <div ref={ref} data-wb-key={`${beat.key}/lab`}>
-      <LabCard lab={beat.lab!} live={live} outcome={outcome} onFinish={(o) => engine.finishLab(o)} />
+      <LabAskContext.Provider value={askFn ? { ask: askFn, step: beat.labOf ?? beat.key } : null}>
+        <LabCard lab={beat.lab!} live={live} outcome={outcome} onFinish={(o) => engine.finishLab(o)} />
+      </LabAskContext.Provider>
     </div>
   );
 }
