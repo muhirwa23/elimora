@@ -52,6 +52,9 @@ function compact(n: number) {
 const toneText = { coral: "text-coral", amber: "text-[#8a5322]", lime: "text-moss" } as const;
 const toneBar = { coral: "bg-coral", amber: "bg-amber", lime: "bg-moss" } as const;
 
+/** Students shown at a time in the class list; the rest are one tap away (and the search finds anyone). */
+const STUDENT_PAGE = 50;
+
 export default function TeachPage() {
   const { id } = useParams<{ id: string }>();
   const { data, error, mutate } = useApi<Dashboard>(`/api/spaces/${id}/dashboard`);
@@ -59,6 +62,9 @@ export default function TeachPage() {
   const { data: week, error: weekError, mutate: mutateWeek } = useApi<ClassWeek>(classWeekKey(id));
   const [now] = useState(() => Date.now());
   const [filter, setFilter] = useState<"all" | "attention">("all");
+  // A class of hundreds: find a student by name or email, and show the list a page at a time.
+  const [search, setSearch] = useState("");
+  const [limit, setLimit] = useState(STUDENT_PAGE);
   const [consentFor, setConsentFor] = useState<Student | null>(null);
   const [copied, setCopied] = useState(false);
   const [approving, setApproving] = useState<string | null>(null);
@@ -99,7 +105,10 @@ export default function TeachPage() {
   const avgMastery = masteries.length ? masteries.reduce((a, b) => a + b, 0) / masteries.length : null;
   const totalQuestions = students.reduce((n, s) => n + (Number(s.questions) || 0), 0);
   const tokens = (toNum(data.usage?.promptTokens) ?? 0) + (toNum(data.usage?.completionTokens) ?? 0);
-  const shown = filter === "attention" ? students.filter((s) => behind.has(s.id)) : students;
+  const filtered = filter === "attention" ? students.filter((s) => behind.has(s.id)) : students;
+  const needle = search.trim().toLowerCase();
+  const shown = needle ? filtered.filter((s) => s.name.toLowerCase().includes(needle) || (s.email ?? "").toLowerCase().includes(needle)) : filtered;
+  const page = shown.slice(0, limit);
   const needsConsent = (s: Student) => s.needsGuardianConsent && !s.guardianConsentAt;
   const waitingConsent = students.filter(needsConsent).length;
 
@@ -250,7 +259,10 @@ export default function TeachPage() {
           {students.length > 0 && (
             <Segmented
               value={filter}
-              onChange={setFilter}
+              onChange={(v) => {
+                setFilter(v);
+                setLimit(STUDENT_PAGE);
+              }}
               options={[
                 { value: "all", label: `All (${students.length})` },
                 { value: "attention", label: `Needs attention (${weekState === "ready" ? behind.size : weekState === "error" ? "?" : "…"})` },
@@ -258,6 +270,20 @@ export default function TeachPage() {
             />
           )}
         </div>
+
+        {students.length > STUDENT_PAGE && (
+          <Input
+            type="search"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setLimit(STUDENT_PAGE);
+            }}
+            placeholder="Find a student by name or email"
+            aria-label="Find a student by name or email"
+            className="max-w-md"
+          />
+        )}
 
         {!students.length ? (
           <EmptyState icon={<Users className="size-5" />} title="No students yet">
@@ -275,7 +301,7 @@ export default function TeachPage() {
             </Button>
           </div>
         ) : !shown.length ? (
-          <p className="rounded-xl bg-cream px-4 py-4 text-sm text-muted">Nobody needs attention right now.</p>
+          <p className="rounded-xl bg-cream px-4 py-4 text-sm text-muted">{needle ? `No student matches "${search.trim()}".` : "Nobody needs attention right now."}</p>
         ) : (
           <>
             {/* Desktop table */}
@@ -307,7 +333,7 @@ export default function TeachPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
-                  {shown.map((s) => (
+                  {page.map((s) => (
                     <tr key={s.id} className={cn(behind.has(s.id) && "bg-coral/[0.04]")}>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
@@ -336,7 +362,7 @@ export default function TeachPage() {
 
             {/* Phone cards */}
             <ul className="grid gap-2 md:hidden">
-              {shown.map((s) => (
+              {page.map((s) => (
                 <li key={s.id}>
                   <Card className={cn("p-4", behind.has(s.id) && "border-coral/40")}>
                     <div className="flex items-start gap-2">
@@ -361,6 +387,18 @@ export default function TeachPage() {
                 </li>
               ))}
             </ul>
+            {shown.length > STUDENT_PAGE && (
+              <div className="flex flex-wrap items-center gap-3 text-[13px] text-muted" data-testid="students-paging">
+                <span>
+                  Showing {page.length} of {shown.length} students
+                </span>
+                {page.length < shown.length && (
+                  <Button variant="outline" className="h-11" onClick={() => setLimit((n) => n + STUDENT_PAGE)}>
+                    Show {Math.min(STUDENT_PAGE, shown.length - page.length)} more
+                  </Button>
+                )}
+              </div>
+            )}
           </>
         )}
       </section>

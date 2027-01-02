@@ -482,6 +482,20 @@ export const LEFTOVER_KEY_PREFIX = "app:embed-leftover:";
  * AI. Up to `limit` documents a run. A try that embeds nothing waits LEFTOVER_RETRY_MS, and after LEFTOVER_MAX_TRIES
  * it is given up on (keyword search still works). Returns how many documents got new embeddings.
  */
+/** Whether any document still has passages waiting to be made searchable by meaning (same rule as embedLeftovers). */
+export async function hasEmbedLeftovers(): Promise<boolean> {
+  const sql = db();
+  const now = Date.now();
+  const [row] = await sql`
+    select 1 from documents d left join users u on u.id = d.uploaded_by
+    where d.status = 'ready'
+      and (u.id is null or not u.needs_guardian_consent or u.guardian_consent_at is not null)
+      and exists (select 1 from chunks c where c.document_id = d.id and c.embedding is null)
+      and not exists (select 1 from rate_limits r where r.key = ${LEFTOVER_KEY_PREFIX} || d.id::text and r.last_request > ${now}::bigint)
+    limit 1`;
+  return !!row;
+}
+
 export async function embedLeftovers(limit = 3, opts: { stopWhen?: () => boolean; waitBudgetMs?: number } = {}): Promise<number> {
   const sql = db();
   const now = Date.now();

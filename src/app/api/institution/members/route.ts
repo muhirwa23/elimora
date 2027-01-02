@@ -19,6 +19,9 @@ const query = z.object({
  * Members of the active institution. Students are visible to roles with report:view_all (a head of department: the
  * students of their department's courses); staff lists to staff managers.
  */
+/** The most members one answer lists; a search narrows it. */
+const MEMBER_LIMIT = 5000;
+
 export const GET = route(async (req) => {
   const user = await requireUser();
   const m = requireStaffInstitution(user);
@@ -35,7 +38,8 @@ export const GET = route(async (req) => {
   const rows = await sql`
     select mb.id, mb.user_id, u.name, u.email, mb.role, mb.status, mb.access_source, mb.created_at as joined_at, mb.department,
            c.code as joined_with_code, c.label as code_label, u.birth_year, u.needs_guardian_consent, u.guardian_consent_at,
-           (select max(day) from institution_activity a where a.institution_id = mb.institution_id and a.user_id = mb.user_id) as last_active
+           (select max(day) from institution_activity a where a.institution_id = mb.institution_id and a.user_id = mb.user_id) as last_active,
+           count(*) over () as total_count
     from memberships mb join users u on u.id = mb.user_id
     left join enrollment_codes c on c.id = mb.code_id
     where mb.institution_id = ${m.institutionId}
@@ -46,12 +50,19 @@ export const GET = route(async (req) => {
       and (${p.status} = 'any' or mb.status = ${p.status})
       and (${like}::text is null or u.name ilike ${like} or u.email ilike ${like})
     order by ${p.sort === "joined" ? sql`mb.created_at desc` : p.sort === "activity" ? sql`last_active desc nulls last` : sql`lower(u.name)`}
-    limit 2000`;
+    limit ${MEMBER_LIMIT}`;
   const [usage] = can(m, { institution: ["update"] })
     ? await sql`select coalesce(sum(prompt_tokens),0)::bigint as prompt_tokens, coalesce(sum(completion_tokens),0)::bigint as completion_tokens, count(*)::int as calls
         from ai_usage where institution_id = ${m.institutionId} and created_at > now() - interval '30 days'`
     : [null];
-  return Response.json({ members: rows, usage });
+  // A school bigger than the list says so (and how many there are), so nobody is left out without a word; the page
+  // then searches on the server.
+  const total = rows.length ? Number(rows[0].totalCount) : 0;
+  return Response.json({ members: rows.map((r) => {
+    const { totalCount, ...rest } = r;
+    void totalCount;
+    return rest;
+  }), total, truncated: total > rows.length, usage });
 });
 
 const body = z.object({

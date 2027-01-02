@@ -7,6 +7,7 @@ import { ensureUserDeletionSchema } from "../schema-0014";
 import { HttpError } from "../http";
 import { APP_TIME_ZONE } from "../timezone";
 import { ensureInvitationsKeepInviterSchema } from "./schema-0017";
+import { ensureExamIntegritySchema } from "../schema-0024";
 
 /** How recent the sign-in must be before an account can be deleted. */
 export const RECENT_SIGN_IN_MS = 30 * 60 * 1000;
@@ -164,7 +165,7 @@ const omitUser = <T extends Record<string, unknown>>(rows: T[]) =>
 
 /** Everything Algojua holds about the viewer, as plain JSON. No password hashes, tokens or other people's data. */
 export async function buildExport(user: Viewer, now: Date = new Date()) {
-  await Promise.all([ensureMemorySchema(), ensureOrganisationSchema()]);
+  await Promise.all([ensureMemorySchema(), ensureOrganisationSchema(), ensureExamIntegritySchema()]);
   const sql = db();
   const uid = user.id;
 
@@ -214,9 +215,14 @@ export async function buildExport(user: Viewer, now: Date = new Date()) {
 
   const attempts = await sql`
     select coalesce(e.title, st.title) as title, case when a.exam_id is not null then 'exam' else 'practice' end as kind,
-           s.name as course, a.started_at, a.submitted_at, a.answers, a.results, a.score, a.max_score
+           s.name as course, a.started_at, a.submitted_at, a.answers, a.results, a.score, a.max_score,
+           case when ai.attempt_id is null then null else jsonb_build_object(
+             'leftThePage', ai.left_count, 'secondsAway', round(ai.left_ms / 1000.0), 'pastes', ai.paste_count,
+             'charactersPasted', ai.paste_chars, 'copies', ai.copy_count, 'blocked', ai.blocked_count,
+             'fullScreenExits', ai.fullscreen_exits, 'events', ai.events) end as integrity_notes
     from attempts a join spaces s on s.id = a.space_id
     left join exams e on e.id = a.exam_id left join study_sets st on st.id = a.set_id
+    left join attempt_integrity ai on ai.attempt_id = a.id
     where a.user_id = ${uid} order by a.started_at`;
   const flashcardReviews = await sql`
     select st.title as "set", r.card_no, r.state, r.due_at, r.reps, r.lapses, r.updated_at

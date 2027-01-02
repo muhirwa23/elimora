@@ -8,6 +8,7 @@ import { revealMockMistakes, safely } from "@/lib/memory";
 import type { Question } from "@/lib/study/schemas";
 import { deadlineOf, GRACE_MS, resolveHelpLevel, TIME_UP_MESSAGE, timePhase } from "@/lib/integrity";
 import { ensureOfflineSafetySchema } from "@/lib/schema-0023";
+import { resolveIntegrity } from "@/lib/exam-integrity";
 
 async function load(userId: string, id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
@@ -23,7 +24,7 @@ async function load(userId: string, id: string) {
       score: number | null;
       maxScore: number | null;
       title: string;
-      settings: { timeLimitMinutes: number | null; helpLevel?: unknown; mock?: boolean };
+      settings: { timeLimitMinutes: number | null; helpLevel?: unknown; mock?: boolean; integrity?: unknown };
       questions: Question[];
       spaceId: string;
       createdBy: string | null;
@@ -69,6 +70,8 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/attempts/[id]">) =
       serverNow: new Date(dbNow).toISOString(),
       timeUp: !done && timePhase(end, new Date(dbNow).getTime()) === "late",
       helpLevel,
+      // What the exam notes while it is taken (leaving the page, pasting), so the student is told and the page knows.
+      integrity: resolveIntegrity({ exam: a.settings.integrity, personalSpace: spaceKind === "personal", learnerOwn: createdBy === user.id }),
       // The last autosave (which browser, its save number, when), so answers kept on a device that are older than
       // it don't replace it.
       lastSave: { device: saveDevice, seq: saveSeq === null ? null : Number(saveSeq), savedAt },

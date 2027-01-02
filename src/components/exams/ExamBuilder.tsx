@@ -49,6 +49,9 @@ export function ExamBuilder({
   const [help, setHelp] = useState<HelpLevel | null>(null);
   // Timed mock exam: needs a time limit, the tutor is off, and per-question feedback waits until the time is up.
   const [mock, setMock] = useState(false);
+  // What the exam notes while students take it (class lecturers only); a mock exam defaults to strict.
+  const [integrity, setIntegrity] = useState<"record" | "strict" | "off" | null>(null);
+  const integrityValue = integrity ?? (mock ? "strict" : "record");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -104,6 +107,7 @@ export function ExamBuilder({
             difficulty: mode === "past_paper" ? "mixed" : difficulty,
             mode,
             ...(mock ? { mock: true, helpLevel: "off" } : helpChoice ? { helpLevel: help ?? helpChoice.courseLevel } : {}),
+            ...(helpChoice ? { integrity: integrityValue } : {}),
           },
         },
       });
@@ -221,6 +225,29 @@ export function ExamBuilder({
             <HelpLevelPicker value={help ?? helpChoice.courseLevel} onChange={setHelp} />
             <p className="mt-2 text-[12px] text-muted">
               {help === null ? "This is the course default. " : ""}Students see this at the top of the test. The tutor never gives the full answer to a marked question.
+            </p>
+          </div>
+        )}
+
+        {helpChoice && (
+          <div>
+            <Label>Integrity watch</Label>
+            <Segmented
+              value={integrityValue}
+              onChange={setIntegrity}
+              options={[
+                { value: "record", label: "Note leaving and pasting" },
+                { value: "strict", label: "Strict" },
+                { value: "off", label: "Off" },
+              ]}
+            />
+            <p className="mt-2 text-[12px] text-muted">
+              {integrityValue === "strict"
+                ? "Full screen where the device allows it, no copy or paste, and leaving is noted."
+                : integrityValue === "record"
+                  ? "Notes when a student leaves the exam page, copies or pastes (never what). Students are told before they start."
+                  : "Nothing is noted."}{" "}
+              A browser can&apos;t see a second phone or another person, so use a room for exams that matter.
             </p>
           </div>
         )}

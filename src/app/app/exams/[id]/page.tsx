@@ -8,6 +8,8 @@ import { api, useApi, useMe } from "@/lib/client/api";
 import { Badge, Button, Card, cn, EmptyState, ErrorNote, Modal, Spinner } from "@/components/ui";
 import { pct, TYPE_LABEL, type ShownQuestion } from "@/components/study/QuestionCard";
 import { ExamHelpControl, HelpLevelBadge } from "@/components/exams/HelpLevel";
+import { ExamIntegrityControl, type IntegrityMode } from "@/components/exams/Integrity";
+import { INTEGRITY_NOTICE } from "@/components/exams/integrity-watch";
 import { ClassAttempts, type ClassAttempt, type TopicResult } from "@/components/exams/ClassAttempts";
 import { ExamReview, marksFor, type ReviewState } from "@/components/exams/ExamReview";
 import type { HelpLevel } from "@/lib/integrity";
@@ -29,6 +31,8 @@ interface ExamData {
     helpLevel: HelpLevel;
     courseHelpLevel: HelpLevel;
     helpLevelSet: boolean;
+    integrity?: IntegrityMode;
+    integritySet?: boolean;
     /** Timed mock exam: the tutor is off and feedback waits until the time is up. */
     mock?: boolean;
     /** Lecturers only: how far the question check has got. */
@@ -179,6 +183,12 @@ export default function ExamPage() {
               <ExamHelpControl examId={exam.id} level={exam.helpLevel} courseLevel={exam.courseHelpLevel} ownLevel={exam.helpLevelSet} onChanged={() => void mutate()} />
             ) : (
               <HelpLevelBadge level={exam.helpLevel} className="self-start" />
+            )}
+            {manage && classExam && exam.integrity && (
+              <ExamIntegrityControl examId={exam.id} mode={exam.integrity} ownSetting={!!exam.integritySet} onChanged={() => void mutate()} />
+            )}
+            {!manage && exam.integrity && exam.integrity !== "off" && (
+              <p className="rounded-xl bg-sage px-3 py-2 text-[13px] text-ink-3" data-testid="integrity-before-start">{INTEGRITY_NOTICE[exam.integrity]}</p>
             )}
             <p className="text-sm text-muted">
               {minutes

@@ -6,6 +6,7 @@ import { redactQuestion, topicAverages } from "@/lib/study/grading";
 import { shareProblem, uncheckedCount } from "@/lib/study/exam";
 import { kickJobs } from "@/lib/background";
 import { HELP_LEVELS, resolveHelpLevel } from "@/lib/integrity";
+import { INTEGRITY_MODES, integrityFor, isIntegrityMode, resolveIntegrity } from "@/lib/exam-integrity";
 import { logStudentView } from "@/lib/privacy/access-log";
 import { examAccess, loadExam } from "../exam-access";
 
@@ -19,6 +20,8 @@ function helpOf(exam: { settings: Record<string, unknown>; createdBy: string | n
     helpLevel: resolveHelpLevel({ exam: exam.settings.helpLevel, course: space.settings?.helpLevel, personalSpace: space.kind === "personal", learnerOwn: !manage && exam.createdBy === viewerId }),
     courseHelpLevel: resolveHelpLevel({ course: space.settings?.helpLevel }),
     helpLevelSet: HELP_LEVELS.includes(exam.settings.helpLevel as never),
+    integrity: resolveIntegrity({ exam: exam.settings.integrity, personalSpace: space.kind === "personal", learnerOwn: !manage && exam.createdBy === viewerId }),
+    integritySet: isIntegrityMode(exam.settings.integrity),
   };
 }
 
@@ -47,10 +50,12 @@ export const GET = route(async (_req, ctx: RouteContext<"/api/exams/[id]">) => {
           from attempts a join users u on u.id = a.user_id
           where a.exam_id = ${id} and a.user_id <> ${user.id} order by a.started_at desc limit 300`
     : undefined;
+  // What the integrity watch noted for each attempt (left the page, copied, pasted, left full screen).
+  const integrity = classRows ? await integrityFor(classRows.map((r) => String(r.id))) : undefined;
   const classAttempts = classRows?.map((row) => {
     const { results: _r, ...rest } = row;
     void _r;
-    return rest;
+    return { ...rest, integrity: integrity?.get(String(row.id)) ?? null };
   });
   const questions = exam.questions ?? [];
   // The class's average per topic tag (handed-in attempts only), when the questions have topics.
@@ -82,6 +87,8 @@ export const PATCH = route(async (req, ctx: RouteContext<"/api/exams/[id]">) => 
       title: z.string().trim().min(2).max(160).optional(),
       // null = follow the course default again. Takes effect at once, also for students already in the test.
       helpLevel: z.enum(HELP_LEVELS).nullable().optional(),
+      // What the exam notes while students take it; null = the default (record for a class exam).
+      integrity: z.enum(INTEGRITY_MODES).nullable().optional(),
     })
     .parse(await readJson(req));
   const settings = { ...exam.settings };
@@ -90,6 +97,8 @@ export const PATCH = route(async (req, ctx: RouteContext<"/api/exams/[id]">) => 
   }
   if (input.helpLevel === null) delete settings.helpLevel;
   else if (input.helpLevel) settings.helpLevel = input.helpLevel;
+  if (input.integrity === null) delete settings.integrity;
+  else if (input.integrity) settings.integrity = input.integrity;
   const sharing = input.published === true && !exam.published;
   const classExam = space.kind === "class";
   if (sharing) {

@@ -5,10 +5,12 @@ import { admin, organization } from "better-auth/plugins";
 import { adminAc, userAc } from "better-auth/plugins/admin/access";
 import pg from "pg";
 import { sslFor } from "../dbssl";
+import { db } from "../db";
 import { hashPassword, verifyPassword } from "../crypto";
 import { appUrl, sendMail } from "../mail";
 import { nameProblem } from "../names";
 import { ac, roles } from "./permissions";
+import { safeProviderName, socialProviderOptions } from "./social";
 
 // Better Auth reads bigint counters (rate limits) as numbers.
 pg.types.setTypeParser(20, (v) => Number(v));
@@ -50,6 +52,9 @@ const DISABLED = [
   "/admin/impersonate-user", "/admin/stop-impersonating", "/admin/set-user-password", "/admin/create-user", "/admin/remove-user", "/admin/update-user",
   // Platform-admin rights are granted only from the server (scripts/platform-admin.ts), never over the web.
   "/admin/set-role",
+  // Google or Microsoft sign-in makes or finds the account by its verified email; adding another provider to a
+  // signed-in account (which would let that provider sign in to it later) isn't offered.
+  "/link-social", "/unlink-account",
 ];
 
 const ts = { createdAt: "created_at", updatedAt: "updated_at" };
@@ -63,8 +68,19 @@ function build() {
     telemetry: { enabled: false },
     trustedOrigins: [appUrl(), ...(process.env.TRUSTED_ORIGINS?.split(",").map((s) => s.trim()).filter(Boolean) ?? [])],
     disabledPaths: DISABLED,
+    socialProviders: socialProviderOptions(),
     databaseHooks: {
       user: {
+        create: {
+          // Names from Google or Microsoft follow Algojua's name rules; an unusable one is replaced, never refused.
+          before: async (data) => ({ data: { ...data, name: safeProviderName(data.name, data.email) } }),
+          // Every account has its own library from the start, however it was made (email, Google, Microsoft).
+          after: async (user) => {
+            await db()`insert into spaces (institution_id, kind, name, owner_id)
+              select null, 'personal', 'My library', ${user.id}::uuid
+              where not exists (select 1 from spaces where owner_id = ${user.id}::uuid and kind = 'personal')`;
+          },
+        },
         update: {
           before: async (data) => {
             if (typeof data.name === "string") {
@@ -104,6 +120,8 @@ function build() {
     },
     account: {
       modelName: "accounts",
+      // Google and Microsoft hand back tokens with a sign-in; Algojua doesn't use them, and keeps them encrypted.
+      encryptOAuthTokens: true,
       fields: {
         accountId: "account_id", providerId: "provider_id", userId: "user_id", accessToken: "access_token",
         refreshToken: "refresh_token", idToken: "id_token", accessTokenExpiresAt: "access_token_expires_at",
@@ -123,6 +141,7 @@ function build() {
         "/sign-up/email": { window: 3600, max: 20 },
         "/request-password-reset": { window: 3600, max: 5 },
         "/send-verification-email": { window: 3600, max: 5 },
+        "/sign-in/social": { window: 600, max: 30 },
       },
     },
     emailAndPassword: {

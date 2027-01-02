@@ -7,6 +7,7 @@ import { badRequest, forbidden, readJson, route } from "@/lib/http";
 import { enqueue } from "@/lib/jobs";
 import { kickJobs } from "@/lib/background";
 import { assertStudyToolsAllowed, HELP_LEVELS, newExamHelpLevel } from "@/lib/integrity";
+import { INTEGRITY_MODES } from "@/lib/exam-integrity";
 
 // Queued AI work runs after the response (kickJobs), so give it room.
 export const maxDuration = 300;
@@ -27,6 +28,8 @@ const body = z.object({
     helpLevel: z.enum(HELP_LEVELS).optional(),
     // A timed mock exam: needs a time limit, keeps the tutor off and holds per-question feedback until the time ends.
     mock: z.boolean().optional(),
+    // What the exam notes while students take it (lecturer exams in a class only). Left out: "record".
+    integrity: z.enum(INTEGRITY_MODES).optional(),
   }),
 });
 
@@ -52,7 +55,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/exams"
   // A lecturer's level: their pick, else the course default, else hints. A learner's own practice exam (and anything in
   // a personal space) keeps the tutor open. The level is always stored, because an exam with no level counts as open
   // (exams made before help levels existed).
-  const { helpLevel, mock, ...rest } = input.settings;
+  const { helpLevel, mock, integrity, ...rest } = input.settings;
   if (mock && !rest.timeLimitMinutes) throw badRequest("A mock exam needs a time limit.");
   const courseLevel = space.settings?.helpLevel;
   // A mock exam is "off" for everyone, a learner's own mock too: that is the point of practising under exam conditions.
@@ -60,7 +63,7 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/exams"
   // A staff-made class exam is written unchecked: every question is checked before it can be shared (see shareProblem).
   // A learner's own practice exam is published at once, with no review.
   const review = space.kind === "class" && access !== "learn";
-  const settings = { ...rest, helpLevel: level, ...(mock ? { mock: true } : {}), ...(review ? { review: true } : {}) };
+  const settings = { ...rest, helpLevel: level, ...(mock ? { mock: true } : {}), ...(review ? { review: true } : {}), ...(lecturerExam && integrity ? { integrity } : {}) };
   const [exam] = await sql`insert into exams (space_id, title, settings, source_document_ids, reference_document_ids, published, created_by)
     values (${id}, ${input.title}, ${sql.json(settings as never)}, ${sql.json(input.sourceDocumentIds as never)}, ${sql.json(input.referenceDocumentIds as never)}, ${published}, ${user.id})
     returning id`;

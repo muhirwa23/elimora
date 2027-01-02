@@ -6,6 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import { Building2, Eye, EyeOff } from "lucide-react";
 import { api } from "@/lib/client/api";
 import { AuthShell } from "@/components/AuthShell";
+import { SocialSignIn } from "@/components/SocialSignIn";
 import { Button, cn, ErrorNote, Input, Label } from "@/components/ui";
 
 interface CodeInfo {
@@ -143,8 +144,12 @@ function SignupForm() {
     }
   }
 
+  // Google or Microsoft: an invitation or other same-site page to go back to, and the school code from the link.
+  const rawNext = params.get("next");
+  const socialNext = rawNext && /^\/(?![\/\\])[\w\-\/?=&.%]*$/.test(rawNext) ? rawNext : "/app";
   return (
     <>
+      <SocialSignIn next={socialNext} back={`/login?next=${encodeURIComponent(socialNext)}`} code={usesCode ? code : undefined} divider="or with your email" />
       <form onSubmit={submit} className="space-y-4" noValidate>
         {code && info?.data && (
           <p className="rounded-xl bg-mint/40 px-3 py-2.5 text-[13.5px]" role="status">

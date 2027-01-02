@@ -54,9 +54,11 @@ function Back({ onClick }: { onClick: () => void }) {
 export default function WelcomePage() {
   const router = useRouter();
   const { data: me, mutate } = useMe();
-  const [step, setStep] = useState<Step>("choose");
-  const [code, setCode] = useState("");
-  const [raw, setRaw] = useState("");
+  // A school code in the link (a Google or Microsoft sign-up from a code link lands here with it) opens the code step.
+  const [linked] = useState(() => (typeof window === "undefined" ? "" : tidy(new URLSearchParams(window.location.search).get("code") ?? "")));
+  const [step, setStep] = useState<Step>(linked.length >= 4 ? "code" : "choose");
+  const [code, setCode] = useState(linked);
+  const [raw, setRaw] = useState(linked);
   const [info, setInfo] = useState<{
     code: string;
     data: CodeInfo | null;

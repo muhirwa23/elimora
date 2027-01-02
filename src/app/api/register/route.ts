@@ -84,7 +84,9 @@ export const POST = route(async (req) => {
 
   try {
     await sql.begin(async (tx) => {
-      await tx`insert into spaces (institution_id, kind, name, owner_id) values (null, 'personal', 'My library', ${userId})`;
+      // The account's own library (made already when the account was created; kept here for older set-ups).
+      await tx`insert into spaces (institution_id, kind, name, owner_id) select null, 'personal', 'My library', ${userId}::uuid
+        where not exists (select 1 from spaces where owner_id = ${userId}::uuid and kind = 'personal')`;
       if (input.mode === "institution") {
         const institutionId = await createInstitution(tx, userId, { name: input.institutionName, kind: input.kind });
         await tx`insert into audit_log (institution_id, user_id, action, detail) values (${institutionId}, ${userId}, 'institution.create', '{}'::jsonb)`;

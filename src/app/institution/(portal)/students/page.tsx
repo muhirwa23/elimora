@@ -1,6 +1,6 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useDeferredValue, useMemo, useState } from "react";
 import { Download, FileSpreadsheet, Search, UserPlus } from "lucide-react";
 import { useApi } from "@/lib/client/api";
 import { ago, fmtDate, SOURCE_LABELS, useOverview } from "@/lib/client/institution";
@@ -17,6 +17,8 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: "consent", label: "Consent needed" }, { value: "suspended", label: "Suspended" }, { value: "deactivated", label: "Closed" },
 ];
 
+const ROW_PAGE = 100;
+
 function StudentsPage() {
   const params = useSearchParams();
   const router = useRouter();
@@ -28,7 +30,13 @@ function StudentsPage() {
   const [importing, setImporting] = useState(params.get("import") === "1");
   const [consentFor, setConsentFor] = useState<MemberRow | null>(null);
   const [now] = useState(() => Date.now());
-  const { data, error, mutate } = useApi<{ members: MemberRow[] }>(`/api/institution/members?group=students&sort=${sort}`);
+  // Rows are drawn a page at a time; a school bigger than one answer is searched on the server.
+  const [limit, setLimit] = useState(ROW_PAGE);
+  const [serverSearch, setServerSearch] = useState(false);
+  const term = useDeferredValue(q.trim());
+  const serverQ = serverSearch && term.length >= 2 ? `&q=${encodeURIComponent(term)}` : "";
+  const { data, error, mutate } = useApi<{ members: MemberRow[]; total?: number; truncated?: boolean }>(`/api/institution/members?group=students&sort=${sort}${serverQ}`);
+  if (data?.truncated && !serverSearch) setServerSearch(true);
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -61,7 +69,7 @@ function StudentsPage() {
         <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
           <div className="relative min-w-56 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name, email or code" className="pl-9" aria-label="Search students" />
+            <Input value={q} onChange={(e) => { setQ(e.target.value); setLimit(ROW_PAGE); }} placeholder="Search by name, email or code" className="pl-9" aria-label="Search students" />
           </div>
           <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className="h-11 rounded-xl border border-line bg-paper px-3 text-[14px]" aria-label="Sort">
             <option value="name">Name A to Z</option>
@@ -71,7 +79,7 @@ function StudentsPage() {
         </div>
         <div className="flex flex-wrap gap-1.5 border-b border-line px-3 py-2" role="tablist" aria-label="Filter">
           {FILTERS.map((f) => (
-            <button key={f.value} role="tab" aria-selected={filter === f.value} onClick={() => setFilter(f.value)}
+            <button key={f.value} role="tab" aria-selected={filter === f.value} onClick={() => { setFilter(f.value); setLimit(ROW_PAGE); }}
               className={cn("rounded-full px-3 py-1 text-[13px] font-semibold", filter === f.value ? "bg-ink text-paper" : "text-ink-3 hover:bg-sage")}>
               {f.label}
             </button>
@@ -96,7 +104,7 @@ function StudentsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {rows.map((m) => {
+                {rows.slice(0, limit).map((m) => {
                   const needs = m.needsGuardianConsent && !m.guardianConsentAt;
                   return (
                     <tr key={m.id} className="hover:bg-cream/40">
@@ -125,7 +133,19 @@ function StudentsPage() {
             </table>
           </div>
         )}
-        {data && <p className="border-t border-line px-4 py-2 text-[12px] text-muted">Showing {rows.length} of {data.members.length}</p>}
+        {data && (
+          <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2 text-[12px] text-muted" data-testid="students-count">
+            <span>
+              Showing {Math.min(limit, rows.length).toLocaleString()} of {rows.length.toLocaleString()}
+              {data.truncated ? ` (your institution has ${(data.total ?? 0).toLocaleString()} students: search to find anyone not listed)` : ""}
+            </span>
+            {rows.length > limit && (
+              <Button size="sm" variant="outline" onClick={() => setLimit((n) => n + ROW_PAGE)}>
+                Show {Math.min(ROW_PAGE, rows.length - limit)} more
+              </Button>
+            )}
+          </div>
+        )}
       </Card>
       {ov.permissions.manageStudents && <RosterImport open={importing} onClose={() => setImporting(false)} onDone={() => void mutate()} />}
       <InviteModal open={invite} onClose={() => setInvite(false)} roles={["student"]} title="Invite students" onDone={() => void mutate()} />

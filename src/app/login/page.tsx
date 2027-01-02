@@ -6,6 +6,8 @@ import { Eye, EyeOff } from "lucide-react";
 import { api, ApiError } from "@/lib/client/api";
 import { Button, ErrorNote, Input, Label } from "@/components/ui";
 import { AuthShell } from "@/components/AuthShell";
+import { SocialSignIn } from "@/components/SocialSignIn";
+import { socialErrorMessage } from "@/lib/identity/social-errors";
 
 /** Only same-site paths are allowed as a redirect target (no "//", backslashes or control characters). */
 function safeNext(next: string | null): string {
@@ -27,9 +29,10 @@ function LoginForm() {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Back from Google or Microsoft with an error (sso=1), or from an email link that had expired.
   const linkError = params.get("error")
-    ? "That link has expired or was already used. Sign in to get a new one."
-    : params.get("reset") === "done" ? null : null;
+    ? params.get("sso") ? socialErrorMessage(params.get("error")) : "That link has expired or was already used. Sign in to get a new one."
+    : null;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -52,6 +55,8 @@ function LoginForm() {
   }
 
   return (
+    <>
+    <SocialSignIn next={next} back={`/login?next=${encodeURIComponent(next)}`} divider="or with your email" />
     <form onSubmit={submit} className="space-y-4" noValidate>
       <label className="block">
         <Label>Email</Label>
@@ -81,6 +86,7 @@ function LoginForm() {
         Sign in
       </Button>
     </form>
+    </>
   );
 }
 

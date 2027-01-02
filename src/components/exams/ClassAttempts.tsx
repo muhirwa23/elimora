@@ -6,6 +6,7 @@ import { Clock, PenLine } from "lucide-react";
 import { api, useApi } from "@/lib/client/api";
 import { Badge, Button, Card, ErrorNote, Input, Label, Modal, Spinner, Textarea } from "@/components/ui";
 import { HelpLevelBadge, isHelp } from "@/components/exams/HelpLevel";
+import { IntegrityBadges, IntegritySummaryLine, IntegrityTimeline, type IntegritySummary } from "@/components/exams/Integrity";
 
 export interface ClassAttempt {
   id: string;
@@ -18,6 +19,8 @@ export interface ClassAttempt {
   late: boolean;
   pendingCount: number;
   helpLevel: string | null;
+  /** What the integrity watch noted (null when it was off or nothing was sent). */
+  integrity?: IntegritySummary | null;
 }
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -31,6 +34,7 @@ export interface TopicResult {
 
 export function ClassAttempts({ attempts, onChanged, topics }: { attempts: ClassAttempt[]; onChanged: () => void; topics?: TopicResult[] }) {
   const [marking, setMarking] = useState<ClassAttempt | null>(null);
+  const [timeline, setTimeline] = useState<ClassAttempt | null>(null);
   const waiting = attempts.filter((a) => a.pendingCount > 0).length;
   return (
     <section aria-labelledby="class-attempts-heading" className="grid gap-2">
@@ -40,6 +44,7 @@ export function ClassAttempts({ attempts, onChanged, topics }: { attempts: Class
         </h2>
         {waiting > 0 && <span className="text-[13px] font-semibold text-[#7a4a1d]">{waiting === 1 ? "1 attempt has" : `${waiting} attempts have`} answers to mark</span>}
       </div>
+      {attempts.some((a) => a.integrity) && <IntegritySummaryLine attempts={attempts} />}
       {!attempts.length ? (
         <p className="rounded-2xl border border-dashed border-line bg-cream/60 px-4 py-5 text-[14px] text-muted">No student has started this exam yet.</p>
       ) : (
@@ -59,6 +64,7 @@ export function ClassAttempts({ attempts, onChanged, topics }: { attempts: Class
                 </Badge>
               )}
               {isHelp(a.helpLevel) && <HelpLevelBadge level={a.helpLevel} short />}
+              <IntegrityBadges s={a.integrity ?? null} onOpen={() => setTimeline(a)} />
               {a.pendingCount > 0 && (
                 <Button size="sm" variant="soft" className="min-h-11" icon={<PenLine className="size-4" />} onClick={() => setMarking(a)}>
                   Mark {a.pendingCount}
@@ -74,6 +80,7 @@ export function ClassAttempts({ attempts, onChanged, topics }: { attempts: Class
         </ul>
       )}
       {topics && topics.length > 0 && <TopicAverages topics={topics} />}
+      {timeline?.integrity && <IntegrityTimeline name={timeline.name} s={timeline.integrity} onClose={() => setTimeline(null)} />}
       {marking && (
         <MarkDialog
           attempt={marking}

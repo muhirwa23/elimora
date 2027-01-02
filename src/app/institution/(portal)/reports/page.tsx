@@ -6,6 +6,7 @@ import { fmtDate, pct, useOverview } from "@/lib/client/institution";
 import { PageHeader } from "@/components/institution/Shell";
 import { Meter, Stat, WeeklyBars } from "@/components/institution/charts";
 import { Badge, Button, Card, ErrorNote, Spinner } from "@/components/ui";
+import { TimeSavedCard } from "@/components/institution/TimeSaved";
 
 interface Reports {
   scope: "institution" | "department" | "my_courses";
@@ -46,6 +47,7 @@ export default function ReportsPage() {
         <Stat label="Average completion" value={pct(weighted("completion"))} note="Share of published material students have opened" />
         <Stat label="Not active for 14+ days" value={active.reduce((a, c) => a + c.inactive14, 0)} note="Course enrolments, across active courses" tone={active.some((c) => c.inactive14) ? "warn" : "good"} />
       </div>
+      <TimeSavedCard />
       <Card className="mb-6 p-5">
         <WeeklyBars title="New students per week" rows={data.weekly} series={[{ key: "byCode", label: "With a code", className: "bg-moss" }, { key: "byInvitation", label: "By invitation", className: "bg-lime" }]} />
       </Card>

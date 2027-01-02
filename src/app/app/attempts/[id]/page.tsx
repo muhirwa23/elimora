@@ -24,6 +24,7 @@ import {
   type ServerSave,
 } from "@/lib/client/offline";
 import { HelpLevelBadge, HelpLevelBanner, isHelp, type HelpLevel } from "@/components/exams/HelpLevel";
+import { canFullscreen, INTEGRITY_NOTICE, useIntegrityWatch, type IntegrityMode } from "@/components/exams/integrity-watch";
 import { marksFor, TopicTag } from "@/components/exams/ExamReview";
 import { MarkSchemeTable, type MarkSchemeData } from "@/components/exams/MarkScheme";
 import { AUTO_HAND_IN_RETRY_MESSAGE, clockOffset, createHandInBackoff, isFreshFetch } from "@/components/exams/attempt-timing";
@@ -77,6 +78,8 @@ interface Attempt {
   /** The time (and the 30 seconds after it) is over and the test isn't handed in yet. */
   timeUp?: boolean;
   helpLevel?: HelpLevel;
+  /** What the exam notes while it is taken (leaving the page, copying, pasting); "off" notes nothing. */
+  integrity?: IntegrityMode;
   /** The last autosave the server kept (which browser, its save number, when). */
   lastSave?: ServerSave;
 }
@@ -193,6 +196,17 @@ function TakeExam({ attempt, receivedAt, onSubmitted }: { attempt: Attempt; rece
   const inFlight = useRef<Promise<boolean> | null>(null);
   // Automatic hand-in after the time ends: failed tries wait 5, 10, 20, then 30 seconds before the next one.
   const [handInBackoff] = useState(() => createHandInBackoff());
+  // The integrity watch: what this exam notes while it is open (the question on screen goes with a paste).
+  const integrity: IntegrityMode = attempt.integrity ?? "off";
+  const questionRef = useRef(idx + 1);
+  useEffect(() => {
+    questionRef.current = idx + 1;
+  }, [idx]);
+  const watch = useIntegrityWatch({ attemptId: attempt.id, mode: integrity, startedAt: attempt.startedAt, questionRef });
+  const watchRef = useRef(watch);
+  useEffect(() => {
+    watchRef.current = watch;
+  });
 
   async function flush(): Promise<void> {
     if (timer.current) {
@@ -284,10 +298,13 @@ function TakeExam({ attempt, receivedAt, onSubmitted }: { attempt: Attempt; rece
       setConfirm(false);
       try {
         if (!isOnline()) throw new TypeError("offline");
+        // The last noted events go first; the hand-in doesn't wait long for them.
+        await Promise.race([watchRef.current.flush(), new Promise((r) => setTimeout(r, 3000))]);
         await sendJson(`/api/attempts/${attempt.id}/submit`, { answers: answersRef.current }, { retries: 2, timeoutMs: 90_000 });
         removeLocal(flagKey(attempt.id));
         clearPendingAnswers(attempt.id);
         setHandInWaiting(false);
+        watchRef.current.leaveFullscreen();
         onSubmitted();
       } catch (e) {
         const msg = e instanceof Error ? e.message : "";
@@ -518,6 +535,26 @@ function TakeExam({ attempt, receivedAt, onSubmitted }: { attempt: Attempt; rece
       </header>
 
       {isHelp(attempt.helpLevel) && <HelpLevelBanner level={attempt.helpLevel} />}
+      {integrity !== "off" && (
+        <div className="shrink-0 border-b border-line bg-paper px-4 py-1.5 text-center text-[12px] text-muted" data-testid="integrity-notice">
+          {INTEGRITY_NOTICE[integrity]}
+          {integrity === "strict" && !canFullscreen() ? " Full screen isn't available on this device." : ""}
+        </div>
+      )}
+      {watch.note && (
+        <div role="status" className="pointer-events-none fixed inset-x-0 top-16 z-50 mx-auto w-fit rounded-full bg-ink px-4 py-2 text-[13px] font-semibold text-paper shadow-lg" data-testid="integrity-note">
+          {watch.note}
+        </div>
+      )}
+      {watch.needFullscreen && !submitting && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-ink/70 p-4" role="dialog" aria-modal="true" aria-labelledby="fullscreen-title" data-testid="fullscreen-ask">
+          <div className="max-w-sm rounded-[var(--radius-card)] bg-paper p-6 text-center shadow-xl">
+            <h2 id="fullscreen-title" className="text-[18px] font-bold">This exam runs in full screen</h2>
+            <p className="mt-2 text-[14px] text-muted">Your lecturer set this exam to full screen. Leaving it is noted. Your answers are saved.</p>
+            <Button className="mt-4 w-full" size="lg" onClick={() => void watch.enterFullscreen()}>Go full screen</Button>
+          </div>
+        </div>
+      )}
       {timeUp && !handInWaiting && (
         <div role="alert" className="shrink-0 border-b border-coral/30 bg-coral/10 px-4 py-2 text-center text-[13px] font-semibold text-coral">
           Time is up. We&apos;re handing in the answers you saved before the end.

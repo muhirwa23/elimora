@@ -4,6 +4,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { api, ApiError } from "@/lib/client/api";
 import { InstitutionAuthFrame } from "@/components/institution/AuthFrame";
+import { SocialSignIn } from "@/components/SocialSignIn";
+import { socialErrorMessage } from "@/lib/identity/social-errors";
 import { Button, ErrorNote, Input, Label } from "@/components/ui";
 
 function safeNext(next: string | null): string {
@@ -48,7 +50,11 @@ function Form() {
     }
   }
 
+  const ssoError = params.get("sso") && params.get("error") ? socialErrorMessage(params.get("error")) : null;
   return (
+    <>
+    <SocialSignIn next={next.startsWith("/institution") || next.startsWith("/invite") ? next : "/institution"} back={`/institution/login?next=${encodeURIComponent(next)}`} divider="or with your work email" />
+    {ssoError && <ErrorNote>{ssoError}</ErrorNote>}
     <form onSubmit={submit} className="space-y-4" noValidate>
       <label className="block">
         <Label>Work email</Label>
@@ -70,6 +76,7 @@ function Form() {
         <Link href="/forgot-password" className="font-semibold text-moss underline-offset-4 hover:underline">Forgot your password?</Link>
       </p>
     </form>
+    </>
   );
 }
 
