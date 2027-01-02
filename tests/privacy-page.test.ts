@@ -53,6 +53,8 @@ describe("privacy notice", () => {
       { phrase: /takes out email\s+addresses, phone numbers/, files: ["src/lib/ai/redact.ts"] },
       { phrase: /text of account emails: cleared after 30 days/, files: ["src/lib/privacy/retention.ts"] },
       { phrase: /Sign-in records: deleted when they expire/, files: ["src/lib/privacy/retention.ts"] },
+      { phrase: /Safety checks on messages to the tutor/, files: ["src/lib/safety/check.ts", "src/lib/safety/rules.ts", "src/app/api/chats/[id]/messages/route.ts"], screen: "safety-note" },
+      { phrase: /student can appeal once/, files: ["src/app/api/me/safety/appeal/route.ts"], screen: "/api/me/safety/appeal" },
     ];
     for (const c of claims) {
       if (!c.phrase.test(page)) continue;
@@ -84,6 +86,13 @@ describe("privacy notice", () => {
     if (/downloading the student list/.test(section)) expect(read("src/app/api/institution/export/route.ts")).toContain('"report.export"');
     // The notice must not claim that every view is logged.
     expect(page).not.toMatch(/When staff open students&apos; work or progress, this is written/);
+  });
+
+  it("says how long safety flags are kept, as the daily clean-up does", () => {
+    if (/Flags are kept for 12 months/.test(page)) {
+      expect(read("src/lib/safety/upkeep.ts")).toMatch(/FLAG_KEEP_DAYS = 365/);
+      expect(read("src/lib/background.ts")).toContain("purgeSafety");
+    }
   });
 
   it("claims only clean-ups that really run", () => {

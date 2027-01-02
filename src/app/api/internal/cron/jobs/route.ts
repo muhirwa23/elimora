@@ -9,7 +9,7 @@ const JOB_BUDGET_MS = 50_000;
 /** Vercel stops this route at maxDuration; nothing is started that can't finish before then. */
 const STOP_AFTER_MS = 55_000;
 /** Reading a document can take minutes, longer than this route lives, so it is left to the longer runs. */
-const CRON_JOB_KINDS: JobKind[] = ["study_set", "exam"];
+const CRON_JOB_KINDS: JobKind[] = ["study_set", "exam", "safety_recheck"];
 
 function isAuthorized(authHeader: string | null, secret: string): boolean {
   if (!authHeader || !authHeader.startsWith("Bearer ")) return false;

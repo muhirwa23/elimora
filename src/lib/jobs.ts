@@ -2,7 +2,7 @@ import { friendlyAiError } from "./ai/provider";
 import { db } from "./db";
 import { ensureSetupSchema } from "./schema-0019";
 
-export type JobKind = "ingest" | "study_set" | "exam";
+export type JobKind = "ingest" | "study_set" | "exam" | "safety_recheck";
 
 export async function enqueue(kind: JobKind, payload: Record<string, unknown>): Promise<number> {
   const [row] = await db()<{ id: number }[]>`
@@ -19,7 +19,7 @@ interface JobRow {
 
 const MAX_ATTEMPTS = 3;
 const STALE_TIMEOUT_ERROR = "Job timed out after maximum attempts";
-export const ALL_JOB_KINDS: JobKind[] = ["ingest", "study_set", "exam"];
+export const ALL_JOB_KINDS: JobKind[] = ["ingest", "study_set", "exam", "safety_recheck"];
 /**
  * Reading a photo, a video or a scan with the AI can take minutes (VISION_DEADLINE_MS, plus saving and embedding),
  * so such a job is only claimed when the run has at least this long left before its host stops it.
@@ -88,6 +88,13 @@ async function handle(job: JobRow, stopAt: number): Promise<void> {
     case "exam": {
       const { runExamGeneration } = await import("./study/exam");
       await runExamGeneration(String(job.payload.examId));
+      return;
+    }
+    case "safety_recheck": {
+      const { runSafetyRecheck } = await import("./safety/check");
+      await runSafetyRecheck(job.payload);
+      // The student's words aren't kept once they are checked (a flag keeps its own redacted excerpt).
+      await db()`update jobs set payload = payload - 'text' where id = ${job.id}`;
       return;
     }
   }

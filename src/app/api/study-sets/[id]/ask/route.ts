@@ -12,6 +12,9 @@ import { memoryForTurn, recordTurn, safely } from "@/lib/memory";
 import { answerSteps, echoesBoard } from "@/lib/study/ask";
 import { assertTutorAllowed } from "@/lib/integrity";
 import { HINTS_ONLY_RULES } from "@/lib/tutor";
+import { checkStudentText } from "@/lib/safety/check";
+import { activePause } from "@/lib/safety/people";
+import { PAUSED_TITLE } from "@/lib/safety/replies";
 
 // A busy model can be slow; the call itself gives up after 75 seconds and tries the backup model first.
 export const maxDuration = 120;
@@ -29,8 +32,25 @@ export const POST = route(async (req, ctx: RouteContext<"/api/study-sets/[id]/as
   const { space } = await studySetAccess(user, set, id);
   if (!aiAllowed(user)) throw forbidden("Your school needs a parent or guardian's consent first.");
   const tutor = await assertTutorAllowed(user, set.spaceId);
+  const pause = await activePause(user.id, space.institutionId);
+  if (pause) throw new HttpError(423, PAUSED_TITLE(pause.until ? pause.until.toISOString().slice(0, 10) : null), "tutor_paused");
   await rateLimit(`ai-ask:${user.id}`, 30, 10 * 60_000);
   const provider = await providerFor(space.institutionId);
+  // The question (typed or spoken) is checked before any model sees it; a flagged one gets the fixed reply on the board.
+  const safety = await checkStudentText({
+    user,
+    institutionId: space.institutionId,
+    institutionKind: (user.memberships ?? []).find((m) => m.institutionId === space.institutionId)?.institutionKind ?? null,
+    spaceId: set.spaceId,
+    courseName: space.name,
+    text: input.question,
+    source: "lesson",
+    sourceId: id,
+    provider,
+  });
+  if (safety.action === "reply" && safety.reply) {
+    return Response.json({ steps: [{ say: safety.reply, board: [{ id: `q${Date.now()}`, type: "note", text: safety.reply }], mark: null, pages: [] }], safety: { severity: safety.severity } });
+  }
   const passages = await searchPassages({ spaceId: set.spaceId, query: input.question + " " + (input.sectionTitle ?? ""), documentIds: [set.documentId], limit: 5, provider, institutionId: space.institutionId });
   if (!provider) {
     const p = passages[0];

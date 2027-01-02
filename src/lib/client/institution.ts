@@ -10,7 +10,7 @@ export interface Overview {
   department: string | null;
   permissions: {
     manageStaff: boolean; manageStudents: boolean; codes: boolean; courses: boolean; reports: boolean;
-    export: boolean; licence: boolean; settings: boolean; audit: boolean; monitor: boolean;
+    export: boolean; licence: boolean; settings: boolean; audit: boolean; monitor: boolean; safety?: boolean;
   };
   seats: { seats: number; used: number; available: number; licence: { plan: string; endsOn: string; status: string } | null } | null;
   institutions: { id: string; name: string; role: string }[];

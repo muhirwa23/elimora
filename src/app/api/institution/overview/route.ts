@@ -4,6 +4,7 @@ import { route } from "@/lib/http";
 import { seatStatus } from "@/lib/tenancy";
 import { ROLE_LABELS } from "@/lib/identity/permissions";
 import { departmentOf, headLabel } from "@/lib/department-scope";
+import { canReviewSafety } from "@/lib/safety/people";
 
 /** The institution the portal is on, the viewer's role and what they may do there. */
 export const GET = route(async () => {
@@ -28,6 +29,7 @@ export const GET = route(async () => {
       settings: can(m, { institution: ["update"] }),
       audit: can(m, { institution: ["audit"] }),
       monitor: m.role !== "contributor",
+      safety: await canReviewSafety(user, m),
     },
     seats: can(m, { licence: ["view"] }) ? await seatStatus(db(), m.institutionId) : null,
     institutions: user.memberships

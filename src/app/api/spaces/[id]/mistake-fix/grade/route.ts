@@ -11,6 +11,7 @@ import { formatReviewWindow, isDueForRefresh } from "@/lib/adaptive/fsrs";
 import { gradeMistakeFix, MIN_EXPLANATION_LENGTH, type MistakeExercise, type WorkedStep } from "@/lib/adaptive/mistake-fix";
 import type { Difficulty } from "@/lib/adaptive/model";
 import { assertStudyToolsAllowed } from "@/lib/integrity";
+import { checkStudentText } from "@/lib/safety/check";
 
 export const maxDuration = 60;
 
@@ -34,6 +35,18 @@ export const POST = route(async (req, ctx: RouteContext<"/api/spaces/[id]/mistak
 
   const input = gradeSchema.parse(await readJson(req));
   const sql = db();
+  // The student's own explanation is checked before a model marks it.
+  const safety = await checkStudentText({
+    user,
+    institutionId: space.institutionId,
+    institutionKind: (user.memberships ?? []).find((m) => m.institutionId === space.institutionId)?.institutionKind ?? null,
+    spaceId: id,
+    courseName: space.name,
+    text: [input.explanation, input.correctedWork ?? ""].join("\n"),
+    source: "answer",
+    sourceId: input.exerciseId,
+  });
+  if (safety.action === "reply" && safety.reply) throw new HttpError(422, safety.reply, "safety");
 
   const [row] = await sql<{
     id: string;

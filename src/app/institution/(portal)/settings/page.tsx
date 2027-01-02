@@ -6,6 +6,7 @@ import { api, useApi } from "@/lib/client/api";
 import { useOverview } from "@/lib/client/institution";
 import { PageHeader } from "@/components/institution/Shell";
 import { CardHead, ProviderCard } from "@/components/settings-cards";
+import { SafetyContactsCard } from "@/components/institution/Safety";
 import { Button, Card, ErrorNote, Input, Label, Spinner } from "@/components/ui";
 
 const KIND: Record<string, string> = { university: "University", school: "Secondary school", organisation: "Training organisation", programme: "Learning programme" };
@@ -49,6 +50,7 @@ export default function SettingsPage() {
     <div className="mx-auto max-w-3xl animate-fade-in space-y-5">
       <PageHeader title="Settings" description="Your institution's details and the AI model its courses use." />
       <ProfileCard />
+      <SafetyContactsCard />
       <ProviderCard />
     </div>
   );

@@ -1,5 +1,6 @@
 import type { Question } from "./schemas";
-import { gradeFree, gradeObjective, marksOf, type Answer, type QuestionResult } from "./exam";
+import { gradeFree, gradeObjective, heldForTeacher, marksOf, type Answer, type QuestionResult } from "./exam";
+import { checkStudentTextById } from "../safety/check";
 import { updateMastery } from "../learning";
 
 export interface GradedAttempt {
@@ -7,6 +8,21 @@ export interface GradedAttempt {
   score: number;
   maxScore: number;
   weakConcepts: { concept: string; correct: number; total: number }[];
+}
+
+/**
+ * A written answer goes through the safety check before a model marks it. A flagged answer is never sent to the
+ * model: it is held for the teacher, and an urgent one carries the help numbers in its feedback.
+ */
+async function gradeWritten(q: Extract<Question, { type: "free" }>, answer: string, ctx: { institutionId: string | null; userId: string; spaceId: string }): Promise<QuestionResult> {
+  if (answer.trim()) {
+    const safety = await checkStudentTextById(ctx, answer, "answer");
+    if (safety.action === "reply") {
+      const held = heldForTeacher(q);
+      return safety.severity === "urgent" && safety.reply ? { ...held, feedback: safety.reply } : held;
+    }
+  }
+  return gradeFree(q, answer, ctx);
 }
 
 export async function gradeAttempt(
@@ -17,7 +33,7 @@ export async function gradeAttempt(
   const results = await Promise.all(
     questions.map(async (q, i) => {
       const a = answers[String(i)];
-      const r = gradeObjective(q, a) ?? (await gradeFree(q as Extract<Question, { type: "free" }>, String(a ?? ""), ctx));
+      const r = gradeObjective(q, a) ?? (await gradeWritten(q as Extract<Question, { type: "free" }>, String(a ?? ""), ctx));
       return { ...r, concept: q.concept || "General" };
     }),
   );

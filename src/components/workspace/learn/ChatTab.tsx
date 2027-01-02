@@ -10,6 +10,7 @@ import { RetryNote } from "@/components/offline/RetryNote";
 import type { StudyKind } from "@/lib/study/schemas";
 import { answerForClipboard, shortTitle, visibleStreamText, type Citation } from "../lib";
 import type { AskRequest } from "../types";
+import { CHECKED_NOTICE } from "@/lib/safety/replies";
 import { TOOL_BY_KIND, ToolGrid } from "./tools";
 
 const AnswerMarkdown = dynamic(() => import("./AnswerMarkdown"), {
@@ -32,6 +33,10 @@ interface Msg {
   status?: string | null;
   error?: string | null;
   blocked?: boolean;
+  /** The safety check answered with a fixed reply (no AI answer). */
+  safety?: "urgent" | "notice";
+  /** The tutor is paused for this student by a safety contact: the note offers an appeal. */
+  paused?: boolean;
   stopped?: boolean;
   /** The question this answers, so a broken answer can be asked again. */
   ask?: { content: string; selection: string | null };
@@ -53,7 +58,7 @@ interface ServerMessage {
   role: "user" | "assistant";
   content: string;
   citations: Citation[] | null;
-  extras: { followups?: string[]; tool?: ToolName | null; offline?: boolean } | null;
+  extras: { followups?: string[]; tool?: ToolName | null; offline?: boolean; safety?: { severity?: "urgent" | "notice" } } | null;
 }
 
 const MODEL_KEY = "elimora:model";
@@ -135,6 +140,7 @@ export function ChatTab(props: ChatTabProps) {
           followups: m.extras?.followups ?? [],
           tool: m.extras?.tool ?? null,
           offline: m.extras?.offline,
+          safety: m.role === "assistant" ? m.extras?.safety?.severity : undefined,
         })),
       );
     }
@@ -245,6 +251,7 @@ export function ChatTab(props: ChatTabProps) {
                   followups: (ev.followups as string[]) ?? [],
                   tool: (ev.tool as ToolName | null) ?? null,
                   offline: Boolean(ev.offline),
+                  safety: (ev.safety as { severity?: "urgent" | "notice" } | undefined)?.severity,
                   streaming: false,
                   status: null,
                 });
@@ -269,7 +276,8 @@ export function ChatTab(props: ChatTabProps) {
         patchMsg(aKey, (m) => (m.streaming ? { streaming: false, status: null, content: visibleStreamText(raw), error: m.error ?? (raw ? null : "The answer stopped early. Please try again.") } : {}));
       } catch (e) {
         cancelAnimationFrame(frame);
-        if (!accepted && !(e instanceof ApiError && e.status === 403)) {
+        const refused = e instanceof ApiError && (e.status === 403 || e.status === 423);
+        if (!accepted && !refused) {
           // Never reached the tutor: take the bubbles back out and leave the question in the box.
           dropPair();
           keepInBox();
@@ -284,9 +292,9 @@ export function ChatTab(props: ChatTabProps) {
           }
         } else if (ctrl.signal.aborted) {
           patchMsg(aKey, { content: visibleStreamText(raw), streaming: false, status: null, stopped: true });
-        } else if (e instanceof ApiError && e.status === 403) {
+        } else if (refused) {
           accept();
-          patchMsg(aKey, { streaming: false, status: null, blocked: true, error: e.message });
+          patchMsg(aKey, { streaming: false, status: null, blocked: true, paused: (e as ApiError).status === 423, error: (e as ApiError).message });
         } else {
           patchMsg(aKey, {
             streaming: false,
@@ -512,19 +520,27 @@ const Answer = memo(function Answer({
             {msg.status || "Thinking"}…
           </p>
         )}
-        {msg.content && (
-          <div className="contents" data-testid="answer-text">
-            <AnswerMarkdown content={msg.content} citations={msg.citations} docId={docId} onCite={onCite} />
-          </div>
-        )}
+        {msg.content &&
+          (msg.safety ? (
+            <div className="rounded-2xl bg-sage/60 px-3.5 py-2.5" data-testid="safety-reply" data-severity={msg.safety}>
+              <AnswerMarkdown content={msg.content} citations={[]} docId={docId} onCite={onCite} />
+            </div>
+          ) : (
+            <div className="contents" data-testid="answer-text">
+              <AnswerMarkdown content={msg.content} citations={msg.citations} docId={docId} onCite={onCite} />
+            </div>
+          ))}
         {msg.streaming && msg.content && <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 rounded-sm bg-moss/60 motion-safe:animate-pulse" aria-hidden />}
         {msg.stopped && <p className="mt-1 text-[12px] text-muted">You stopped this answer.</p>}
         {msg.error &&
           (msg.blocked ? (
-            <p className="mt-1 flex gap-2 rounded-xl bg-amber/15 px-3 py-2 text-[13.5px] leading-snug text-[#7a4a1d]">
-              <Info className="mt-0.5 size-4 shrink-0" />
-              {msg.error}
-            </p>
+            <div className="mt-1 rounded-xl bg-amber/15 px-3 py-2 text-[13.5px] leading-snug text-[#7a4a1d]" data-testid={msg.paused ? "tutor-paused" : undefined}>
+              <p className="flex gap-2">
+                <Info className="mt-0.5 size-4 shrink-0" />
+                {msg.error}
+              </p>
+              {msg.paused && <PauseAppeal spaceId={spaceId} />}
+            </div>
           ) : (
             <div className="mt-1 flex flex-wrap items-center gap-2 rounded-xl bg-coral/10 px-3 py-2 text-[13.5px] text-coral">
               <span className="min-w-0 flex-1">{msg.error}</span>
@@ -722,7 +738,7 @@ function Composer({
             </button>
           </div>
         )}
-        <div className="rounded-2xl border border-line bg-paper transition focus-within:border-moss focus-within:ring-4 focus-within:ring-lime/40">
+        <div className="rounded-2xl border border-line bg-paper transition focus-within:border-moss focus-within:ring-4 focus-within:ring-lime/40" data-checked-note={spaceKind}>
           <textarea
             ref={inputRef}
             rows={1}
@@ -794,6 +810,54 @@ function Composer({
             )}
           </div>
         </div>
+        <p className="mt-1.5 text-center text-[11.5px] leading-snug text-muted" data-testid="safety-note">
+          {spaceKind === "class" ? CHECKED_NOTICE : "Messages are checked to keep you safe."}{" "}
+          <Link href="/privacy#safety-checks" className="font-semibold underline-offset-2 hover:underline">
+            How this works
+          </Link>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** A paused student writes once to the safety contacts, in their own words. */
+function PauseAppeal({ spaceId }: { spaceId: string }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [error, setError] = useState("");
+  async function send() {
+    setState("sending");
+    try {
+      await api("/api/me/safety/appeal", { body: { spaceId, text: text.trim() } });
+      setState("sent");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "We couldn't send it. Try again.");
+      setState("error");
+    }
+  }
+  if (state === "sent") return <p className="mt-2 text-[13px]" data-testid="appeal-sent">Sent. A staff member will read it.</p>;
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-2 inline-flex min-h-9 items-center rounded-lg border border-[#7a4a1d]/30 bg-paper px-3 text-[13px] font-semibold text-ink">
+        Appeal
+      </button>
+    );
+  return (
+    <div className="mt-2 grid gap-2">
+      <label className="grid gap-1 text-[12.5px] font-semibold">
+        Tell the staff why the tutor should be turned back on
+        <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} rows={3} className="rounded-lg border border-line bg-paper px-2.5 py-2 text-[14px] font-normal text-ink" />
+      </label>
+      {state === "error" && <p className="text-[12.5px] text-coral">{error}</p>}
+      <div className="flex gap-2">
+        <button type="button" disabled={text.trim().length < 3 || state === "sending"} onClick={send} className="inline-flex min-h-9 items-center rounded-lg bg-ink px-3 text-[13px] font-semibold text-paper disabled:opacity-50">
+          {state === "sending" ? "Sending…" : "Send appeal"}
+        </button>
+        <button type="button" onClick={() => setOpen(false)} className="inline-flex min-h-9 items-center rounded-lg px-3 text-[13px] font-semibold text-muted">
+          Cancel
+        </button>
       </div>
     </div>
   );

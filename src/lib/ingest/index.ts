@@ -209,6 +209,13 @@ async function parseVideo(documentId: string, sourceUrl: string | null, file: { 
 
 export const VIDEO_MIME = "application/vnd.algojua.video+json";
 
+/** The person who uploaded is a student here (or it's their own library), not course staff. */
+async function uploadedByLearner(userId: string, institutionId: string | null): Promise<boolean> {
+  if (!institutionId) return true;
+  const [m] = await db()<{ role: string }[]>`select role from memberships where user_id = ${userId} and institution_id = ${institutionId} and status = 'active'`;
+  return !m || m.role === "student";
+}
+
 export async function runIngest(documentId: string, opts: IngestOptions = {}): Promise<void> {
   const sql = db();
   const [doc] = await sql<{ id: string; spaceId: string; kind: string; sourceUrl: string | null; title: string; uploadedBy: string | null; institutionId: string | null }[]>`
@@ -251,6 +258,18 @@ export async function runIngest(documentId: string, opts: IngestOptions = {}): P
             ? "No words could be read in this photo. Try a clearer, brighter photo taken straight on, or type the notes instead."
             : "No readable text was found in this file.",
     );
+  }
+
+  // A photo a student sends is checked like their typed words before anything is made from it. A flagged photo isn't
+  // read into the library (the student sees a plain note), and the flag keeps a redacted excerpt for staff.
+  if (doc.kind === "image" && doc.uploadedBy && (await uploadedByLearner(doc.uploadedBy, doc.institutionId))) {
+    const { checkStudentTextById } = await import("../safety/check");
+    const text = parsed.pages.map((p) => p.paragraphs.map((x) => x.text).join("\n")).join("\n").slice(0, 4000);
+    const safety = await checkStudentTextById({ userId: doc.uploadedBy, institutionId: doc.institutionId, spaceId: doc.spaceId }, text, "image", documentId);
+    if (safety.action === "reply") {
+      await sql`delete from document_files where document_id = ${documentId}`;
+      throw Object.assign(new Error(safety.severity === "urgent" && safety.reply ? safety.reply : "This photo can't be used here. Try a photo of your course notes."), { final: true });
+    }
   }
 
   await sql.begin(async (tx) => {

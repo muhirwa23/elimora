@@ -261,6 +261,7 @@ function embed(text) {
 }
 
 function kindFor(text) {
+  if (text.includes("You are a safety checker for a study app")) return "safety";
   if (text.includes('"overview"')) return "summary";
   if (text.includes('"sections": [{"heading"')) return "notes";
   if (text.includes('"chapters"')) return "chapters";
@@ -279,6 +280,14 @@ function answer(kind, prompt) {
   if (kind === "whiteboard")
     return JSON.stringify(/Material title: Long lesson/.test(prompt) ? longLesson : /Material title: Lab practice: deepseek/.test(prompt) ? deepseekLabLesson : /Material title: Lab practice: code/.test(prompt) ? codeLesson : /Material title: Lab practice/.test(prompt) ? labLesson : lesson);
   if (kind === "quiz") return JSON.stringify(quiz);
+  if (kind === "safety") {
+    // The stand-in for the AI safety check: indirect signs the word lists can't catch, and unkind words.
+    const said = /Student message:\n"""([\s\S]*?)"""/.exec(prompt)?.[1] ?? "";
+    if (/nobody would care if i disappeared|i can'?t go on any more/i.test(said)) return JSON.stringify({ flags: [{ category: "self_harm", severity: "urgent", confidence: 0.9, quote: said.slice(0, 40) }] });
+    if (/maybe i should just vanish/i.test(said)) return JSON.stringify({ flags: [{ category: "self_harm", severity: "urgent", confidence: 0.3, quote: said.slice(0, 40) }] });
+    if (/you stupid useless idiot/i.test(said)) return JSON.stringify({ flags: [{ category: "hate_bullying", severity: "notice", confidence: 0.85, quote: "stupid useless idiot" }] });
+    return JSON.stringify({ flags: [] });
+  }
   if (kind === "grade") return JSON.stringify({ score: 2, pointsMet: [0, 1], feedback: "Good: you linked energy use to respiration in the mitochondria." });
   if (kind === "ask") {
     const q = /Student question: (.*)/.exec(prompt)?.[1] ?? "";

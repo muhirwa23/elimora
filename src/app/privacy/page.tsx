@@ -168,6 +168,24 @@ export default function PrivacyPage() {
             </p>
           </Section>
 
+          <Section id="safety-checks" title="Safety checks on messages to the tutor">
+            <p>
+              Before the AI answers, what a student writes to the tutor, asks during a whiteboard lesson, writes in a
+              test answer, or sends as a photo of notes is checked for signs that they may be in danger, such as
+              thoughts of self-harm or being hurt, and for content that doesn&apos;t belong in a study app. The check
+              uses word lists and, unless the words already show it, a short AI check of the student&apos;s own words
+              with phone numbers and ID numbers taken out.
+            </p>
+            <p>
+              If a message is worrying, the student gets a kind reply with free help numbers instead of an AI answer,
+              and the school&apos;s safety contacts are told in the app and by email. The email never contains what was
+              written. Safety contacts, owners and admins can read the flagged words and the few messages before them;
+              each time they open a flag it is written in the activity log. A safety contact can pause a
+              student&apos;s tutor, and the student can appeal once. Parents and guardians are not told automatically.
+              Flags are kept for 12 months, then deleted.
+            </p>
+          </Section>
+
           <Section id="under-16" title="Children under 16">
             <p>
               When a student under 16 joins a school or university, the AI tutor stays locked until the school records

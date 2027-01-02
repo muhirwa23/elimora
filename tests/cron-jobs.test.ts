@@ -77,7 +77,7 @@ describe("GET /api/internal/cron/jobs", () => {
 
     expect(res.status).toBe(200);
     // Only jobs that fit this 60-second route: reading documents (minutes long) is left to the longer runs.
-    expect(mockedRunJobs).toHaveBeenCalledWith(50_000, { kinds: ["study_set", "exam"], stopAt: expect.any(Number) });
+    expect(mockedRunJobs).toHaveBeenCalledWith(50_000, { kinds: ["study_set", "exam", "safety_recheck"], stopAt: expect.any(Number) });
     const stopAt = mockedRunJobs.mock.calls[0][1]!.stopAt!;
     expect(stopAt - Date.now()).toBeLessThanOrEqual(55_000);
     const body = (await res.json()) as { ok: boolean; processed: number; durationMs: number };
